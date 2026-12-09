@@ -158,7 +158,7 @@ void DrawPrompt(int alpha) {
 
 } // namespace
 
-bool DrawDeathMenuRetail(int local, int cursor, bool grey, bool waits, int gilda, int powders) {
+bool DrawDeathMenuRetail(coop::MaybePlayer local, int cursor, bool grey, bool waits, int gilda, int powders) {
     int       block = -1;
     CTexture *faces = CoopWheelFacesTexture(&block);
 
@@ -261,7 +261,7 @@ bool DrawDeathMenuRetail(int local, int cursor, bool grey, bool waits, int gilda
         const int inside = LettersInWindow(g_text_mes, &letters);
 
         std::fprintf(stderr, "coop-deathmenu: retail's death menu drawn on player %d's screen: message %d, hand on row %d at (%d %d), prompt at (%d %d %d %d)%s, "
-                     "%d frames; its words: %d of %d letters in its window\n", local, message, std::clamp(cursor, 0, 1), (int) to_x, (int) to_y, g_prompt_x,
+                     "%d frames; its words: %d of %d letters in its window\n", local.n(), message, std::clamp(cursor, 0, 1), (int) to_x, (int) to_y, g_prompt_x,
                      g_prompt_y, kPromptW, kPromptH, waits ? " (waiting)" : "", g_drawn, inside, letters);
     }
     return true;

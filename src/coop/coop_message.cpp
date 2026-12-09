@@ -146,11 +146,11 @@ bool KeyMessage(int item) {
 }
 
 bool Shown(const Tagged &tag) {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
     const bool others = tag.fades && NetplayLinkTick() - tag.set < kOthersTicks && !Mutated("atlaname_others");
 
-    return local == 0 || tag.owner == 0 || tag.owner == local || others || (tag.scene && !Mutated("scene_mes_owner")) || CoopWorldsPairApart() || Mutated("mesboth");
+    return local.none() || tag.owner == 0 || coop::PlayerFromWire(tag.owner) == local || others || tag.scene || CoopWorldsPairApart() || Mutated("mesboth");
 }
 
 const char *const kMesOwnerNames[] = {"both", "p1", "p2", "p3", "p4", "p5", "p6"}; // (a system message's owner, by number)
@@ -204,20 +204,15 @@ void OthersKeyItemMes(int player, int item, int volume) {
 // notice stays (BtGetAttach_Init: ItemGetMes(..., 0x78, 0)), and it goes by itself. It was the opener's message set on the other
 // copies too (MessageBy(opener)), waiting for the opener's Cross there and drawn there only for its first 0x96 ticks (fades), so
 // it held the others' message slot until the opener confirmed. A message this copy's own player must answer (one waiting for a
-// key) is never taken for it. DC_COOP_MUTATE=atlanotice_waits (twin): the opener's waiting message, as before.
+// key) is never taken for it.
 void OthersAtlaNotice(int opener, int map_no, int atla) {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
     if (!OthersSee(Notice::AtlaFind)) {
         return;
     }
-    if (Mutated("atlanotice_waits")) {
-        MessageBy by(opener);
-        AtraGetMes(map_no, atla, 0x28);
-        return;
-    }
-    if (SystemMesNo > 0 && SystemMesInputKey != 0 && MesOwner() == local) {
-        std::fprintf(stderr, "coop-mes: p%d keeps its own message %d up: player %d's Atla %d not noticed here\n", local, SystemMesNo, opener, atla);
+    if (SystemMesNo > 0 && SystemMesInputKey != 0 && coop::PlayerFromWire(MesOwner()) == local) {
+        std::fprintf(stderr, "coop-mes: p%d keeps its own message %d up: player %d's Atla %d not noticed here\n", local.n(), SystemMesNo, opener, atla);
         return;
     }
     {
@@ -226,7 +221,7 @@ void OthersAtlaNotice(int opener, int map_no, int atla) {
     }
     SystemMesInputKey = 0; // (AtraGetMes always waits for a key: this one goes in its time)
     g_sys.fades = false;
-    std::fprintf(stderr, "coop-mes: p%d notices player %d's Atla %d on its own screen for %d ticks from link tick %lld\n", local, opener, atla, kNoticeTicks,
+    std::fprintf(stderr, "coop-mes: p%d notices player %d's Atla %d on its own screen for %d ticks from link tick %lld\n", local.n(), opener, atla, kNoticeTicks,
                  (long long) NetplayLinkTick());
 }
 
@@ -296,22 +291,22 @@ COOP_LOCAL(g_apart_up_key, "this copy's message boxes and what they show (presen
 } // namespace
 
 void ApartNoticeHeard(int finder, int kind, int map_no, int id) {
-    const int local = coop::OwnPlayer().n(); // (the session's player number: the link's local player reads 0 apart)
+    const coop::MaybePlayer local = coop::OwnPlayer(); // (the session's player number: the link's local player reads 0 apart)
 
     if (kind == 0 && Mutated("apart_atla_hud")) {
         char line[64];
 
         std::snprintf(line, sizeof line, "%s found an Atla", NetplayShownName(coop::PlayerFromWire(finder)).c_str()); // (main's line, naming the player)
         NetplayShowNotice(line);
-        std::fprintf(stderr, "coop-mes: p%d hears player %d's Atla %d apart: the top-left line (apart_atla_hud)\n", local, finder, id);
+        std::fprintf(stderr, "coop-mes: p%d hears player %d's Atla %d apart: the top-left line (apart_atla_hud)\n", local.n(), finder, id);
         return;
     }
     if (g_apart_find_count >= 8) {
-        std::fprintf(stderr, "coop-mes: p%d hears player %d's %s %d apart: eight already waiting, not shown\n", local, finder, kind == 0 ? "Atla" : "item", id);
+        std::fprintf(stderr, "coop-mes: p%d hears player %d's %s %d apart: eight already waiting, not shown\n", local.n(), finder, kind == 0 ? "Atla" : "item", id);
         return;
     }
     g_apart_finds[g_apart_find_count++] = ApartFind{finder, kind, map_no, id, 0};
-    std::fprintf(stderr, "coop-mes: p%d hears player %d's %s %d apart: shown when this player is free\n", local, finder, kind == 0 ? "Atla" : "item", id);
+    std::fprintf(stderr, "coop-mes: p%d hears player %d's %s %d apart: shown when this player is free\n", local.n(), finder, kind == 0 ? "Atla" : "item", id);
 }
 
 void ApartNoticeTick(bool free) {
@@ -334,10 +329,10 @@ void ApartNoticeTick(bool free) {
     if (g_apart_find_count == 0) {
         return;
     }
-    const int local = coop::OwnPlayer().n(); // (as above)
+    const coop::MaybePlayer local = coop::OwnPlayer(); // (as above)
 
     if (!CoopWorldsApart()) {
-        std::fprintf(stderr, "coop-mes: p%d together again: %d find notice(s) heard apart not shown\n", local, g_apart_find_count);
+        std::fprintf(stderr, "coop-mes: p%d together again: %d find notice(s) heard apart not shown\n", local.n(), g_apart_find_count);
         g_apart_find_count = 0;
         return;
     }
@@ -367,7 +362,7 @@ void ApartNoticeTick(bool free) {
     g_apart_up_ticks = 0;
     g_apart_up_key = false;
     g_sys.notice = !Mutated("notice_holds_walk"); // DC_COOP_MUTATE=notice_holds_walk (twin): the town's walk held by it, as any message
-    std::fprintf(stderr, "coop-mes: p%d shows player %d's %s %d (apart) as message %d in its own window for %d ticks, after %d ticks waiting to be free\n", local,
+    std::fprintf(stderr, "coop-mes: p%d shows player %d's %s %d (apart) as message %d in its own window for %d ticks, after %d ticks waiting to be free\n", local.n(),
                  find.finder, find.kind == 0 ? "Atla" : "item", find.id, SystemMesNo, kNoticeTicks, find.waited);
 }
 
@@ -408,7 +403,6 @@ void SystemMesSet(int message_no) {
     g_sys.fades = message_no == kAtlaNameMes;
     g_sys.notice = false; // coop-notices: ApartNoticeTick marks its own after
     // coop-pt1109e (Jep's 11-09 playtest, 1l: the Stone Breaker's "acquired" on one screen of a scene both watched): a scene is one show, so what it says is said on both.
-    // DC_COOP_MUTATE=scene_mes_owner (twin): its owner's screen alone.
     g_sys.scene = message_no > 0 && CoopTownSceneWatchedTogether();
     g_sys.set = NetplayLinkTick();
     // coop-splitscreen: a clear (0) or the same message set again (the game clears and sets it again each tick, as its own, not
@@ -448,7 +442,7 @@ void SystemMesSet(int message_no) {
 // own wait reads her pad (her room event's pad, swapped in around its step alone). The message waits for its owner's Cross:
 // the agreed pad of the player it is for (a message for both, a key item's: the game's owner now, hers through her event),
 // pressed this tick and not the tick before. Unlinked or apart, the game pad's, as before. Both copies read the same agreed
-// pads, so the message closes on one tick on both. DC_COOP_MUTATE=sysmes_gamepad (twin): the game pad's Cross, as before.
+// pads, so the message closes on one tick on both.
 // coop-atlacross: the press is the player's own on the agreed pads (NetplayPlayerPressed: the link's one record of what each
 // player pressed this tick, whoever holds the menus), where this read the game's routed ports through a tracker of its own.
 // The player a system message is for (its own tag, else the game's owner now), or 0 unlinked or apart (the game pad's).
@@ -471,7 +465,7 @@ bool SystemMesCross(bool game_pad) {
     // DC_COOP_MUTATE=sysmes_owner_two (twin): player 2's or else player 1's, as before.
     const int  presser = Mutated("sysmes_owner_two") ? (owner == 2 ? 2 : 1) : owner; // sixlint: the twin's old pair
     const bool pressed = NetplayPlayerPressed(coop::PlayerFromWire(presser), kInputCross);
-    const bool closes = Mutated("sysmes_gamepad") ? game_pad : pressed;
+    const bool closes = pressed;
 
     // (DC_COOP_DEBUG: each Cross of either kind on a message that waits for one, and what it did; the closetmes test's lines)
     static const bool debug = CoopDebug();
@@ -561,6 +555,10 @@ void DngMesTagStep() {
     }
 }
 
+void DngMesBy(coop::MaybePlayer player) {
+    DngMesBy(coop::PlayerToWire(player)); // (the message records keep the number, as MessageBy's)
+}
+
 void DngMesBy(int player) {
     g_dng.message = DngMessMan.message;
     g_dng.owner = player;
@@ -584,10 +582,9 @@ bool DryMessage(int message);
 // BT_REQUEST_GO_DUNGEON) and the only setter of these numbers in the port and the mod: 0xB the one member who may fight (the
 // fighter's name inserted, the same text for every player), 0xD no weapon change, 0xE thirst five times as fast. The rule is
 // the floor's, so every player on it: the game's own messages otherwise went to GameOwner (player 1's), so player 2's copy
-// never drew it. Apart, each world's messages are its own already (Shown). DC_COOP_MUTATE=floormes_p1 (twin): player 1's,
-// as before.
+// never drew it. Apart, each world's messages are its own already (Shown).
 bool FloorRuleMessage(int message) {
-    return (message == 0xB || message == 0xD || message == 0xE) && !Mutated("floormes_p1");
+    return message == 0xB || message == 0xD || message == 0xE;
 }
 } // namespace
 
@@ -640,15 +637,15 @@ UnderMenu g_under_menu;
 COOP_LOCAL(g_under_menu, "this copy's message boxes and what they show (presentation)");
 
 bool HiddenByOwnMenu() {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
-    if (local <= 0 || Mutated("dngmes_under_menu")) {
+    if (local.none() || Mutated("dngmes_under_menu")) {
         return false;
     }
     if (FullMenuOpenFor(local)) {
         if (g_under_menu.message < 0 && DngMessMan.message >= 0 && !DryMessage(DngMessMan.message)) {
             g_under_menu = UnderMenu{DngMessMan.message, DngMessMan.timer, false};
-            std::fprintf(stderr, "coop-dngmes: player %d's menu opens over the dungeon's message %d: not drawn on this copy (timer %d)\n", local,
+            std::fprintf(stderr, "coop-dngmes: player %d's menu opens over the dungeon's message %d: not drawn on this copy (timer %d)\n", local.n(),
                          DngMessMan.message, DngMessMan.timer);
             std::fflush(stderr);
         }
@@ -660,7 +657,7 @@ bool HiddenByOwnMenu() {
     }
     if (g_under_menu.message >= 0 && !g_under_menu.closed) {
         g_under_menu.closed = true;
-        std::fprintf(stderr, "coop-dngmes: player %d's menu closed: the dungeon's message %d stays undrawn on this copy (timer %d), as retail drops it\n", local,
+        std::fprintf(stderr, "coop-dngmes: player %d's menu closed: the dungeon's message %d stays undrawn on this copy (timer %d), as retail drops it\n", local.n(),
                      DngMessMan.message, DngMessMan.timer);
         std::fflush(stderr);
     }
@@ -695,7 +692,7 @@ bool ZoneMessage(int message) {
 }
 
 void ArrivalNoticeStep() {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
     const int floor = CoopWorldsHereFloor();
     const int key = UserStatus != nullptr && floor >= 0 ? (UserStatus->cur_georama << 8 | floor) : -1;
 
@@ -703,18 +700,18 @@ void ArrivalNoticeStep() {
         g_arrival = ArrivalNotice{};
         g_arrival.key = key;
     }
-    if (g_arrival.message >= 0 && (--g_arrival.frames <= 0 || (local > 0 && FullMenuOpenFor(local)))) {
-        std::fprintf(stderr, "coop-dngmes: player %d's own floor notice %d %s\n", local, g_arrival.message, g_arrival.frames <= 0 ? "ran its time" : "dropped by the player's menu");
+    if (g_arrival.message >= 0 && (--g_arrival.frames <= 0 || (local.has() && FullMenuOpenFor(local)))) {
+        std::fprintf(stderr, "coop-dngmes: player %d's own floor notice %d %s\n", local.n(), g_arrival.message, g_arrival.frames <= 0 ? "ran its time" : "dropped by the player's menu");
         g_arrival.message = -1;
     }
     if (key < 0 || g_arrival.told || UserStatus->res_limit_zone_current == RES_LIMIT_ZONE_NONE || !DngMessMan.enabled || NetplayArrivalBlack() ||
-        (NetplayCatchingUp() && !Mutated("arrival_replay_told"))) { // (a catch-up's replayed frames and the arrival's black: nothing
-        // shown to the player; DC_COOP_MUTATE=arrival_replay_told (twin): the replayed frames count, so a joiner is never told)
+        NetplayCatchingUp()) { // (a catch-up's replayed frames and the arrival's black: nothing
+        // shown to the player)
         return;
     }
     if (DngMessMan.timer > 0 && ZoneMessage(DngMessMan.message) && DngMesOwnShown()) { // the floor's walk-in told it, here
         g_arrival.told = true;
-        std::fprintf(stderr, "coop-dngmes: player %d sees the floor's notice %d (the floor's start, zone %d)\n", local, (int) DngMessMan.message,
+        std::fprintf(stderr, "coop-dngmes: player %d sees the floor's notice %d (the floor's start, zone %d)\n", local.n(), (int) DngMessMan.message,
                      (int) UserStatus->res_limit_zone_current);
         return;
     }
@@ -727,7 +724,7 @@ void ArrivalNoticeStep() {
     g_arrival.message = routine.message;
     g_arrival.insert = routine.insert_mes_1;
     g_arrival.frames = routine.timer;
-    std::fprintf(stderr, "coop-dngmes: player %d is on the floor's rule untold (zone %d): its notice %d on this copy alone, %d frames\n", local,
+    std::fprintf(stderr, "coop-dngmes: player %d is on the floor's rule untold (zone %d): its notice %d on this copy alone, %d frames\n", local.n(),
                  (int) UserStatus->res_limit_zone_current, g_arrival.message, g_arrival.frames);
 }
 
@@ -778,26 +775,25 @@ bool DryMessage(int message) {
 // Her copy, linked and together (apart, her world's own messages are hers already). coop-six6 (wave 6 leftovers): a copy of players
 // 3-6 too, its own player's (their bodies' thirst was stepped and never shown). DC_COOP_MUTATE=dry_partner_only (twin): player 2's alone.
 bool HerCopyTogether() {
-    const int own = coop::LinkPlayer().n();
+    const coop::MaybePlayer own = coop::LinkPlayer();
 
-    return own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("dry_partner_only")) && !CoopWorldsPairApart() && !Mutated("drymes");
+    return own.joiner() && !(coop::PastFirstSeat(own) && Mutated("dry_partner_only")) && !CoopWorldsPairApart() && !Mutated("drymes");
 }
 
 // The thirst slot of this copy's own player (the draw's: whatever body a caller has in scope).
 Dry &OwnDry() {
-    const int own = coop::LinkPlayer().n();
+    const coop::MaybePlayer own = coop::LinkPlayer();
 
-    return g_drys[PlayerSlot(own >= 1 && own <= kMaxPlayers ? own : 1)]; // (R3 S11: player 1's his own; apart a copy's own is 0, its game's player)
+    return g_drys[PlayerSlot(own.has() ? own.get() : coop::kHost)]; // (R3 S11: player 1's his own; apart a copy's own is 0, its game's player)
 }
 
 // coop-pt1109c (Jep's 11-09 playtest 1i: "thirst limit" over the big chest's screen): retail shuts his message window through his own presentation
 // (DngMessMan.enabled = false in its Init); hers had no such close through hers, and came back when it ends. DC_COOP_MUTATE=dry_over_her_chest (twin): over it, as before.
 bool HerDryShown() {
-    const int own = coop::LinkPlayer().n();
-    bool      presenting = false;
+    bool presenting = false;
 
     if (HerCopyTogether() && OwnDry().message != -1) {
-        BodyScope body(PlayerSlot(own));
+        BodyScope body(PlayerSlot(coop::LinkPlayer().get())); // (a joiner's: HerCopyTogether)
 
         presenting = PartnerPresenting();
     }

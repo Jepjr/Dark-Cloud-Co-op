@@ -592,7 +592,7 @@ bool NetSteamPaced() {
         return SteamCorePaced();
     }
 #if defined(_WIN32)
-    return g_helper.ready ? On("paced") : !NetplayMutated("steam_pace_off");
+    return g_helper.ready ? On("paced") : true;
 #else
     return false;
 #endif

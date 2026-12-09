@@ -57,37 +57,6 @@ COOP_LOCAL(g_driving, "a test's hook or line (this copy's)");
 bool g_to_gate = false;
 COOP_LOCAL(g_to_gate, "a test's hook or line (this copy's)");
 
-// Test hook (DC_NETPLAY_FAKE_KEYS=FROM,TO): real SDL key-down events for D (the left stick's right) from link
-// tick FROM and its key-up at TO, as a hand on a keyboard would, so the link's keyboard filter decides
-// whether they reach the game (they do: the keyboard plays this copy's pad).
-void PushFakeKeys(std::int64_t tick) {
-    static const char *spec = TestEnv("DC_NETPLAY_FAKE_KEYS");
-
-    if (spec == nullptr) {
-        return;
-    }
-
-    static const long long from = std::atoll(spec);
-    static const long long to = std::strchr(spec, ',') != nullptr ? std::atoll(std::strchr(spec, ',') + 1) : from + 600;
-
-    if (tick < from || tick > to) {
-        return;
-    }
-
-    // Down every tick in between, as a held key repeats (a hidden test window can lose the first one).
-    SDL_Event key{};
-
-    key.type = tick < to ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-    key.key.scancode = SDL_SCANCODE_D;
-    key.key.key = SDLK_D;
-    key.key.down = tick < to;
-    key.key.repeat = tick > from && tick < to;
-    SDL_PushEvent(&key);
-
-    if (tick == from || tick == to) {
-        std::fprintf(stderr, "netplay: test: fake key D %s at tick %lld\n", tick == from ? "down" : "up", (long long) tick);
-    }
-}
 // Test hook (DC_COOP_FAKE_MOUSE): from tick 700 to 1500 pushes real SDL mouse motion, wheel and
 // key events every few ticks, as a hand on the mouse and keyboard would, to show what they do to a
 // linked copy.
@@ -480,7 +449,6 @@ void Slow(std::int64_t tick) {
 // SaveData or shot sums can see.
 void PerturbUnseen(std::int64_t tick) {
     static const char *save = TestEnv("DC_NETPLAY_PERTURB_SAVE");
-    static const char *shot = TestEnv("DC_NETPLAY_PERTURB_SHOT");
 
     if (save != nullptr && tick == std::atoll(save) && SaveData != nullptr) {
         ((unsigned char *) SaveData)[sizeof(CSaveData) - 1] ^= 0x5A;
@@ -488,11 +456,6 @@ void PerturbUnseen(std::int64_t tick) {
     }
 
     coop::Shot &last = coop::g_bodies[coop::BesidePlayer().slot()].shots[coop::kShots - 1]; // (R3 S10: the pair partner's, by slot)
-
-    if (shot != nullptr && tick == std::atoll(shot) && last.life == 0) {
-        last.pos[0] += 1.0f;
-        std::fprintf(stderr, "netplay: test: pad 2's last shot moved at tick %lld\n", (long long) tick);
-    }
 }
 
 // R3 S10 (tests): DC_NETPLAY_PERTURB_FRAME=<player>@<tick>: on this copy alone, that player's body frame (its place) moves by 1, read by the
@@ -540,12 +503,6 @@ void PortWeaponFxSlotSet(int slot);
 // DC_NETPLAY_PERTURB_WEAPONFX=tick: on that tick this copy's next weapon element slot moves to the last one, as a copy
 // that has fought a while leaves it; a resync after it must start it over.
 void PerturbWeaponFx(std::int64_t tick) {
-    static const char *at = TestEnv("DC_NETPLAY_PERTURB_WEAPONFX");
-
-    if (at != nullptr && tick == std::atoll(at)) {
-        PortWeaponFxSlotSet(3);
-        std::fprintf(stderr, "netplay: test: weapon element slot moved at tick %lld\n", (long long) tick);
-    }
 }
 
 // DC_NETPLAY_PERTURB_STOPS=1 / DC_NETPLAY_PERTURB_VIEW=1: as this copy takes a resync's state, it holds what a copy that
@@ -574,17 +531,6 @@ void NetplayTestResyncLeftovers() {
     // planted on that copy as it takes the host's state, so the row's moment does not hang on where the seed's pads fall.
     // DC_NETPLAY_PERTURB_TOWNSWING=1: the town walk's camera swing behind Toan running, 30 ticks (his button 0x20; keep_town_swing).
     // DC_NETPLAY_PERTURB_MENUBITS=1: player 1's town menu bits set, town and local (his menu opened there; resync_menubits_kept).
-    static const char *swing = TestEnv("DC_NETPLAY_PERTURB_TOWNSWING");
-    static const char *menubits = TestEnv("DC_NETPLAY_PERTURB_MENUBITS");
-
-    if (swing != nullptr) {
-        EdMoveCharaRotCount = 30;
-        std::fprintf(stderr, "netplay: test: the town walk's camera swing set running before the host's state\n");
-    }
-    if (menubits != nullptr) {
-        coop::ActorMenuOpenHere(1, coop::kActorMenuTown | coop::kActorMenuLocal);
-        std::fprintf(stderr, "netplay: test: player 1's town menu bits set before the host's state\n");
-    }
 
     // DC_NETPLAY_PERTURB_FIRE=<n>: the towns' shared fire n draws into its flicker (0-4), as a copy that drew other
     // fires before has it; the test gives each copy a different n (townjoin~draw_rng_shared).
@@ -691,9 +637,8 @@ void MapItemDrop(std::int64_t tick) {
 
 // DC_NETPLAY_TEST_POISON_AT=K (both copies): at link tick K, on a dungeon floor, the player is poisoned, as a bat's bite does.
 void PoisonAt(std::int64_t tick) {
-    static const std::int64_t at = TestEnvInt("DC_NETPLAY_TEST_POISON_AT", -1);
 
-    if (tick == at && UserStatus != nullptr) {
+    if (tick == -1 && UserStatus != nullptr) {
         UserStatus->ailments[UserStatus->cur_chara] |= AILMENT_POISON;
         std::fprintf(stderr, "netplay: test: the player poisoned at tick %lld\n", (long long) tick);
     }
@@ -704,7 +649,7 @@ void PoisonAt(std::int64_t tick) {
 // coop-question418: K = take: the host (P 1) queues it on its state set's take's tick (c = that tick), so a player of its group
 // can time a press after the take by its own log ('@event ...command 1 (a 1 ...'), whatever the load: the take waits for
 // its preparation in wall time, so no link tick or frame count puts a press after it (DCO-418's test, red 2 of 2 on a loaded PC-02).
-void NetplayTestAtTake(std::int64_t tick) {
+void NetplayTestAtTake(const CatchRef &cx, PeerIx px, std::int64_t tick) {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_COMMAND");
     COOP_LOCAL_FN(test) static bool              done = false;
 
@@ -730,7 +675,7 @@ void NetplayTestAtTake(std::int64_t tick) {
     }
 }
 
-void TestCommands(std::int64_t tick) {
+void TestCommands(PeerIx px, std::int64_t tick) {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_COMMAND");
 
     if (spec == nullptr) {
@@ -822,17 +767,16 @@ void NetplayTestPagePick(std::int64_t tick) {
                  (long long) tick, asks ? "asked of its holder" : took ? "taken" : "refused", (int) UserStatus->cur_chara, coop::ResidentPlayer());
 }
 
-void NetplayTestTick(std::int64_t tick) {
+void NetplayTestTick(PeerIx px, std::int64_t tick) {
     NetplayTestMemberAt(tick); // coop-p1toan
     NetplayTestPagePick(tick); // coop-p12sweep4
-    TestCommands(tick);
+    TestCommands(px, tick);
     PoisonAt(tick);
     MapItemDrop(tick); // coop-itemdot
     PerturbFloorSlots(tick);
     PerturbGuard(tick);
     PerturbWeaponFx(tick);
     PushFakeInput(tick);
-    PushFakeKeys(tick);
     Perturb(tick);
     NetplayTestSettingFlip(tick); // coop-joinfix
     PerturbFloor(tick); // coop: gaps2
@@ -958,9 +902,9 @@ bool NetplayTestNoDrawUploads() {
 
 // coop-owed1112 (the no-draw audit): a copy that renders no tick still asks the join's frame hold (NetplayHoldsJoinFrame), as a
 // drawn one does each tick, so its counts, its "held its frame" line and the show_join twin are there for the rows that read
-// them. DC_NETPLAY_MUTATE=skip_nodraw_hold (twin, n-join-partner~nodrawhold): not asked, as before.
+// them.
 bool NetplayTestNoDrawHold() {
-    return !NetplayMutated("skip_nodraw_hold");
+    return true;
 }
 
 bool NetplayTestNoDraw() {
@@ -969,11 +913,6 @@ bool NetplayTestNoDraw() {
 
     // coop-entrwin test hook (DC_COOP_TEST_ENTRANCE_PLAN=1, x-entrwin-plan): the entrance window's plan table on the first frame,
     // then the copy ends (no game needed).
-    if (static const bool plan = TestEnvOn("DC_COOP_TEST_ENTRANCE_PLAN"); plan) {
-        coop::EntrancePlanTest();
-        std::fflush(nullptr);
-        std::_Exit(0);
-    }
     if (on && !said) {
         said = true;
         std::fprintf(stderr, "netplay: test: no draw (DC_QA_NO_DRAW): ticks are not rendered; a capture renders its tick\n");

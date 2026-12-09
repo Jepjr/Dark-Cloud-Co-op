@@ -35,6 +35,9 @@ int  PickPartner();
 // coop-chestsync: the party test hooks (DC_COOP_PARTY, DC_COOP_PARTNER), once per process: at the first floor start
 // (NetplayFloorStarted), else at the first pick. apply false spends them unapplied (a copy taking the host's game).
 void PartyTestHooks(bool apply);
+// root1 design E: a test's member given its starting weapon when it holds none (as joining the party gives it; DC_COOP_PARTY's, and
+// DC_COOP_TEST_SEAT_MEMBER's after the fixture). Whether it now holds one.
+bool TestStarterWeapon(int chara);
 // coop-gaprejoin: the party test hooks' progress in the state set (an extra); a test's state file keeps this copy's own
 unsigned char *PartyHooksBytes(std::size_t *size);
 void           PartyHooksKeep(bool before, bool state_file);
@@ -44,6 +47,7 @@ bool StepDown();
 void PartnerUpToLeave(int life);
 bool OwnLife(int chara);
 int  Life();
+int  LifeAimed(); // root1 step 7b: the life it is headed to (a stepping gauge's end: retail's CheckLife reads it so)
 int  LifeOf(const Partner &record);    // (R3 S11: by a record given, not the scope's)
 int  MaxLifeOf(const Partner &record);
 void SetLife(int life);
@@ -51,14 +55,12 @@ int  MaxLife();
 void PlayMotion(int motion, int flags);
 bool HasMotion(int motion);
 // coop-pt1109b (Jep's 2026-11-09 playtest: in a long hall the walls go dark past the draw distance and the far player still draws bright over
-// the dark): whether the other player's body is hidden on this copy. Linked copies on a floor only. DC_COOP_MUTATE=farplayer_drawn (twin):
-// drawn at any distance, as before.
+// the dark): whether the other player's body is hidden on this copy. Linked copies on a floor only.
 // coop-farcull (Jep's rc1 playtest: past 300 the other player vanished in plain sight, the walls round them still drawn): hidden exactly
 // where this copy's floor hides the world there (BeyondFloorDraw), not at a monster's 300 between the players.
 // DC_COOP_MUTATE=farplayer_clip300 (twin): the 300 rule, as before.
 bool OtherBeyondClip();
 bool JoinerCopy();      // B seat runs, G7 (coop-onepath S2): this copy's own player is a joiner (2-6), coop_party.cpp
-bool PairPartnerCopy(); // (coop-onepath S2: JoinerCopy, till coop_camera's caller moves)
 // coop-farcull: what the floor's draw (CDungeonMap::DrawMap) decided for the place: a grid floor draws a map cell (160 square, centred
 // on 160*col, 160*row) while its centre is within 160 * draw_dist_scale of the camera (the floor's VIEWLEVEL; 4, so 640, by default)
 // and not behind the camera past one cell; the darkness past it is no wall drawn there. A place is hidden when the cell it stands in was
@@ -73,12 +75,10 @@ struct FloorCull {
 };
 bool BeyondFloorDraw(const float *at, FloorCull *out = nullptr);
 // coop-entrance2 (DCO-45): where the game's player is drawn (PlayerDrawnPlace: a scene's node carrying him leaves CharaMain.pos at
-// (0 0 0)), for this copy's own uses of "where is he"; DC_COOP_MUTATE=farplayer_main_pos (twin): CharaMain.pos, as before.
+// (0 0 0)), for this copy's own uses of "where is he".
 void PlayerDrawnAt(float *out);
 // coop-entrance9: the drawn lead's cloths hanging on him (all: his cloths), for x-entrance-forest's check.
 int DrawnLeadClothsOn(int *all);
-void KeepApart(CCPoly *polys, int count);
-void KeepApartBodies(CCPoly *polys, int count); // coop-six wave 2d: from every other body too
 // Puts the partner at the player's right hand. Every call logs "coop: P2 placed beside P1 (reason)";
 // the default reason is Walk's (fallen off the floor, or the shared camera's leash).
 void PlaceBesidePlayer(const char *reason = "walk: fell or leash");
@@ -91,7 +91,7 @@ void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &
 bool ReloadWeapon();
 // (test hook DC_COOP_TEST_DRAWN_MEMBERS: the members drawn on this copy's screen each frame, said as they change)
 void DrawnMembersPlayer(bool drawn);
-void DrawnMembersBody(int player, int member);
+void DrawnMembersBody(coop::PlayerNum player, int member);
 void DrawnMembersStandIn(int member);
 void DrawnMembersGapStandIn(int player); // coop-v03pt2-g16: a stand-in gap jump's Xiao drawn in that player's place
 void DrawnMembersReport();

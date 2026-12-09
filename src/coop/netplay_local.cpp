@@ -168,9 +168,8 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
     // her menu there was Toan's with nothing in it, and once he linked, her walk there had made her the stayer: her blank
     // world went over his loaded save as the merge's state set, both bags empty): a lobby's handed copy to the title too. Its
     // join waits there, as a friend's copy does, and the host's state (his save, the lobby's picks, both profiles' bags)
-    // brings it into his town as player 2. No world of her own exists before his. DC_NETPLAY_MUTATE=p2_blank_town (twin):
-    // straight into a town, as before.
-    const bool handed_waits = g_handed_pad >= 0 && !NetplayMutated("p2_blank_town");
+    // brings it into his town as player 2. No world of her own exists before his.
+    const bool handed_waits = g_handed_pad >= 0;
 
     line += g_lobby_seat >= 0 || handed_waits ? L" --jump title" : L" --jump edit:0";
     // coop-pt6c-dunfade (Jep's playtest 6c, 12-03: on one PC's split screen her pane "blinked black and showed a square for a frame or
@@ -350,16 +349,6 @@ int NetplayLocalCloseWindows(const char *why) {
     int closed = 0;
 
     if (g_windows.empty()) {
-        return 0;
-    }
-    if (NetplayMutated("local_windows_kept")) {
-        std::fprintf(stderr, "netplay: local: %zu seat window(s) left running (local_windows_kept): %s\n", g_windows.size(), why);
-#if defined(_WIN32)
-        for (const Window &window : g_windows) {
-            CloseHandle(static_cast<HANDLE>(window.process));
-        }
-#endif
-        g_windows.clear();
         return 0;
     }
 #if defined(_WIN32)

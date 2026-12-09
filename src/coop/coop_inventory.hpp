@@ -21,8 +21,8 @@
 //             panel (Triangle), Square sends the item under the cursor on the Items page, and the Bag
 //             page lists everything in the bag with Cross sending. (While linked on this branch the
 //             link gives pad 2's Triangle to the game's menu, so there the chord is the way.)
-//   Player 1: R3 sends nothing (Jep, 2026-10-25; v-no-r3-menu -Case p1). Only the bot test (DC_COOP_INVTEST) and
-//             DC_COOP_MUTATE=r3send keep the old send of one of the item in the quick-use slot the D-pad has picked.
+//   Player 1: R3 sends nothing (Jep, 2026-10-25; v-no-r3-menu -Case p1). Only the bot test (DC_COOP_INVTEST) keeps
+//             the old send of one of the item in the quick-use slot the D-pad has picked.
 //   Both:     Select in the game's own bag screen (the item menu's Items page) sends the item under the
 //             cursor, in either player's menu, together or apart, on a floor or in a town; the screen's
 //             help box says so ("{select} Send to P2." or "... P1." under retail's two lines). coop-itemsend.
@@ -37,6 +37,7 @@
 
 #include "platform/input.hpp"
 #include "userstatus.hpp"
+#include "coop/player_no.hpp"
 #include "coop/netplay_cmd.hpp" // coop-bagsendlocal: InventoryApplyGive's command
 
 namespace dc::game {
@@ -59,6 +60,8 @@ struct P2Bag {
 };
 
 // coop-bags: each tick (the dungeon's and the town's step): the party's bag size to every bag, and the bag-size test hooks.
+P2Bag *MadeBagOf(int player); // v04 itemsbyid: as OwnBagOf, null while not made (nothing read makes it)
+P2Bag *OwnBagOf(coop::MaybePlayer player);
 P2Bag *OwnBagOf(int player); // coop-onepath S4: a joiner's (2-6) own bag record, made on its first use; null for player 1 (the game's pack)
 void BagSizeStep();
 void BagSizeRaised(int size); // EdAddMaxItem's upgrade (the global CoopBagSizeRaised, recipe 0068): every bag takes it
@@ -109,21 +112,21 @@ void          FishBuyCommandHandler();       // kCmdFishBuy
 int           FishSlotRead(int which, int index, std::uint8_t *out); // the apart sync's fishing slots (coop_worlds.cpp)
 void          FishSlotWrite(int which, int index, const std::uint8_t *in);
 void          FishTestSeed();                // DC_COOP_TEST_FISHING_POINTS_P2=N: player 2's own points
-void ProfileBagsFileSelfTest(const char *directory); // DC_COOP_TEST_BAGS_FILE=<a scratch folder>: the bags' file by player (candreds2)
 // save6 (Jep 11-12: the co-op save holds 6 players now). A slot's co-op files written by an older release (v0.1.0/v0.1.1: no
 // players' section) are copied once beside them as <file>.v0.1.1-backup before this release's first write into the slot
 // (CoopInventorySave, CoopPartySave); a backup already there is never written over. Rename one back to restore it by hand.
 constexpr const char *kSlotBackupSuffix = ".v0.1.1-backup";
 bool CoopSlotOldLayout(const std::filesystem::path &save_directory);
 void CoopSlotKeepOldLayout(const std::filesystem::path &save_directory);
-void Save6SelfTest(const char *directory); // DC_COOP_TEST_SAVE6=<a scratch folder>: the slot's files for 6 players (x-eventslots save6)
 
 // The pack player 2's items come from and go to: its own while the bags are separate, else the party's.
 // R3 S4: player p's (player 1's the party's own pack; players 2-6 their own while the bags are separate).
 ITEM_PACK &PartnerPack(int player);
+ITEM_PACK &PartnerPack(coop::MaybePlayer player);
 ITEM_PACK &PartnerPack(); // (the body in scope's: BodyPlayer)
 
 // Player 2's purse: its own gilda while the bags are separate, else the party's money.
+int PartnerGilda(coop::MaybePlayer player);
 int PartnerGilda(int player); // (R3 S4: player p's; player 1's the party's money)
 int PartnerGilda();
 
@@ -133,22 +136,26 @@ std::int32_t *PartnerActiveItemVol();
 
 // Gold player 2 picks up: into its own purse, or the party's.
 void PartnerGold(int player, int amount);
+void PartnerGold(coop::MaybePlayer player, int amount);
 void PartnerGold(int amount);
 
 // coop: gaps2
 // Sets player 2's purse (its own gilda, or the party's money), held to 0 to 0xFFFF: a trap circle's
 // money up or down sprung by player 2.
 void PartnerSetGilda(int player, int gilda);
+void PartnerSetGilda(coop::MaybePlayer player, int gilda);
 void PartnerSetGilda(int gilda);
 
 // Whether an item player 2 takes goes into its own bag (a bag item that is not a story item, while the
 // bags are separate). Everything else goes where the game puts it for the party.
+bool PartnerKeeps(coop::MaybePlayer player, int item);
 bool PartnerKeeps(int player, int item); // (R3 S4: false for player 1: the party's pack is his)
 bool PartnerKeeps(int item);              // (the body in scope's, each of these: BodyPlayer)
 
 // As CDngStatusData::CheckItemGet, for an item player 2 takes: 0 when it fits, 1 when the bag it
 // goes into is full, 2 when the attachments are.
 int PartnerCheckItemGet(int player, int item);
+int PartnerCheckItemGet(coop::MaybePlayer player, int item);
 int PartnerCheckItemGet(int item);
 // coop-bagoverflow: a player's own bag's overflow flag (player 2 up; player 1's is the party status's own): set after a give
 // past its room, pending until that player's menu opens (taken there, as movechara takes player 1's).
@@ -160,6 +167,7 @@ void PartnerOverflowTake(int player);
 // shows the item's get message and sound. False when the item is not one PartnerKeeps or the bag is
 // full; the caller then gives it to the party as before.
 bool PartnerGetItem(int player, int item, int volume, bool message);
+bool PartnerGetItem(coop::MaybePlayer player, int item, int volume, bool message);
 bool PartnerGetItem(int item, int volume, bool message);
 
 // coop-keypick: a story item or gate key, which stays in the party's pack for both players.
@@ -208,6 +216,7 @@ enum class Send { kSent, kNone, kFull, kStory, kOff };
 
 // Sends one of item from player from (1 or 2) to the other. Logs "coop-inv: send ..." either way.
 Send SendItem(int from, int item);
+Send SendItem(coop::MaybePlayer from, int item);
 
 // coop-itemsend: the bag screen's Select (battlemenu.cpp's ItemMenuMainKey, the board's Items page). While a menu
 // runs the game's pack is the bag it shows, its owner's (coop_fullmenu and coop_townmenu swap player 2's in for her
@@ -229,7 +238,7 @@ constexpr int kTargetsUp = 1, kTargetsDown = 2, kTargetsPick = 4, kTargetsCancel
 int  BagScreenTargetsStep(int pressed, int *sound);
 bool BagScreenTargetsOpen();
 // The help text's left edge for retail's (the draw's 0x4A): kTargetsTextShift right while the list shows, so retail's hand at its
-// rows stands inside the help box. DC_COOP_MUTATE=sendtarget_hand (twin): retail's edge, the hand left of the box.
+// rows stands inside the help box.
 constexpr int kTargetsTextShift = 22;
 int BagScreenHelpTextX(int retail_x);
 void BagScreenTargetsClose(const char *why);
@@ -246,12 +255,10 @@ const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, boo
 // "{select} Send to P2." (or P1. in her menu), made in the same window (AtoraNameMes) so it is laid out and drawn as retail's lines are and its
 // glyphs follow the pad or keyboard as theirs do. BagScreenHelp makes it when the window does not hold it yet and
 // gives true while it is the one shown; the box then grows by BagScreenHelpExtraLines() lines, upward.
-// DC_COOP_MUTATE=bagsendhelp: retail's two lines and box (twin).
 bool BagScreenHelp(ClsMes &mes, int retail_id);
 // coop-bagapart: test trace (DC_COOP_BAGTRACE): the bag the item menu shows (MenuItemPackPt) and its member, on stderr each
 // time they change ("coop-inv: bag screen shows items=... member N (copy of player P, apart A, ...)"). From the Items page's
 // help and around the town's own menu (CoopTownApartMenuEnd, before her member goes back).
-void BagScreenTrace();
 int  BagScreenHelpExtraLines();
 // coop-sharedkeys: the party's shared keys and story items, named in a box in the item menu's empty bottom-right corner, on
 // whichever player's menu shows (from ItemMenuModeDraw).
@@ -270,17 +277,14 @@ void InventoryTestSeatSlot(int player); // coop-six (DC_COOP_TEST_SEAT_SLOT)
 void InventoryTestSend(ITEM_PACK &pack, int item);
 
 // Player 2's quick-use slots, as player 1's (the pack's quick_item_slot/qty, the uses left beside
-// them, and a selection of its own). Pad 2's D-pad Left and Right move
-// the selection and Square uses the selected slot's item (CombatInput calls PartnerSlotItem with the
-// buttons pressed this tick; it gives the item, or -1 for an empty slot). SpendFromSlot spends one
+// them, and a selection of its own: its step's itemNowSel, root1 step 9, retail's Left and Right moving it). PartnerSlotItem gives
+// the selected slot's item, or -1 for an empty slot (Select+Square's send). SpendFromSlot spends one
 // from the selected slot when it holds the item. PartnerSlotAssign (the panel's Bag page, Square) puts
 // every copy of an item into the selected slot, what was there going back into the bag.
-int  PartnerSlotItem(std::uint16_t pressed);
+int  PartnerSlotItem();
 void InventoryTestQuick();  // coop-p2controls: DC_COOP_TEST_QUICK (the party's quick-use slots)
 bool SpendFromSlot(int item);
 
-// coop-p2feather: one frame of her Dran's Feather's run boost from her selected quick-use slot; false when it holds none.
-bool SpendBoostFrame();
 void PartnerSlotAssign(int item);
 
 // coop-revive: the Revive Powders player (1 or 2) carries (its own bag while the bags are separate, else the party's
@@ -289,8 +293,8 @@ void PartnerSlotAssign(int item);
 int  RevivePowders(int player);
 bool SpendRevivePowder(int player);
 // coop-downrevive: any item in player's own bag (the party's pack for player 1): its count, and one spent.
-int  BagHeld(int player, int item);
-bool SpendBagItem(int player, int item);
+int  BagHeld(coop::PlayerNum player, int item);
+bool SpendBagItem(coop::PlayerNum player, int item);
 
 // coop-dranscheat (Jep, 2026-11-01): a test cheat, on only while DC_QA_CHEATS is on, which the harness's Start-Copy sets on every
 // test copy and no launcher a player runs sets (Playtest.cmd, Play Dark Cloud Co-op.exe, the LAN pack). A player who holds
@@ -382,6 +386,7 @@ void ProfileBagsJoinWordsEnd(int player, int words, bool host);
 
 // coop-six (G1): the bag of the body in scope's player (its own, every joiner alike).
 P2Bag &BodyBag();
+P2Bag &BagOf(coop::MaybePlayer player);
 P2Bag &BagOf(int player); // (R3 S4: players 2-6's own bag record by player)
 int    BodyBagOwner(); // (coop-six5 M5)
 extern ITEM_PACK g_key_ring; // coop-worldkeys: the party's key ring (103 slots, num 103)

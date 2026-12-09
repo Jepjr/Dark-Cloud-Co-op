@@ -77,8 +77,7 @@ bool Swap(const short *text, int member, std::vector<short> &out) {
     out.clear();
     for (const short *at = text; *at != MES_CODE_END; at++) {
         if (*at == kNameCode) {
-            // DC_COOP_MUTATE=no_dlgname (the twin): the player's name stays Toan's, every line still logged as hers.
-            out.push_back(static_cast<short>(coop::Mutated("no_dlgname") ? kNameCode : kNameCode + member));
+            out.push_back(static_cast<short>(kNameCode + member));
             changed = true;
         } else {
             out.push_back(*at);

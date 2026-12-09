@@ -262,12 +262,10 @@ std::string ForOthers(const std::string &name) {
 
 const char *RoomName(int room) {
     COOP_LOCAL_FN(own) static char out[80];
-    if (!Mutated("whereis_house_names_off")) {
-        for (const HouseName &h : Houses()) {
-            if (h.id == room && !h.name.empty()) {
-                std::snprintf(out, sizeof out, "%s", ForOthers(h.name).c_str());
-                return out;
-            }
+    for (const HouseName &h : Houses()) {
+        if (h.id == room && !h.name.empty()) {
+            std::snprintf(out, sizeof out, "%s", ForOthers(h.name).c_str());
+            return out;
         }
     }
     return "a house";
@@ -414,7 +412,7 @@ void WhereHousesForTest() {
     }
 }
 
-void WhereColour(int player, unsigned char rgb[3]) {
+void WhereColour(coop::MaybePlayer player, unsigned char rgb[3]) {
     const PlayerRgb colour = PlayerColour(player); // coop-six: the one table (coop_actor)
 
     rgb[0] = colour.r;
@@ -427,7 +425,6 @@ const char *WhereColourName(int player) {
 }
 
 int WhereLines(int viewer, const Where *table, int count, WhereLine *out, int max) {
-    const bool as_self = Mutated("whereis_peer_as_self");
     int        lines = 0;
 
     for (int k = 0; k < count && lines < max; k++) {
@@ -437,13 +434,13 @@ int WhereLines(int viewer, const Where *table, int count, WhereLine *out, int ma
             continue;
         }
 
-        Where where = as_self && viewer >= 1 && viewer <= count ? table[viewer - 1] : table[k];
+        Where where = table[k];
         // (the twin's own entry is never "together" with itself: as the bug drew it, its own place)
         WhereLine &line = out[lines++];
 
         line.player = player;
         WhereText(where, line.text, sizeof line.text);
-        WhereColour(player, line.rgb);
+        WhereColour(coop::PlayerAtSlot(k), line.rgb);
         line.dim = where.together;
     }
     return lines;
@@ -472,8 +469,7 @@ int WhereIsNow(WhereLine *out, int max) {
             table[p.slot()] = Where{};
         }
     }
-    // sixlint: the worlds layer's own two-ended list (CoopWorldsWhere's self, wave 4's)
-    const int count = WhereLines(CoopWorldsSelf(), table, players < kMaxPlayers ? players : kMaxPlayers, out, max);
+    const int count = WhereLines(coop::PlayerToWire(CoopWorldsSelfPlayer()), table, players < kMaxPlayers ? players : kMaxPlayers, out, max);
     // coop-splitscreen (the developer 11-20): no line for a player who shares this player's split screen (they are in the next pane); every
     // other player's as before. SplitSameScreen asks the split session, so the pair agrees.
     int kept = 0;
@@ -793,7 +789,6 @@ void WhereIsFrame() {
 
         // coop-lastseen: a list held unchanged past the stale time (DC_COOP_TEST_WHEREIS_STALE_MS, else 30 s), said once: a
         // player heard all that while still shows where it is, never "last seen" (w-whereis -Case split, A's long scene).
-        static const int stale_ms = TestEnvInt("DC_COOP_TEST_WHEREIS_STALE_MS", 30000);
         COOP_LOCAL_FN(log) static auto      since = std::chrono::steady_clock::now();
         COOP_LOCAL_FN(log) static bool      held_said = false;
 
@@ -803,9 +798,9 @@ void WhereIsFrame() {
             held_said = false;
             std::fprintf(stderr, "coop-whereis: copy of p%d holds: %s\n", coop::OwnPlayer().n(), now.c_str());
             std::fflush(stderr);
-        } else if (!held_said && std::chrono::steady_clock::now() - since > std::chrono::milliseconds(stale_ms)) {
+        } else if (!held_said && std::chrono::steady_clock::now() - since > std::chrono::milliseconds(30000)) {
             held_said = true;
-            std::fprintf(stderr, "coop-whereis: copy of p%d held past the stale time (%d ms): %s\n", coop::OwnPlayer().n(), stale_ms, now.c_str());
+            std::fprintf(stderr, "coop-whereis: copy of p%d held past the stale time (%d ms): %s\n", coop::OwnPlayer().n(), 30000, now.c_str());
             std::fflush(stderr);
         }
     }

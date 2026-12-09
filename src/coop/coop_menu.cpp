@@ -137,10 +137,10 @@ InputPadState Pad(int player) {
 // coop-doorfix (Jep's 2026-10-30 Local playtest: P2 apart could not open her picker at the cave door): the port a player's
 // picker steps on: apart in a town this copy's player walks as the game's own, on port 0; together each on their own.
 int KeyPickPort(int player) {
-    return mode == kTownMode && CoopWorldsPairApart() && !Mutated("cavepick_linked_only") && !Mutated("cavedoor_off") ? 0 : player - 1;
+    return mode == kTownMode && CoopWorldsPairApart() ? 0 : player - 1;
 }
 
-int GamePadPlayer(); // (below)
+coop::MaybePlayer GamePadPlayer(); // (below)
 
 // Its pad (apart, with the test's presses of her copy apart, DC_WORLDS_TEST_APART_PRESS_P2: 0 otherwise).
 // (coop-issuesweep: the hook's presses are the joiner copy's own player's, whatever its seat (a seat run's player 3): they were player 2's by number)
@@ -148,15 +148,15 @@ InputPadState KeyPickPad(int player) {
     const int     port = KeyPickPort(player);
     InputPadState pad = Pad(port);
 
-    if (port == 0 && player == GamePadPlayer()) { // (the test hook's presses: this joiner copy's own player apart, DC_WORLDS_TEST_APART_PRESS_P2)
+    if (port == 0 && coop::PlayerFromWire(player) == GamePadPlayer()) { // (the test hook's presses: this joiner copy's own player apart, DC_WORLDS_TEST_APART_PRESS_P2)
         pad.buttons |= CoopWorldsTestPadButtons();
     }
     return pad;
 }
 
 // The player the game's pad (port 0) walks: player 1, or apart in a town this copy's player.
-int GamePadPlayer() {
-    return KeyPickPort(2) == 0 ? coop::OwnPlayer().n() : 1;
+coop::MaybePlayer GamePadPlayer() {
+    return KeyPickPort(2) == 0 ? coop::OwnPlayer() : coop::MaybePlayer(coop::kHost);
 }
 
 int FloorKey() {
@@ -171,8 +171,7 @@ bool OnFloor() {
 
 // Player 2 walks a town (no house, menu or event).
 bool InTown() {
-    return MenusOn() && mode == kTownMode && GameMode == kWalkMode && Status() != nullptr && !Mutated("menutownpanel") &&
-           !CoopP2Building(); // coop-town: not while she builds at her own Georama
+    return MenusOn() && mode == kTownMode && GameMode == kWalkMode && Status() != nullptr && !CoopP2Building(); // coop-town: not while she builds at her own Georama
 }
 
 // The member the pair partner plays (player 2 on the couch: pad 2): its body's loaded on the floor, else the first member who is not
@@ -294,7 +293,7 @@ void StepTownDriver(const InputPadState &one, const InputPadState &two) {
         return;
     }
 
-    if (GameMode == kWalkMode && !Mutated("menutown") && !CoopP2Building()) { // coop-town: her Georama
+    if (GameMode == kWalkMode && !CoopP2Building()) { // coop-town: her Georama
         // coop-townmenus: linked, her Start is her own pause (coop_townmenu), not Toan's walk (Jep, 2026-10-24: Start is
         // each player's pause). DC_COOP_MUTATE=townstart_handover: the walk handed over, as before (twin).
         const bool own_pause = coop::LinkPlayer().has() && TownPartnerShown(nullptr, nullptr) && !Mutated("townstart_handover");
@@ -353,38 +352,6 @@ void StepTownTriangle(const InputPadState &one, const InputPadState &two) {
     std::printf("coop-menu: town walk and menu to P2 (her Triangle)\n");
 }
 
-// Test hook (DC_COOP_MENUSHOP=N): once player 2 walks the town, shop N opens as its keeper's talk opens it.
-void TestShop() {
-    static const char *shop = TestEnv("DC_COOP_MENUSHOP");
-    COOP_LOCAL_FN(test) static bool        done = false;
-
-    if (shop == nullptr || done || mode != kTownMode || GameMode != kWalkMode || g_state.driver != 2) {
-        return;
-    }
-
-    done = true;
-    EdSetShopNo(std::atoi(shop));
-    goto_menu = ED_MENU_SHOP;
-    std::printf("coop-menu: test opens shop %d\n", std::atoi(shop));
-}
-
-// DC_COOP_MENUGOLD=N: once, in a town or on a floor, player 2's purse gets N gilda.
-void TestGold() {
-    static const char *gold = TestEnv("DC_COOP_MENUGOLD");
-    COOP_LOCAL_FN(test) static bool        done = false;
-
-    if (gold == nullptr || done || Status() == nullptr || (mode != kTownMode && mode != kDungeonMode) || !OwnBags()) {
-        return;
-    }
-    if (TestEnv("DC_STATE_LOAD_AT") != nullptr && !NetplayStateFileLoaded()) {
-        return; // (coop-p1parts: a fixture's load puts the purses back: after it, x-town-hershop)
-    }
-
-    done = true;
-    PartnerGold(std::atoi(gold));
-    std::printf("coop-menu: test gives P2 %d gilda: P2 %d, P1 %d\n", std::atoi(gold), PartnerGilda(), (int) Status()->money);
-}
-
 const InputPadState &Neutral() {
     static InputPadState pad = [] {
         InputPadState p;
@@ -429,27 +396,15 @@ void DebugLog() {
 //   DC_COOP_MENUWEAR_P1=N      (coop-soundpt) the player's own weapon's durability is set to N.
 void TestSetup() {
     static bool done = false;
-    const char *give = TestEnv("DC_COOP_MENUGIVE");
     const char *wear = TestEnv("DC_COOP_MENUWEAR");
     const char *wear1 = TestEnv("DC_COOP_MENUWEAR_P1");
 
-    if (done || (give == nullptr && wear == nullptr && wear1 == nullptr && TestEnv("DC_COOP_TEST_P1_WEAPONS") == nullptr) || !OnFloor() ||
+    if (done || (wear == nullptr && wear1 == nullptr && TestEnv("DC_COOP_TEST_P1_WEAPONS") == nullptr) || !OnFloor() ||
         CurBody().loaded_chara < 0) {
         return;
     }
 
     done = true;
-
-    for (const char *at = give; at != nullptr && *at != '\0';) {
-        int item = std::atoi(at);
-
-        if (item > 0) {
-            std::printf("coop-menu: test gives P%d item %d: %s\n", TestJoinerPlayer(), item, PartnerGetItem(item, -1, false) ? "in the bag" : "refused");
-        }
-
-        at = std::strchr(at, ',');
-        at = at != nullptr ? at + 1 : nullptr;
-    }
 
     if (wear != nullptr) {
         int chara = CurBody().loaded_chara;
@@ -511,10 +466,8 @@ void MenuTick() {
     }
 
     TestSetup();
-    TestGold();
     StepTownDriver(Pad(0), Pad(1));
     StepTownTriangle(Pad(0), Pad(1));
-    TestShop();
 
     // Player 2's prompt lasts until play is back under control (or the floor is left).
     // coop-entrance2 (Jep 11-12: "the 'Toan is choosing...' overlay stays up through the whole walk-in when P2 picked the floor"): a
@@ -580,11 +533,7 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     }
     // coop-gatepopup: the asker or the asked of a gate's question stands meanwhile (its keys are read from the agreed pads).
     // Test hook (DC_WORLDS_TEST_QUESTION_STICK=1, both copies): his stick held down while a door's call is open (x-door-gate hold).
-    static const bool question_stick = TestEnvOn("DC_WORLDS_TEST_QUESTION_STICK");
 
-    if (port == 0 && question_stick && (CoopWorldsDoorAsks(1) || CoopWorldsDoorAsks(2))) {
-        status->left_y = 0xFF;
-    }
     // (coop-askstay: together, port 0 is the game's player, a joiner in a group without player 1)
     if (port == 0 && CoopWorldsQuestionHolds(CoopWorldsTogether() ? ResidentPlayer() - 1 : 0)) {
         status->button = 0;
@@ -614,7 +563,7 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
 
     // Player 2's prompt: port 1 reads her pad (what she held as she took it stays released until let go),
     // so she answers it; player 1's pad answers nothing meanwhile.
-    if (g_state.prompt && !Mutated("menuprompt")) {
+    if (g_state.prompt) {
         InputPadState two = Pad(1);
 
         status->button = two.buttons & ~g_state.prompt_held & 0xFFFF;
@@ -626,7 +575,7 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     }
 
     // coop-p2prompt: asked about her exit gate beside his game, his Cross and Circle answer it; his stick still walks Toan.
-    if (mode == kDungeonMode && CoopWorldsVoteAsks(1) && !Mutated("voteholdpad")) {
+    if (mode == kDungeonMode && CoopWorldsVoteAsks(1)) {
         status->button &= ~(kInputCross | kInputCircle | kInputUp | kInputDown) & 0xFFFF; // (coop-floorgate: Up and Down move the hand)
     }
     // coop-keypick: player 1's picker at a lock has his pad (it steps in MenuTick); Toan stands, the world goes on.
@@ -641,7 +590,7 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     }
     // coop-skeldoor: and his wrong item's refusal at a key door (retail's script holds its player through it).
     // coop-doorfix: in a town apart, the picker of this copy's player (the game's walker).
-    if (((mode != kTownMode || TownDoorPickOpenFor(GamePadPlayer())) && KeyPickOpenFor(coop::PlayerFromWire(GamePadPlayer()))) ||
+    if (((mode != kTownMode || TownDoorPickOpenFor(GamePadPlayer())) && KeyPickOpenFor(GamePadPlayer())) ||
         (mode == kDungeonMode && (UsePromptOpen(coop::kHost) || DoorRefusing(1)))) {
         status->button = 0;
         status->left_x = status->left_y = status->right_x = status->right_y = 0x80;
@@ -670,7 +619,7 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     PauseFilterPort(status);
 
     // The trianglemenu twin: Triangle taken off the floor's pad, as before Triangle opened the game's menu.
-    if (Mutated("trianglemenu") && mode == kDungeonMode && CoopPlainPlay() && !Mutated("menutriangle")) {
+    if (Mutated("trianglemenu") && mode == kDungeonMode && CoopPlainPlay()) {
         status->button &= ~kInputTriangle;
     }
 }
@@ -678,7 +627,7 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
 void MenuShopBegin() {
     CUserStatus *status = SaveData->GetDngStatus();
 
-    if (!MenusOn() || !OwnBags() || g_state.driver != 2 || g_state.shop_swapped || status == nullptr || Mutated("menushop")) {
+    if (!MenusOn() || !OwnBags() || g_state.driver != 2 || g_state.shop_swapped || status == nullptr) {
         return;
     }
 
@@ -833,7 +782,7 @@ void MenuLeaveFloor(bool leave, coop::MaybePlayer player) {
     const int          slot = player.joiner() ? player.get().slot() : CurSlot();
     const std::uint8_t bit = (std::uint8_t) (1u << slot);
 
-    if (leave == ((g_state.away & bit) != 0) || Mutated("menuleave")) {
+    if (leave == ((g_state.away & bit) != 0)) {
         return;
     }
 
@@ -919,12 +868,10 @@ bool MenuEyeOpensLocal() {
     return MenusOn() && !FullMenuLive() && !Mutated("eye_menu_lockstep") && FullMenuOpenLocal();
 }
 
-// DC_COOP_MUTATE=overflow_retail_open (twin): the game's own opening whatever is open, as before (the menu opened again
-// under itself every few ticks).
 int MenuOverflowOpens() {
     CUserStatus *status = Status();
 
-    if (!MenusOn() || status == nullptr || Mutated("overflow_retail_open")) {
+    if (!MenusOn() || status == nullptr) {
         return 0;
     }
     if (FullMenuLive() || PlayerInMenu(GameMenuPlayer())) { // (coop-p12sweep: the game's player's)
@@ -951,8 +898,6 @@ void MenuDraw() {
 
     PauseDraw(); // coop-pause
 
-    int local = coop::LinkPlayer().n();
-
     if (mode == kTownMode && g_state.driver == 2) {
         dc::text::caption::LineStyle banner;
         int                chara = PartnerChara();
@@ -972,10 +917,9 @@ void MenuDraw() {
 
 void MenuDrawGameMenuCover() {
     BodyScope pair(coop::BesidePlayer().slot()); // (R3 S6: as MenuDraw's)
-    int local = coop::LinkPlayer().n();
-    int owner = 1; // (coop-wave2: retail's menu is player 1's; menu_owner retired)
+    const coop::MaybePlayer local = coop::LinkPlayer(); // (coop-wave2: retail's menu is player 1's; menu_owner retired)
 
-    if (!MenusOn() || local == 0 || local == owner || Status() == nullptr || Mutated("menucover")) {
+    if (!MenusOn() || !local.has() || local.host() || Status() == nullptr) {
         return;
     }
     // coop-town (Jep, 2026-10-21: "a black box covers everything saying Xiao is in the menu"): no cover in a town;
@@ -995,7 +939,7 @@ void MenuDrawGameMenuCover() {
 
     set2DSpriteC4(Vif1Packet, CRect_i_(0, 0, 640, 448), (spRGBA *) &kCover, (spRGBA *) &kCover, (spRGBA *) &kCover, (spRGBA *) &kCover);
 
-    int         chara = CharaOf(owner - 1); // (item 7's one rule)
+    int         chara = CharaOf(coop::kHost.slot()); // (item 7's one rule: retail's menu, player 1's)
     std::string line = std::string(chara >= 0 ? kNames[chara] : "Your partner") + " is in the menu";
 
     dc::text::caption::LineStyle style;

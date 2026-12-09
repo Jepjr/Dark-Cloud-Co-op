@@ -22,6 +22,8 @@ namespace coop {
 struct Partner; // (coop_core.hpp)
 
 bool PathClear(const float *from, const float *to);
+// coop-v04-doorstuck test hook (DC_COOP_TEST_ARRIVAL_STICK): the link tick player's last arrival walk ended at (-1: none yet).
+long long ArrivalStoodTick(PlayerNum player);
 bool CameraLineClear(const float *from, const float *to); // candfix2: a camera line past the floor's camera collision (camtest)
 
 // Whether each player has a camera of their own: co-op linked (or online). Couch co-op on one screen keeps the shared camera.
@@ -46,8 +48,7 @@ void         SteerViewTrace(std::int32_t steer); // coop-p2rot90 test hook (DC_C
 void         SteerViewDrawn(float look_x, float look_z, bool play); // (a floor draw's look; play: a play view)
 float        SteerAngle(int port, float camera);
 // coop-six5 F0b: the steer of the body in scope's player: player 2's the partner port's (SteerAngle(1, camera), as before); players 3-6
-// their own steer row (their copy's camera), or the floor's axes (0) when they send none (a test seat). DC_COOP_MUTATE=seat_axes (twin):
-// players 3-6 the floor's axes always.
+// their own steer row (their copy's camera), or the floor's axes (0) when they send none (a test seat).
 float        BodySteerAngle(float camera);
 // coop-wave3: whether DunMoveChara's collision takes cell (x, z) for a walker at pos: within 240 of it each way (as the partner's own
 // pass), 400 for Gallery of Time's wide parts (wide: retail's own 160 more for them); not near the camera this copy draws, which is

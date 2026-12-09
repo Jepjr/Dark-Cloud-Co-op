@@ -74,7 +74,7 @@ bool CoopBootSkipPressed() {
     std::uint16_t first = InputGetPad(0).buttons;
     std::uint16_t second = InputGetPad(1).buttons;
 
-    if (NetplayOwnsPads() && !CoopMutate("bootskip_keys")) {
+    if (NetplayOwnsPads()) {
         first &= static_cast<std::uint16_t>(~KeyboardMouseButtons());
     }
 
@@ -87,14 +87,14 @@ CoopAreaCardPlan CoopAreaCard() {
     const dc::platform::Config    &config = dc::platform::ConfigGet();
 
     // coop-transitions (Jep 11-23): Transitions Fast: the card at its shortest, single player too (one tick before it, no fade, no hold).
-    if (CoopFastTransitions() && !coop::Mutated("area_card_ignored")) {
+    if (CoopFastTransitions()) {
         plan.start = 1;
         plan.fade_in = plan.fade_out = 256.0f;
         plan.hold = 0;
         plan.kind = "fast (Transitions)";
         return plan;
     }
-    if (coop::Mutated("area_card_ignored") || config.area_card == "retail" || config.area_card.empty()) {
+    if (config.area_card == "retail" || config.area_card.empty()) {
         return plan;
     }
     if (!config.coop && config.netplay == 0) { // (coopoptions: game.area_card_coop_only retired, always so)

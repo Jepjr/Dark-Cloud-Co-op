@@ -17,6 +17,8 @@
 namespace coop::present {
 
 struct For {
+    constexpr For(int number) : player(number) {} // (the int entries': the recipes' and the int callers')
+    constexpr For(MaybePlayer who) : player(PlayerToWire(who)) {} // (forwarded to SoundOwner and MessageBy, whose records are the ints)
     int player; // 1..N: that player's alone
 };
 

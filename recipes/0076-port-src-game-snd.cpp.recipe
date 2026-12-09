@@ -2,7 +2,7 @@
 target port/src/game/snd.cpp
 base port/src/game/snd.cpp
 from 823e8b8205c0e317d523d3764ddc477e977b51c4
-to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
+to cbf2ed504ec942d319fba1836139824633c4ec42
 @@ -0,0 +1,1
 +#include "coop/coop_loadprof.hpp" // Jep (co-op, coop-houseload): CoopLoadMark
 @@ -36,0 +38,6
@@ -81,12 +81,16 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 - a283be2dd10d6760
 - 0a25e5bd6a146d69
 - e3b0c44298fc1c14
-@@ -1771,4 +1804,0
+@@ -1771,4 +1805,2
 - 4b8fc4b07dc74e6e
 - a7b5f6d65c9f8779
 - 476dc7548023f608
 - e3b0c44298fc1c14
-@@ -1817,0 +1848,13
++} // namespace
++// Jep (co-op, root1 design E): out of the anonymous namespace: coop_audio.cpp takes the sequences a body's step starts as its own sounds.
+@@ -1775,0 +1808,1
++namespace {
+@@ -1817,0 +1851,13
 +// Jep (co-op, coop-wave4): the special sound set this copy's own sound driver holds (now_sp_no) and the one it is loading
 +// (load_sp_no, load_sp_adr): each copy's own, out of the state set (coop_ownlook.cpp). Their place, for that file's lines
 +// and its twin's regions.
@@ -100,7 +104,7 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 +    return now_sp_no;
 +}
 +
-@@ -1991,9 +2034,2
+@@ -1991,9 +2037,2
 - 5ee2d062b92e29bb
 - 4f9b643cd7212eae
 - 6fdd2e928b7a4a40
@@ -112,7 +116,7 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 - d10b36aa74a59bcf
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
-@@ -2010,5 +2046,22
+@@ -2010,5 +2049,22
 - 5676c0c9af298253
 - 6c0d1c9ab811cc58
 - d8a2ab0814117ee8
@@ -140,38 +144,38 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 ~2013 d25b6f79ba7c5e29|        |
 =2118 2c41207e245302b6
 +    }
-@@ -2030,0 +2084,2
+@@ -2030,0 +2087,2
 +    coop_drv_bgm_no = -1; // Jep (co-op, coop-splitaudio)
 +    coop_drv_bgm_play = BgmPlayState::Stopped;
-@@ -2054,0 +2110,6
+@@ -2054,0 +2113,6
 +        if (coop_drv_bgm_no != set_no) { // Jep (co-op, coop-splitaudio): the words have it, this copy's driver not: the driver alone
 ~2058 a6f694cbb4814243|            |
 ~2060 4829faf00f9db590|            |
 +                SetBGMFile(set_no, snd_read_buf, names.config, false);
 +            }
 +        }
-@@ -2073,0 +2135,6
+@@ -2073,0 +2138,6
 +        if (coop_drv_bgm_no != set_no) { // Jep (co-op, coop-splitaudio): the driver alone, at once (the game's own load waits on none)
 ~2058 a6f694cbb4814243|            |
 ~2060 4829faf00f9db590|            |
 +                SetBGMFile(set_no, snd_read_buf, names.config, false);
 +            }
 +        }
-@@ -2104,0 +2172,1
+@@ -2104,0 +2175,1
 +// Jep (co-op, coop-splitaudio): each of these keeps the game's words as retail does and drives this copy's driver by its own.
-@@ -2106,1 +2174,1
+@@ -2106,1 +2177,1
 - 501cd56dba74ab3d
 +    if (bgm_off == 0 && coop_drv_bgm_no >= 0 && coop_drv_bgm_play != BgmPlayState::Playing && !::coop::AudioDriverHeld()) {
-@@ -2107,0 +2176,3
+@@ -2107,0 +2179,3
 +        coop_drv_bgm_play = BgmPlayState::Playing;
 +    }
 =2106 501cd56dba74ab3d
-@@ -2113,2 +2184,2
+@@ -2113,2 +2187,2
 - 760780366d734ca8
 - c1d40873a34fb445
 +void CoopDriverBgmStop() {
 +    if (coop_drv_bgm_no >= 0 && coop_drv_bgm_play != BgmPlayState::Stopped) {
-@@ -2116,0 +2188,7
+@@ -2116,0 +2191,7
 +        coop_drv_bgm_play = BgmPlayState::Stopped;
 +    }
 +}
@@ -179,21 +183,21 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 =2113 760780366d734ca8
 +    CoopDriverBgmStop();
 =2114 c1d40873a34fb445
-@@ -2123,1 +2201,1
+@@ -2123,1 +2204,1
 - c1d40873a34fb445
 +    if (coop_drv_bgm_no >= 0 && coop_drv_bgm_play != BgmPlayState::Stopped) {
-@@ -2124,0 +2203,3
+@@ -2124,0 +2206,3
 +        coop_drv_bgm_play = BgmPlayState::Paused;
 +    }
 =2114 c1d40873a34fb445
-@@ -2130,1 +2211,1
+@@ -2130,1 +2214,1
 - 76512fd6e3c3535e
 +    if (coop_drv_bgm_no >= 0 && coop_drv_bgm_play == BgmPlayState::Paused) {
-@@ -2131,0 +2213,3
+@@ -2131,0 +2216,3
 +        coop_drv_bgm_play = BgmPlayState::Playing;
 +    }
 =2130 76512fd6e3c3535e
-@@ -2135,0 +2220,48
+@@ -2135,0 +2223,48
 +// Jep (co-op, coop-splitaudio): this copy's driver made to play what the game's words name (a copy whose place changed in a state
 +// set: coop_audio.cpp's AudioSnapshotApplied), by the game's own loads; the words are not touched.
 +void SndCoopDriverFollowWords() {
@@ -242,17 +246,17 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 +    return static_cast<int>(coop_drv_bgm_play);
 +}
 +
-@@ -2166,1 +2298,3
+@@ -2166,1 +2301,3
 - 959576d9fc02f274
 +            if (coop_drv_bgm_play != BgmPlayState::Stopped) { // Jep (co-op, coop-splitaudio): this copy's driver, as it plays
 ~2166 959576d9fc02f274|                |
 +            }
-@@ -2187,0 +2322,4
+@@ -2187,0 +2325,4
 +    if (coop_bgm_stop_no >= 0) { // Jep (co-op, coop-houseload): the music wanted again: no stop pending
 +        CoopLoadMark("music: the door's fade-out stop let go: a fade-in"); // (test hook)
 +        coop_bgm_stop_no = -1;
 +    }
-@@ -2215,0 +2354,17
+@@ -2215,0 +2357,17
 +// Jep (co-op, coop-houseload, Jep 11-21: houses as short as possible): SndBgmFadeOutStop's fade-out (its volume down over ten
 +// frames, then the music stopped) without waiting the ten frames out: the game's own fade steps it over the next ten (SndStep's
 +// SndBgmFadeInOut) and stops it at its end. A house's door waited 166 ms on a black screen for it.
@@ -270,7 +274,7 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 +    SndBgmFadeOut(10, 0);
 +}
 +
-@@ -2216,0 +2372,8
+@@ -2216,0 +2375,8
 +    if (coop_bgm_stop_no >= 0 && bgm_fade == BgmFade::None) { // Jep (co-op, coop-houseload): SndBgmFadeOutStopSoon's fade is over
 +        const bool same = coop_bgm_stop_no == now_bgm_no;
 +        coop_bgm_stop_no = -1;
@@ -279,7 +283,7 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 +            CoopLoadMark("music: the door's fade-out over, the music stopped"); // (test hook)
 +        }
 +    }
-@@ -2393,19 +2556,1
+@@ -2393,19 +2559,1
 - dfbbba3fbb47fa0e
 - 76fbff90954899ec
 - e3b0c44298fc1c14
@@ -300,18 +304,18 @@ to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
 - e3b0c44298fc1c14
 - 54a9260f25582e84
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
-@@ -2414,0 +2560,1
+@@ -2414,0 +2563,1
 + * Jep (co-op): out of the anonymous namespace: coop_audio.cpp plays the partner's sounds through it.
-@@ -2431,2 +2576,0
+@@ -2431,2 +2579,0
 - 0fdd034175cd9c06
 - e3b0c44298fc1c14
-@@ -2460,0 +2605,1
+@@ -2460,0 +2608,1
 +    vol = ::CoopSharedSeVolume(se_no, vol); // Jep (co-op, coop-onesound): a shared world loop plays from one window on this PC
-@@ -2508,0 +2654,3
+@@ -2508,0 +2657,3
 +    if (!CoopFootSoundHeard(position)) { // coop-herscreen: a villager's step this copy's player would not hear (coop_town.cpp)
 +        return;
 +    }
-@@ -2837,15 +2985,1
+@@ -2837,15 +2988,1
 - d280fdf4fe70ea9a
 - c2b31e8218dae255
 - e3b0c44298fc1c14

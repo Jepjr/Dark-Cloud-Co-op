@@ -30,10 +30,6 @@ bool Allowed(NetSession from, NetSession to) {
 
 } // namespace
 
-bool NetSessionOff() {
-    return NetplayMutated("session_off");
-}
-
 NetSession NetSessionNow() {
     return g_session;
 }

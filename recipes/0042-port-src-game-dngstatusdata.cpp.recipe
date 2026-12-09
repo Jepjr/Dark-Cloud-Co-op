@@ -2,7 +2,7 @@
 target port/src/game/dngstatusdata.cpp
 base port/src/game/dngstatusdata.cpp
 from f708584cfad9b5343c1692c608bd28e77324cab9
-to cf382ad3f5cbe9a8c2248434034e992a7caec378
+to 0ac3bcd710a8659ebc9b0910ab448d84bd5af4b0
 @@ -12,0 +13,9
 +// coop-worldkeys (port/src/coop/coop_inventory.cpp): with separate bags the party's keys and story items are the world's
 +// key ring, in no bag; each true when the ring takes the call.
@@ -42,3 +42,43 @@ to cf382ad3f5cbe9a8c2248434034e992a7caec378
 - 4b9fabf1e7a91ea8
 +            int have_copy = ItemDataToHaveCopy(item_id);
 +            have_copy = CoopKeyFloorTag(item_id, have_copy); // coop-keyfloor: a floor key's uses are its floor
+@@ -474,2 +504,5
+- ac97bab68a57d860
+- 40e23e9dac9e27f0
++// root1 step 9: the active character's thirst, CUserStatus::Step's own lines: its water drains unless water_drain_disable (DunPlayerStep's
++// stick at rest), faster in a thirst zone and by its weapon's flags; an empty gauge costs a point of life each 120 frames. The game's
++// player's from Step; a body's (players 2-6) from co-op's walk with its member, status and weapon swapped in (coop_core.cpp Walk).
++void StatusThirstStep(CUserStatus *self) {
++    if (self->step_disable != 0) {
+@@ -479,1 +512,1
+- 12b5ddc86adacc63
++    float drain = 1.0f + 0.2f * static_cast<float>(self->cur_georama);
+@@ -482,2 +515,2
+- 66f8c19af17035ee
+- c213973db6c4fe14
++    if (self->water_drain_disable == 0) {
++        float &water = self->water_now[self->cur_chara];
+@@ -488,1 +521,1
+- a70839a6c67f15e6
++            if (self->res_limit_zone_current == RES_LIMIT_ZONE_THIRST) {
+@@ -509,1 +542,1
+- 56c601001db84579
++            self->thirst_damage[self->cur_chara] += 0.008333334f;
+@@ -512,3 +545,3
+- 94fb188b933e9512
+- 4232d1cc1d5f366f
+- 82786a46924ae444
++        if (self->thirst_damage[self->cur_chara] >= 1.0f) {
++            self->thirst_damage[self->cur_chara] = 0.0f;
++            self->AddNowLife(self->cur_chara, -1, 10.0f);
+@@ -516,0 +550,10
++}
++
+=474 ac97bab68a57d860
+=475 40e23e9dac9e27f0
++        return;
++    }
++
++    if (mode == 0) {
++        StatusThirstStep(this); // root1 step 9
++    }

@@ -2,7 +2,7 @@
 target port/src/game/dun/gameloop.cpp
 base port/src/game/dun/gameloop.cpp
 from 0e33bf793f50f825f5113006e0b97828a65c8531
-to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
+to ef4192883310854ec701b8fbd31e4d780cdf59fc
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -31,0 +33,12
@@ -207,24 +207,25 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 - ec9c29cad4619da6
 +        sceVu0CopyVector(atra_pos, centre->position);
 +        coop::PauseAtlaDrawBegin(); // coop-pausegeo: the bob holds with the world
-@@ -2258,0 +2313,1
+@@ -2258,0 +2313,7
 +        coop::PauseAtlaDrawEnd(atra_pos);
-@@ -2261,1 +2316,1
-- 5c0d0d4fdf20863d
++    }
++
 +    const bool hide_player = CoopWorldsHideDungeonPlayer(); // coop-localfix
-@@ -2263,2 +2318,2
-- 93964914f055f5e3
-- c4d2a4e57c730261
++
 +    if (!hide_player) {
 ~2261 5c0d0d4fdf20863d|        |
-@@ -2265,0 +2321,10
+@@ -2259,0 +2321,1
 +    CoopDrawShadow();
-+
+@@ -2261,1 +2323,1
+- 5c0d0d4fdf20863d
 +    const bool draw_player = CoopPlayerShown() && EdEventInfo.player_draw != 0 && !hide_player; // coop-fpvisible
-+
+@@ -2263,2 +2325,2
+- 93964914f055f5e3
+- c4d2a4e57c730261
 +    if (draw_player) {
 +        CoopDrawPlayer();
-+    }
+@@ -2265,0 +2328,3
 +    CoopPlayerDrawReport(draw_player);
 +
 +    CoopDraw();
@@ -822,22 +823,125 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +// Jep (co-op): defined in src/added/port/src/dun/motiondrive.cpp, which replaces this function.
 @@ -3216,0 +2833,1
 +    coop::DungeonTestSeed(); // coop-fixplace: a test's fixed floor (DC_DUNGEON_TEST_SEED)
-@@ -4155,1 +3772,2
+@@ -3810,0 +3428,9
++// root1 step 7b (v0.4 root 1: players 2-6 on the game's own routines): the hits run for every body under its swap (DunBodyStep's hits
++// area), so what they kept in function statics is classed (debug\build\steplint.txt): the blocked sound's wait each player's own
++// (dmgSnd; swapped), the hit marks' ring the floor's (cnt). Where it lets go of what only the game's player holds (his held item's
++// model, the world's holds), a body's run leaves it alone. What it took goes out in its answer (0 none, as retail's: its callers read
++// only that): 1 | the hit's kind << 1 | blocked << 4 (BtHitTaken).
++s32 BtDamageSoundWait = 0;
++s32 BtHitMarkNext = 0;
++extern s32 DunStepBody; // (movechara.cpp: the body whose step runs, 0 the game's player)
++
+@@ -3818,4 +3444,2
+- 1d8585a7ad69fde7
+- e3b0c44298fc1c14
+- af0af1a3cab76bfb
+- 1b7edb0dd5f54510
++    if (BtDamageSoundWait > 0) {
++        BtDamageSoundWait--;
+@@ -3850,2 +3474,2
+- 5559b56e4067e00f
+- 5b033ea62d764279
++            if (activeItem.model[8] != -1) { // (root1 step 9: the hit drops its own hand's model, every player's)
+~4143 61fc6feeb6d4eb8d|                |
+@@ -3858,2 +3482,4
+- 596a38f3bc0d3533
+- d9c23637d82d97d9
++            if (DunStepBody == 0) {
+~1734 7c71efef48447881|                |
+~1736 940a983827424671|                |
++            }
+@@ -3985,1 +3611,1
+- 8c4c059a3d47e611
++                    if (BtDamageSoundWait <= 0) {
+@@ -3987,1 +3613,1
+- 92b5dae9cf9e3620
++                        BtDamageSoundWait = 30;
+@@ -4055,1 +3681,1
+- 8c4c059a3d47e611
++                    if (BtDamageSoundWait <= 0) {
+@@ -4057,1 +3683,1
+- 92b5dae9cf9e3620
++                        BtDamageSoundWait = 30;
+@@ -4075,2 +3701,1
+- ea8175472697d50e
+- c71702962a3d84fa
++                    CHitPointMark *spot = &MyHitPointMark[BtHitMarkNext];
+@@ -4083,2 +3708,2
+- b12f9cd5324b59b2
+- 6b7af301f777f9dc
++                    if (BtHitMarkNext >= 15) {
++                        BtHitMarkNext = 0;
+@@ -4086,1 +3711,1
+- 6f684ed2ee096696
++                        BtHitMarkNext++;
+@@ -4108,0 +3734,3
++
++            // (root1 step 7b: what was taken, for a body's walk: its kind, and whether its guard took it)
++            taken = 1 | (hit->kind & 7) << 1 | ((hit->kind == 3 ? BtActStatus.action_no == 9 : blown != 0) && hit->kind >= 2 && hit->kind <= 4 ? 1 : 0) << 4;
+@@ -4155,1 +3783,2
 - be208c56c74637cd
 +    // coop-wave3: the steer row (as the move's: the drawn yaw his own copy's camera had as his pad was read)
 +    float facing = coop::SteerAngle(0, NowCamera__3->GetAngle());
-@@ -4955,2 +4573,1
+@@ -4321,2 +3950,1
+- 54a9260f25582e84
+- e3b0c44298fc1c14
++// (root1 design E, 6b: these are each player's, outside the file's anonymous namespace: the swap's, COOP_ACTOR_STEP_FIELDS and g_step_own)
+@@ -4327,0 +3956,7
++// root1 design E: Osmond's battle actions' counters, one per player (were BattleActionPlay_Ozumond*'s function statics); the swap
++// exchanges them with dmg_check_wait (coop_actor.cpp COOP_ACTOR_STEP_FIELDS).
++s32 BtOzumondFlashCount = 0;
++s32 BtOzumondShotCount = 0;
++s32 BtOzumondHWait = 0;
++s32 BtOzumondFWait = 0;
++namespace {
+@@ -4770,1 +4405,1
+- 66d9da6107ba86e7
++    BtOzumondFlashCount++; // (root1 design E: was a static s_cnt, one for six players)
+@@ -4772,4 +4407,2
+- 427975623ea4ec47
+- e3b0c44298fc1c14
+- 184aa8d18994f5fa
+- 1a40fc67a67a9247
++    if (BtOzumondFlashCount >= 10) {
++        BtOzumondFlashCount = 0;
+@@ -4782,3 +4415,1
+- 3bfd6cfb23bd3b1a
+- e3b0c44298fc1c14
+- 1df8267cbb494f4e
++    BtOzumondShotCount++; // (root1 design E: was a static msg_cnt)
+@@ -4786,2 +4417,2
+- 8925348bd4266e69
+- b7a97ab9ddc1a566
++    if (BtOzumondShotCount >= 10) {
++        BtOzumondShotCount = 0;
+@@ -4803,1 +4434,1
+- 292ae607b8a34ecd
++    s32          &wait_cnt = BtOzumondHWait; // (root1 design E: was a static, one for six players)
+@@ -4868,1 +4499,1
+- 4576dd5b7c021ecf
++    s32          &wait_cnt = BtOzumondFWait; // (root1 design E: was a static, one for six players)
+@@ -4955,2 +4586,1
 - 54a9260f25582e84
 - e3b0c44298fc1c14
 +// Jep (co-op): external linkage: coop/coop_camera.cpp's cameras keep it.
-@@ -4959,0 +4577,2
+@@ -4959,0 +4590,2
 +namespace {
 +
-@@ -5466,2 +5085,1
+@@ -5407,1 +5038,0
+- 401a11a297eaf147
+@@ -5412,1 +5043,4
+- 711a4b63d4be9647
++    if (DunStepBody == 0) { // root1 step 8: the marker and the life bar are the game's player's (a body's step lets go of its own lock)
+~2470 7f1ef41f2735e318|        |
+~1787 711a4b63d4be9647|        |
++    }
+@@ -5466,2 +5100,1
 - 54a9260f25582e84
 - e3b0c44298fc1c14
 +// Jep (co-op): external linkage: coop/coop_camtest.cpp (coop-lockhud) reads it.
-@@ -5471,6 +5089,1
+@@ -5471,6 +5104,1
 - 0fdd034175cd9c06
 - e3b0c44298fc1c14
 - fbe1491de37867f4
@@ -845,7 +949,7 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 - 32f0636ba72b4b28
 - b6770c47b3520dce
 +// Jep (co-op): defined in src/coop/coop_lockhud.cpp, which replaces this function.
-@@ -5478,25 +5091,7
+@@ -5478,25 +5106,7
 - 55d424c7a5147958
 - db83d8afbfa6135e
 - e3b0c44298fc1c14
@@ -878,68 +982,68 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +    const float rate = CharaRangeRate(UserStatus);
 +    UserStatus->cur_chara = cur;
 +    return rate;
-@@ -5505,2 +5100,4
+@@ -5505,2 +5115,4
 - 0e0ea62b9473eb0b
 - 729a2f152c57e520
 +// coop-p2controls3 (Jep: player 2 locks on as player 1 does): SetNearLockOnTarget's choice, split out so co-op runs it for another
 +// player's body (coop_combat.cpp): the lockable monsters within the member's reach (rate) and in front of the heading (yaw), nearest
 +// first, into order. inner, when given, takes each monster's facing product (retail's MonstorPicupInner). Returns how many.
 +int NearLockOnOrder(const float *stood, float yaw, float rate, int *order, float *inner) {
-@@ -5512,4 +5108,0
+@@ -5512,4 +5123,0
 - b88ed4f8a6ad62f3
 - e3b0c44298fc1c14
 - 640dd0f104ff474a
 - e3b0c44298fc1c14
-@@ -5519,2 +5111,0
+@@ -5519,2 +5126,0
 - f5b5a1ae8a8681c1
 - bbb6a56b63e3571d
-@@ -5523,1 +5114,1
+@@ -5523,1 +5129,1
 - 1cb2eb7616e15aca
 +    sceVu0RotMatrixY(turn, unit, yaw);
-@@ -5529,1 +5120,4
+@@ -5529,1 +5135,4
 - 50ee1c3314dff61f
 +    at[0] = stood[0];
 +    at[1] = stood[1];
 +    at[2] = stood[2];
 +    at[3] = stood[3];
-@@ -5536,1 +5130,5
+@@ -5536,1 +5145,5
 - 10035c5aead2b40e
 +        float facing = 0.0f;
 +
 +        if (inner != nullptr) {
 +            inner[i] = 0.0f;
 +        }
-@@ -5570,1 +5168,1
+@@ -5570,1 +5183,5
 - 578ed604eb7af5ca
 +        facing = sceVu0InnerProduct(forward, towards);
-@@ -5572,1 +5170,5
-- 5f1591705165ad69
++
 +        if (inner != nullptr) {
 +            inner[i] = facing;
 +        }
-+
+@@ -5572,1 +5189,1
+- 5f1591705165ad69
 +        if (facing < 0.25f) {
-@@ -5581,3 +5183,2
+@@ -5581,3 +5198,2
 - b9368fbadb710b90
 - dbff01066d44487e
 - db2e875652d12519
 +    for (int k = 0; k < 16; k++) {
 +        order[k] = -1;
-@@ -5586,2 +5187,2
+@@ -5586,2 +5202,2
 - 6a9dfbe1f835413f
 - ca1b108cc2e5e051
 =5581 b9368fbadb710b90
 +        return 0;
-@@ -5618,0 +5220,5
+@@ -5618,0 +5235,5
 +    return count;
 +}
 +
 +// The target of that order SetNearLockOnTarget takes: the nearest (nearest_only), else the from-th, past the one held (current).
 +int NearLockOnPick(const int *order, int count, int from, int nearest_only, int current) {
-@@ -5629,1 +5235,1
+@@ -5629,1 +5250,1
 - 949a3ea55158adf4
 +            if (current == order[from]) {
-@@ -5642,0 +5249,25
+@@ -5642,0 +5264,31
 +    return target;
 +}
 +
@@ -965,7 +1069,20 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +
 +    int target = NearLockOnPick(order, count, from, nearest_only, lockOnTargetNo);
 +
-@@ -5680,3 +5311,4
++    if (DunStepBody != 0 && nearest_only == 0) { // root1 step 8: a body's L1 (its step's lock-on lines), told for the lock-on rows
++        std::fprintf(stderr, "coop: player %d's lock-on order at her L1: %d %d %d %d (from %d, held %d)\n", (int) DunStepBody, count > 0 ? order[0] : -1,
++                     count > 1 ? order[1] : -1, count > 2 ? order[2] : -1, count > 3 ? order[3] : -1, from, (int) lockOnTargetNo);
++        std::fprintf(stderr, "coop: player %d's L1: lock %d (place %d of %d)\n", (int) DunStepBody, target, from, count);
++    }
++
+@@ -5652,0 +5305,4
+=5657 a74f94d630bb1873
++    }
++
++    if (target != -1 && DunStepBody == 0) { // root1 step 8: the marker, name and life bar are the game's player's (a body's step locks its own)
+@@ -5657,1 +5312,0
+- a74f94d630bb1873
+@@ -5680,3 +5335,4
 - 1104c16be51ec282
 - 729a2f152c57e520
 - 0ba9491d14e48df4
@@ -973,27 +1090,27 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +// body (coop_combat.cpp): whether the lock on monster no holds for one standing at stood with the member's reach rate (awake, alive,
 +// lockable, within its lock range, not stood on it, not 80 above or below). target takes where the monster stands.
 +int LockOnKeep(const float *stood_at, int no, float rate, float *target) {
-@@ -5686,1 +5318,1
+@@ -5686,1 +5342,1
 - bbb6a56b63e3571d
 +    int           keep = 1;
-@@ -5688,1 +5320,3
+@@ -5688,1 +5344,3
 - aa8e51b0bc7df7b6
 +    if (NowMonstorUnit->monster[no].state != 2 || NowMonstorUnit->monster[no].hp <= 0) {
 +        keep = 0;
 +    }
-@@ -5690,2 +5324,3
+@@ -5690,2 +5348,3
 - 63105431ac3a776c
 - 0c7ddfc55d31763a
 +    if (NowMonstorUnit->monster[no].lockon_enabled == 0) {
 +        keep = 0;
 +    }
-@@ -5693,3 +5328,2
+@@ -5693,3 +5352,2
 - 3da5553498a19232
 - 51d175596ad594a9
 - 2a44168318e224e1
 +    sceVu0CopyVector(stood, const_cast<float *>(stood_at));
 +    NowMonstorUnit->chara[no][0].GetPosition(target);
-@@ -5697,1 +5331,15
+@@ -5697,1 +5355,15
 - 7c64455b76513ede
 ~5704 200f8d6aae0c929d|    |
 +
@@ -1010,19 +1127,19 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 ~5716 40ffcf3c5100e827|        |
 +
 +        if (DistVector(flat_stood, flat_target) <= 8.0f + NowMonstorUnit->monster[no].body_radius && !(stood[1] <= 10.0f + target[1])) {
-@@ -5701,2 +5349,1
+@@ -5701,2 +5373,1
 - a6f56dd36a5022aa
 - f8325768e57e5694
 ~5722 3869f186272655dd|        |
-@@ -5704,1 +5351,1
+@@ -5704,1 +5375,1
 - 200f8d6aae0c929d
 ~5724 420891f8bce4ee4a|        |
-@@ -5706,1 +5353,1
+@@ -5706,1 +5377,1
 - c1aff94c8c42808f
 ~5726 1382b87753d49b7a|        |
-@@ -5708,0 +5356,1
+@@ -5708,0 +5380,1
 +    }
-@@ -5710,7 +5358,2
+@@ -5710,7 +5382,2
 - 3892c31d5eaea89d
 - e95188ee77be56fd
 - 41d28aa349145ade
@@ -1032,7 +1149,7 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 - 40ffcf3c5100e827
 +    return keep;
 +}
-@@ -5718,3 +5361,16
+@@ -5718,3 +5385,16
 - 12bf739f04006f8e
 - f52cc7c1129efa95
 - 86afdf70a95436e8
@@ -1052,17 +1169,17 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +            return 1;
 +        }
 +    }
-@@ -5722,1 +5378,2
+@@ -5722,1 +5402,2
 - 3869f186272655dd
 +    return 0;
 +}
-@@ -5724,1 +5381,4
+@@ -5724,1 +5405,4
 - 420891f8bce4ee4a
 =5680 1104c16be51ec282
 =5506 729a2f152c57e520
 =5682 0ba9491d14e48df4
 =5520 bbb6a56b63e3571d
-@@ -5726,3 +5386,9
+@@ -5726,3 +5410,9
 - 1382b87753d49b7a
 - f52cc7c1129efa95
 - 86afdf70a95436e8
@@ -1075,7 +1192,7 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +            std::printf("coop: player 1 is down: no lock-on (lock %d, ready %d let go)\n", lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
 +                        lockOnTargetFlag == 0 ? (int) lockOnTargetNo : -1);
 ~5582 dbff01066d44487e|            |
-@@ -5729,0 +5396,7
+@@ -5729,0 +5420,7
 +        return;
 +    }
 +
@@ -1083,7 +1200,7 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 +
 +    if (on != 0) {
 +        const int keep = LockOnKeep(CharaFrame->position, lockOnTargetNo, rate, target); // coop-lockon1118: split out
-@@ -5775,18 +5448,8
+@@ -5775,18 +5472,8
 - 774c28814cf5c4b6
 - fcccccaacf59ba29
 - cb0e08ebd7e0d367
@@ -1110,7 +1227,7 @@ to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 ~1786 fbd08d3265e1e767|            |
 =5667 1659332520f9f285
 +            return;
-@@ -5894,0 +5558,12
+@@ -5894,0 +5582,12
 +// Jep (co-op, coop-p2hurt2): the pulse's state exchanged with a body's own, so another player's body runs this same pulse
 +// (setUnitAmbientAnime, unitAmbientAnime) on its own state, and the tests read the player's (coop_party.cpp, PulseRun).
 +void UnitAmbientAnimeExchange(float *rgb, float *count, float *speed, s32 *timer, s32 *flag) {

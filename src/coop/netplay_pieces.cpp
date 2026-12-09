@@ -12,33 +12,33 @@ namespace {
 // the window doubling, one round a frame; with it kept, the parts after the first go in one or two (Jep's house merge:
 // her 8 MB state set held his black for ~70 of her ticks). DC_NETPLAY_MUTATE=window_per_blob (twin): a fresh window each.
 // The last blob's sending is logged as it is replaced: the rounds (calls that sent pieces) it took, its l-local-play check.
-void NextCatchPieces() {
-    const PieceSender &last = g_catch.out_pieces;
+void NextCatchPieces(const CatchRef &cx, PeerIx px) {
+    const PieceSender &last = cx.c.out_pieces;
     const int          window = NetplayMutated("window_per_blob") ? kPieceWindowStart : last.window;
 
-    if (g_catch.out_id > 1 && last.began != std::chrono::steady_clock::time_point{}) {
+    if (cx.c.out_id > 1 && last.began != std::chrono::steady_clock::time_point{}) {
         // coop-steamrate: and the blob's bytes over that time, the rate it reached the other copy at (Jep's two-PC joins read here).
         // coop-pagediff: the time ends when the blob was all held, not when the next began (the page list's next waits on the
         // taker's landing).
-        const auto      ended = g_catch.out_held_at != std::chrono::steady_clock::time_point{} ? g_catch.out_held_at : std::chrono::steady_clock::now();
+        const auto      ended = cx.c.out_held_at != std::chrono::steady_clock::time_point{} ? cx.c.out_held_at : std::chrono::steady_clock::now();
         const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(ended - last.began).count();
 
-        std::fprintf(stderr, "catchup: blob %u went in %u rounds, %u pieces (%u again), %lld ms; window %d; delivered %.2f MB/s\n", g_catch.out_id - 1,
+        std::fprintf(stderr, "catchup: blob %u went in %u rounds, %u pieces (%u again), %lld ms; window %d; delivered %.2f MB/s\n", cx.c.out_id - 1,
                      last.rounds, last.sends, last.again, ms, last.window, ms > 0 ? (double) last.bytes / 1048576.0 / ((double) ms / 1000.0) : 0.0);
         if (last.queue_rate > 0) {
             std::fprintf(stderr, "catchup: blob %u over Steam: its rate %d KB/s, its queue at most %d KB; paced at most %d KB/s, delivered at most %d KB/s, "
                                  "%u back-offs, %u refused as full\n",
-                         g_catch.out_id - 1, last.queue_rate / 1024, last.queue_peak / 1024, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024,
+                         cx.c.out_id - 1, last.queue_rate / 1024, last.queue_peak / 1024, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024,
                          last.pacer.backoffs, last.refused);
         } else if (last.pacer.direct) {
             std::fprintf(stderr, "catchup: blob %u direct: paced at most %d KB/s, delivered at most %d KB/s, %u back-offs, acknowledged in %.0f ms (straying %.0f; the link's round trip %.0f ms), overdue %d ms\n",
-                         g_catch.out_id - 1, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024, last.pacer.backoffs, last.pacer.ack_ms, last.pacer.ack_dev_ms, LinkPeer().rtt_avg_ms,
+                         cx.c.out_id - 1, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024, last.pacer.backoffs, last.pacer.ack_ms, last.pacer.ack_dev_ms, LinkPeer(px).rtt_avg_ms,
                          last.pacer.overdue_ms);
         }
         // coop-offthread: where its sends ran (x-town-stayermenu reads it)
         std::fprintf(stderr, "catchup: blob %u sends: %u on the game thread, %u on the send thread; the game thread's longest send call %.1f ms\n",
-                     g_catch.out_id - 1, last.sends_here, last.sends_off, last.call_ms_max);
-        SteamLinkLine("catchup: blob", g_catch.out_id - 1);
+                     cx.c.out_id - 1, last.sends_here, last.sends_off, last.call_ms_max);
+        SteamLinkLine(px, "catchup: blob", cx.c.out_id - 1);
     }
 
     // coop-steamrate: the pace carries on too (its samples start again with the new blob's pieces).
@@ -47,18 +47,18 @@ void NextCatchPieces() {
     pacer.sample_at = pacer.token_at = std::chrono::steady_clock::time_point{};
     pacer.pace_peak = pacer.delivered_peak = 0;
     pacer.backoffs = 0;
-    g_catch.out_pieces = PieceSender{};
-    g_catch.out_pieces.window = window;
-    g_catch.out_pieces.pacer = pacer;
-    g_catch.out_held_at = {};
+    cx.c.out_pieces = PieceSender{};
+    cx.c.out_pieces.window = window;
+    cx.c.out_pieces.pacer = pacer;
+    cx.c.out_held_at = {};
 }
 
 // coop-joinstuck: the host: part g_catch.out_part of a blob past one blob's pieces (g_catch.out_whole) as the blob in flight, a blob id
 // of its own (as the state set's parts): kBlobPartMark, the part, the count, its length, then its bytes.
-void CatchBlobPart() {
-    std::vector<unsigned char> &out = g_catch.out;
-    const std::size_t           at = g_catch.out_part * kSnapPartBytes;
-    const std::size_t           length = std::min(kSnapPartBytes, g_catch.out_whole.size() - at);
+void CatchBlobPart(const CatchRef &cx, PeerIx px) {
+    std::vector<unsigned char> &out = cx.c.out;
+    const std::size_t           at = cx.c.out_part * kSnapPartBytes;
+    const std::size_t           length = std::min(kSnapPartBytes, cx.c.out_whole.size() - at);
     auto put = [&](std::uint32_t value) {
         for (int i = 0; i < 4; i++) {
             out.push_back((unsigned char) (value >> (8 * i)));
@@ -67,36 +67,38 @@ void CatchBlobPart() {
 
     out.clear();
     put(kBlobPartMark);
-    put((std::uint32_t) g_catch.out_part);
-    put((std::uint32_t) g_catch.out_parts);
+    put((std::uint32_t) cx.c.out_part);
+    put((std::uint32_t) cx.c.out_parts);
     put((std::uint32_t) length);
-    out.insert(out.end(), g_catch.out_whole.begin() + (std::ptrdiff_t) at, g_catch.out_whole.begin() + (std::ptrdiff_t) (at + length));
-    g_catch.out_id++;
-    std::memset(g_catch.out_held, 0, sizeof g_catch.out_held);
-    NextCatchPieces();
-    std::fprintf(stderr, "catchup: blob %u: part %zu of %zu of a blob of %zu bytes, %zu bytes [t %lld]\n", g_catch.out_id, g_catch.out_part + 1, g_catch.out_parts,
-                 g_catch.out_whole.size(), out.size(), LogMs());
+    out.insert(out.end(), cx.c.out_whole.begin() + (std::ptrdiff_t) at, cx.c.out_whole.begin() + (std::ptrdiff_t) (at + length));
+    cx.c.out_id++;
+    std::memset(cx.c.out_held, 0, sizeof cx.c.out_held);
+    NextCatchPieces(cx, px);
+    std::fprintf(stderr, "catchup: blob %u: part %zu of %zu of a blob of %zu bytes, %zu bytes [t %lld]\n", cx.c.out_id, cx.c.out_part + 1, cx.c.out_parts,
+                 cx.c.out_whole.size(), out.size(), LogMs());
 }
 } // namespace
 namespace netplay_internal {
 
 // The host: the next blob, its pads from..to (runs of one pad: count, buttons, sticks), the checkpoint first if asked,
 // and J if it is the last.
-bool         g_star_blob = false;       // coop-six wave 4 (4f): CatchBlob for a star join (StarJoinServe sets it in its scope)
-COOP_LOCAL(g_star_blob, "this copy's link: the pieces it receives (transport)");
-
-const InputPadState &SoloPadAt(std::int64_t tick, int lane) {
+const InputPadState &SoloPadAt(const CatchRef &cx, std::int64_t tick, int lane) { // (a star join's blob: its own recording's pads)
     static const InputPadState neutral = Neutral();
     const std::size_t          at = lane < 2 ? (std::size_t) tick * 2 + (std::size_t) lane : (std::size_t) tick * 4 + (std::size_t) (lane - 2);
-    const auto                &pads = lane < 2 ? g_solo.pads : g_solo.more;
+    const auto                &pads = lane < 2 ? cx.so.pads : cx.so.more;
 
     return at < pads.size() ? pads[at] : neutral;
 }
 
 constexpr std::uint32_t kRunAsked = 0x80000000u; // coop-questionhold: a blob's run of pads (below)
+// coop-v04-flagbits: a blob's lanes word, one block with its check: a star join's blob (kBlobStar) with the lanes it carries, or a lone
+// player's last blob (kBlobRests) with the joiner's first input delay.
+constexpr int kBlobDelayShift = 8, kBlobLanesShift = 16;
+enum : std::uint32_t { kBlobStar = 1, kBlobRests = 2, kBlobDelay = 63u << kBlobDelayShift, kBlobLanes = 0xFFu << kBlobLanesShift };
+COOP_BITS_APART("a catch-up blob's lanes word", kBlobStar, kBlobRests, kBlobDelay, kBlobLanes);
 
-void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows) {
-    std::vector<unsigned char> &out = g_catch.out;
+void CatchBlob(const CatchRef &cx, PeerIx px, std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows) {
+    std::vector<unsigned char> &out = cx.c.out;
     auto put = [&](std::uint32_t value, int bytes) {
         for (int i = 0; i < bytes; i++) {
             out.push_back((unsigned char) (value >> (8 * i)));
@@ -107,46 +109,44 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     put((std::uint32_t) from, 4);
     put((std::uint32_t) to, 4);
     put(snap_follows ? kSnapFollows : join < 0 ? kNone : (std::uint32_t) join, 4); // coop-floorjoin2: kSnapFollows
-    put(checkpoint ? (std::uint32_t) g_solo.checkpoint.size() : 0, 4);
+    put(checkpoint ? (std::uint32_t) cx.so.checkpoint.size() : 0, 4);
 
     if (checkpoint) {
-        out.insert(out.end(), g_solo.checkpoint.begin(), g_solo.checkpoint.end());
-        g_catch.deltas_sent = 0;
+        out.insert(out.end(), cx.so.checkpoint.begin(), cx.so.checkpoint.end());
+        cx.c.deltas_sent = 0;
     }
 
     // coop-worlds: player 2's progress the recording holds and no blob has carried yet: all of it with the checkpoint, then
     // what came in since. Player 2's copy goes on sending her changes from apart until the lockstep, and one the host applied
     // after the checkpoint had gone was in its play and not in her replay (T24 desync B, w-world-split -Case merge-catchup
     // about one run in three on a loaded PC: SaveData 0x12A0, Matataki's plot she had built, at the first checksum).
-    // DC_NETPLAY_MUTATE=checkpoint_deltas_only (twin): only the checkpoint's blob carries them, as before.
-    const std::size_t first = g_catch.deltas_sent;
-    const std::size_t count = checkpoint || !NetplayMutated("checkpoint_deltas_only") ? g_solo.deltas.size() - first : 0;
+    const std::size_t first = cx.c.deltas_sent;
+    const std::size_t count = cx.so.deltas.size() - first;
 
     put((std::uint32_t) count, 4);
 
     for (std::size_t i = first; i < first + count; i++) {
-        put((std::uint32_t) g_solo.deltas[i].tick, 4);
+        put((std::uint32_t) cx.so.deltas[i].tick, 4);
 
-        for (std::int32_t value : g_solo.deltas[i].value) {
+        for (std::int32_t value : cx.so.deltas[i].value) {
             put((std::uint32_t) value, 4);
         }
     }
 
-    g_catch.deltas_sent = first + count;
+    cx.c.deltas_sent = first + count;
 
     // The last blob, in a town: the town's Georama in the host's SaveData as it is at J, its live Georama written in first,
     // for the joiner to take there (EnterLockstep). That alone: the rest of the SaveData is the replay's, and on a floor
     // (or with her own bag swapped in) the host's whole SaveData put her copy's dungeon state out from under its floor
-    // (bf806f0: P2's copy crashed in CFrame::GetLWMatrix at a floor-1 catch-up's lockstep). DC_NETPLAY_MUTATE=no_join_save
-    // (twin): none.
+    // (bf806f0: P2's copy crashed in CFrame::GetLWMatrix at a floor-1 catch-up's lockstep).
     // (coop-weaktwins: the floor case's twin, join_whole_save, sent the whole SaveData again; it is gone. A floor join takes
     // the host's state set since coop-floorsnap, so the host's whole SaveData at J was what her copy held already and the
     // twin passed: o-opening-resync -CrashOnly has no twin now.)
     SV_GEORAMA_DATA *town = mode == GAME_MODE_EDIT && SaveData != nullptr && MapNo >= 0 && MapNo < 200 ? SaveData->GetGrdData(MapNo) : nullptr;
     // (coop-six wave 4, 4f: none for a star join: writing the host's live Georama into its save at J changed the host's copy alone, not
     // the others' already in its group (OUT OF SYNC at the first compare after J, 20 bytes of town 0's Georama); the joiner's snapshot and
-    // replay give it the host's save as the group has it. DC_NETPLAY_MUTATE=star_join_save (twin): as for two players.)
-    const bool       with_save = join >= 0 && town != nullptr && !NetplayMutated("no_join_save") && (!g_star_blob || NetplayMutated("star_join_save"));
+    // replay give it the host's save as the group has it.)
+    const bool       with_save = join >= 0 && town != nullptr && !cx.star;
 
     if (with_save) {
         CoopTownGeoramaToSave();
@@ -172,61 +172,61 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
 
     // coop-joinlobby: the last blob of a join from the host: the joiner's pick (its card's, LateJoin): its member and its
     // profile's bag, which both copies give at J (EnterLockstep). Not a merge by her state (her copy sends then).
-    g_catch.pick_set = false;
-    g_catch.pick_bag.clear();
+    cx.c.pick_set = false;
+    cx.c.pick_bag.clear();
     // (coop-six wave 4, 4f: none for a star join: its copy gave it as player 2's member, SetPick(1), on its own copy alone, OUT OF SYNC
     // at the first compare after J; a joiner past player 2's pick, given on every copy of its group at J, is still to come)
-    if (join >= 0 && g_link.player.host() && !g_star_blob) {
-        g_catch.pick_set = coop::lobby::JoinPickTake(g_catch.pick_member, g_catch.pick_name);
-        if (g_catch.pick_set) {
-            coop::ProfileBagsJoinBag(JoinerPlayer(), g_catch.pick_name, g_catch.pick_bag);
+    if (join >= 0 && g_link.player.host() && !cx.star) {
+        cx.c.pick_set = coop::lobby::JoinPickTake(cx.c.pick_member, cx.c.pick_name);
+        if (cx.c.pick_set) {
+            coop::ProfileBagsJoinBag(JoinerPlayer(), cx.c.pick_name, cx.c.pick_bag);
         }
     }
-    put(g_catch.pick_set ? (std::uint32_t) g_catch.pick_member : kNone, 4);
+    put(cx.c.pick_set ? (std::uint32_t) cx.c.pick_member : kNone, 4);
     {
         char name[16] = {};
 
-        std::snprintf(name, sizeof name, "%s", g_catch.pick_set ? g_catch.pick_name.c_str() : "");
+        std::snprintf(name, sizeof name, "%s", cx.c.pick_set ? cx.c.pick_name.c_str() : "");
         out.insert(out.end(), (const unsigned char *) name, (const unsigned char *) name + sizeof name);
     }
-    put((std::uint32_t) g_catch.pick_bag.size(), 4);
-    out.insert(out.end(), g_catch.pick_bag.begin(), g_catch.pick_bag.end());
+    put((std::uint32_t) cx.c.pick_bag.size(), 4);
+    out.insert(out.end(), cx.c.pick_bag.begin(), cx.c.pick_bag.end());
     // coop-b4arrive: the last blob of a join over the joiner's own arrival (the host's cut word): where both copies go on with it at
     // J, the record's tick her screen had reached (her word, kEntranceShownMagic); 0 if it never came (her first frames again).
-    g_catch.entrance_from = join >= 0 && g_link.cut_word.has() ? std::max(g_catch.entrance_shown, 0) : -1;
-    put(g_catch.entrance_from < 0 ? kNone : (std::uint32_t) g_catch.entrance_from, 4);
+    cx.c.entrance_from = join >= 0 && g_link.cut_word.has() ? std::max(cx.c.entrance_shown, 0) : -1;
+    put(cx.c.entrance_from < 0 ? kNone : (std::uint32_t) cx.c.entrance_from, 4);
     // coop-p2tick: the sender's merge word (EnterLockstep, CompareChecksum), in every blob (read with the last)
-    g_catch.join_merge = join >= 0 && CoopWorldsPairApart();
-    put(g_catch.join_merge ? 1u : 0u, 4);
-    if (g_catch.entrance_from >= 0) {
+    cx.c.join_merge = join >= 0 && CoopWorldsPairApart();
+    put(cx.c.join_merge ? 1u : 0u, 4);
+    if (cx.c.entrance_from >= 0) {
         std::fprintf(stderr, "catchup: the last blob says player %d's arrival goes on from record tick %d at J (her word %d)\n", g_link.cut_word.n(),
-                     g_catch.entrance_from, g_catch.entrance_shown);
+                     cx.c.entrance_from, cx.c.entrance_shown);
     }
-    if (g_catch.pick_set) {
-        std::fprintf(stderr, "catchup: the last blob carries the joiner's pick: %d (%s), its bag %s\n", g_catch.pick_member,
-                     g_catch.pick_name.empty() ? "no profile" : g_catch.pick_name.c_str(), g_catch.pick_bag.empty() ? "not changed" : "given");
+    if (cx.c.pick_set) {
+        std::fprintf(stderr, "catchup: the last blob carries the joiner's pick: %d (%s), its bag %s\n", cx.c.pick_member,
+                     cx.c.pick_name.empty() ? "no profile" : cx.c.pick_name.c_str(), cx.c.pick_bag.empty() ? "not changed" : "given");
     }
 
     // coop-six wave 4 (4f): a star join's blobs (the host serving a joiner beside its running lockstep, StarJoinServe) carry both lanes,
     // players 1 and 2 (both play in the recording). 0: one lane. (R1 step 2: no copy set and no first own tick with the last one: the
     // join's command, kCmdMembers, is in the recording on its tick, J - 1, and says both.)
     // (coop-six wave 4 (4g): bits 16-23 the lanes it carries: 2, or every player's, kMaxPlayers, with players 3-6 after players 1-2)
-    const int blob_lanes = g_star_blob && !g_solo.more.empty() && !NetplayMutated("star_lanes_two") ? coop::kMaxPlayers : 2;
+    const int blob_lanes = cx.star && !cx.so.more.empty() && !NetplayMutated("star_lanes_two") ? coop::kMaxPlayers : 2;
 
     // (coop-onesender: bit 1, a lone player's last blob: Catch::joiner_rests)
-    g_catch.joiner_rests = join >= 0 && !g_star_blob && !NetplayMutated("lone_waits_first_pads");
-    put(g_star_blob ? 1u | (std::uint32_t) blob_lanes << 16 : g_catch.joiner_rests ? 2u | (std::uint32_t) JoinFirstDelay() << 8 : 0u, 4);
+    cx.c.joiner_rests = join >= 0 && !cx.star && !NetplayMutated("lone_waits_first_pads");
+    put(cx.star ? kBlobStar | (std::uint32_t) blob_lanes << kBlobLanesShift : cx.c.joiner_rests ? kBlobRests | (std::uint32_t) JoinFirstDelay(cx) << kBlobDelayShift : 0u, 4);
     // coop-presshook: a NEW word after the star words and the host's next copy set (the lanes' header bits stay theirs): the host's menu-press clock start for a star joiner
-    put(g_star_blob && join >= 0 && g_test_press_start >= 0 ? (std::uint32_t) g_test_press_start : kNone, 4);
+    put(cx.star && join >= 0 && g_test_press_start >= 0 ? (std::uint32_t) g_test_press_start : kNone, 4);
     // coop-jointick: and the host's press clock's lockstep start (kNone: none, -1 there too), the joiner's after a resync (TestPressLockstepFrom)
-    put(g_star_blob && join >= 0 && TestPressLockstepFrom() >= 0 ? (std::uint32_t) TestPressLockstepFrom() : kNone, 4);
+    put(cx.star && join >= 0 && TestPressLockstepFrom() >= 0 ? (std::uint32_t) TestPressLockstepFrom() : kNone, 4);
 
     // coop-localfix2: the sender's own pad (player 2's for her merge; the other's is at rest in a recording).
-    const auto lane_pad = SoloPadAt;
+    const auto lane_pad = [&cx](std::int64_t tick, int lane) -> const InputPadState & { return SoloPadAt(cx, tick, lane); };
     // coop-questionhold: a run's top bit is that player's question up on its ticks (a star join's: none, its group's questions are shared state)
-    const auto asked = [](std::int64_t tick) { return !g_star_blob && (std::size_t) tick < g_solo.asked.size() && g_solo.asked[(std::size_t) tick] != 0; };
+    const auto asked = [&cx](std::int64_t tick) { return !cx.star && (std::size_t) tick < cx.so.asked.size() && cx.so.asked[(std::size_t) tick] != 0; };
 
-    for (int lane = g_star_blob ? 0 : SourceLane(), last_lane = g_star_blob ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
+    for (int lane = cx.star ? 0 : SourceLane(), last_lane = cx.star ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
         for (std::int64_t tick = from; tick < to;) {
             const InputPadState &pad = lane_pad(tick, lane);
             std::int64_t         run = 1;
@@ -246,25 +246,25 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
         }
     }
 
-    g_catch.sent_to = to;
-    g_catch.join_tick = join;
-    g_catch.out_whole.clear();
-    g_catch.out_part = g_catch.out_parts = 0;
+    cx.c.sent_to = to;
+    cx.c.join_tick = join;
+    cx.c.out_whole.clear();
+    cx.c.out_part = cx.c.out_parts = 0;
     // coop-joinstuck: past one blob's pieces, in parts (CatchBlobPart; the next goes as the last is held, CatchOutHeld)
     if (out.size() > (std::size_t) kChunks * kChunkBytes && !NetplayMutated("blob_one_part")) {
-        std::fprintf(stderr, "catchup: blob %u: ticks %lld to %lld%s, %zu bytes%s, past one blob's %d: in parts [t %lld]\n", g_catch.out_id + 1, (long long) from,
+        std::fprintf(stderr, "catchup: blob %u: ticks %lld to %lld%s, %zu bytes%s, past one blob's %d: in parts [t %lld]\n", cx.c.out_id + 1, (long long) from,
                      (long long) to, checkpoint ? " with the checkpoint" : "", out.size(), join >= 0 ? ", the last: the lockstep starts there" : "",
                      kChunks * kChunkBytes, LogMs());
-        g_catch.out_whole.swap(out);
-        g_catch.out_parts = (g_catch.out_whole.size() + kSnapPartBytes - 1) / kSnapPartBytes;
-        CatchBlobPart();
+        cx.c.out_whole.swap(out);
+        cx.c.out_parts = (cx.c.out_whole.size() + kSnapPartBytes - 1) / kSnapPartBytes;
+        CatchBlobPart(cx, px);
         return;
     }
-    g_catch.out_id++;
-    std::memset(g_catch.out_held, 0, sizeof g_catch.out_held);
-    NextCatchPieces();
-    g_catch.out_pieces.last = join >= 0;
-    std::fprintf(stderr, "catchup: blob %u: ticks %lld to %lld%s, %zu bytes%s [t %lld]\n", g_catch.out_id, (long long) from, (long long) to,
+    cx.c.out_id++;
+    std::memset(cx.c.out_held, 0, sizeof cx.c.out_held);
+    NextCatchPieces(cx, px);
+    cx.c.out_pieces.last = join >= 0;
+    std::fprintf(stderr, "catchup: blob %u: ticks %lld to %lld%s, %zu bytes%s [t %lld]\n", cx.c.out_id, (long long) from, (long long) to,
                  checkpoint ? " with the checkpoint" : "", out.size(), join >= 0 ? ", the last: the lockstep starts there" : "", LogMs());
 }
 
@@ -274,25 +274,25 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
 // applied on her copy. The host now says how many of its recorded changes its set holds (g_snap.deltas, with each part), and the
 // joiner skips exactly those, in the host's order (its list is the host's: all with the checkpoint, then the newer).
 // DC_NETPLAY_MUTATE=snap_deltas_by_tick (twin): up to S by tick, as before.
-void SnapDeltasSkip(const char *when) {
+void SnapDeltasSkip(const CatchRef &cx, const char *when) {
     const bool by_tick = NetplayMutated("snap_deltas_by_tick");
 
-    while (g_solo.next_delta < g_solo.deltas.size() &&
-           (by_tick ? g_solo.deltas[g_solo.next_delta].tick <= g_snap.in_tick : g_solo.next_delta < (std::size_t) g_snap.in_deltas)) {
-        if (g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostCopies) { // (coop-replayseats: the group's set holds on past the state set)
-            MembersRecorded(g_solo.deltas[g_solo.next_delta++].value);
+    while (cx.so.next_delta < cx.so.deltas.size() &&
+           (by_tick ? cx.so.deltas[cx.so.next_delta].tick <= cx.s.in_tick : cx.so.next_delta < (std::size_t) cx.s.in_deltas)) {
+        if (cx.so.deltas[cx.so.next_delta].value[0] == kWhatHostCopies) { // (coop-replayseats: the group's set holds on past the state set)
+            MembersRecorded(cx, cx.so.deltas[cx.so.next_delta++].value);
             continue;
         }
-        CoopWorldsDeltaPastStateSet(g_solo.deltas[g_solo.next_delta].value); // (boxclock: the lone town clock's word holds on past it)
-        std::fprintf(stderr, "catchup: change %zu (recorded at tick %lld) %s: in the state set of tick %lld (it holds %u), skipped\n", g_solo.next_delta,
-                     (long long) g_solo.deltas[g_solo.next_delta].tick, when, (long long) g_snap.in_tick, g_snap.in_deltas);
-        g_solo.next_delta++;
+        CoopWorldsDeltaPastStateSet(cx.so.deltas[cx.so.next_delta].value); // (boxclock: the lone town clock's word holds on past it)
+        std::fprintf(stderr, "catchup: change %zu (recorded at tick %lld) %s: in the state set of tick %lld (it holds %u), skipped\n", cx.so.next_delta,
+                     (long long) cx.so.deltas[cx.so.next_delta].tick, when, (long long) cx.s.in_tick, cx.s.in_deltas);
+        cx.so.next_delta++;
     }
 }
 
 // The host: part `part` of `parts` of the snapshot as a blob (CatchBlob's header with kSnapMark).
-void SnapBlob(std::size_t part, std::size_t parts, const unsigned char *data, std::size_t length, std::uint32_t mark) {
-    std::vector<unsigned char> &out = g_catch.out;
+void SnapBlob(const CatchRef &cx, PeerIx px, std::size_t part, std::size_t parts, const unsigned char *data, std::size_t length, std::uint32_t mark) {
+    std::vector<unsigned char> &out = cx.c.out;
     auto put = [&](std::uint32_t value) {
         for (int i = 0; i < 4; i++) {
             out.push_back((unsigned char) (value >> (8 * i)));
@@ -300,33 +300,33 @@ void SnapBlob(std::size_t part, std::size_t parts, const unsigned char *data, st
     };
 
     out.clear();
-    g_catch.out_whole.clear(); // coop-joinstuck: no parted blob in flight
-    g_catch.out_part = g_catch.out_parts = 0;
+    cx.c.out_whole.clear(); // coop-joinstuck: no parted blob in flight
+    cx.c.out_part = cx.c.out_parts = 0;
     put(mark);
     put((std::uint32_t) part);
     put((std::uint32_t) parts);
     put((std::uint32_t) length);
-    put((std::uint32_t) g_snap.tick);
-    put(g_snap.deltas); // coop-soakapart2
+    put((std::uint32_t) cx.s.tick);
+    put(cx.s.deltas); // coop-soakapart2
     out.insert(out.end(), data, data + length);
-    g_catch.out_id++;
-    std::memset(g_catch.out_held, 0, sizeof g_catch.out_held);
-    NextCatchPieces();
-    std::fprintf(stderr, "catchup: blob %u: snapshot part %zu of %zu, %zu bytes (tick %lld) [t %lld]%s\n", g_catch.out_id, part + 1, parts, out.size(),
-                 (long long) g_snap.tick, LogMs(), mark == kPageListMark ? " (coop-pagediff: the page list)" : mark == kPageDiffMark ? " (coop-pagediff: the pages)" : "");
+    cx.c.out_id++;
+    std::memset(cx.c.out_held, 0, sizeof cx.c.out_held);
+    NextCatchPieces(cx, px);
+    std::fprintf(stderr, "catchup: blob %u: snapshot part %zu of %zu, %zu bytes (tick %lld) [t %lld]%s\n", cx.c.out_id, part + 1, parts, out.size(),
+                 (long long) cx.s.tick, LogMs(), mark == kPageListMark ? " (coop-pagediff: the page list)" : mark == kPageDiffMark ? " (coop-pagediff: the pages)" : "");
 }
 
 // How long the host waits for a piece's acknowledgement before it sends the piece again: the round trip and a
 // margin, 250 ms before the link has measured one.
-int PieceOverdueMs() {
-    return LinkPeer().rtt_avg_ms < 0.0 ? 250 : std::clamp((int) (LinkPeer().rtt_avg_ms * 1.25) + 40, 60, 1000);
+int PieceOverdueMs(PeerIx px) {
+    return LinkPeer(px).rtt_avg_ms < 0.0 ? 250 : std::clamp((int) (LinkPeer(px).rtt_avg_ms * 1.25) + 40, 60, 1000);
 }
 
 // The host: the pieces of `data` the joiner does not hold (`held`, from its acknowledgements), as many as the window
 // allows unacknowledged, each again only once its acknowledgement is overdue. Call it as often as you like: it sends
 // what the acknowledgements since the last call make room for.
 // coop-joinload: magic, the pieces' kind (kChunkMagic: a resync's or a catch-up's; kLoadPieceMagic: a join's load).
-void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic) {
+void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic) {
     using Clock = std::chrono::steady_clock;
 
     // coop-offthread: the game thread's time in this call (the blob's line says its longest)
@@ -336,12 +336,10 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         ~CallClock() { out.call_ms_max = std::max(out.call_ms_max, std::chrono::duration<double, std::milli>(Clock::now() - at).count()); }
     } call_clock{out};
 
-    static const bool burst = NetplayMutated("burst_pieces");
     static const bool fixed = NetplayMutated("fixed_pace");
     COOP_LOCAL_FN(test) static int        blobs = 0;
-    const bool        once = blobs > 1 && NetplayMutated("no_retransmit");
     auto              now = Clock::now();
-    auto              overdue = std::chrono::milliseconds(burst ? 30 : PieceOverdueMs());
+    auto              overdue = std::chrono::milliseconds(PieceOverdueMs(px));
     std::uint32_t     count = (std::uint32_t) ((data.size() + kChunkBytes - 1) / kChunkBytes);
 
     // coop-joinstuck: a blob is kChunks pieces at most (the acknowledgement's bitmap, the joiner's checks, out's arrays): past it no
@@ -356,20 +354,20 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     }
 
     if (out.window == 0) {
-        out.window = PieceWindowFirst();
+        out.window = PieceWindowFirst(px);
         COOP_LOCAL_FN(log) static std::uint32_t told = 0; // coop-p2tick: once a link (the line whole in one write: this may be the send thread)
 
-        if (out.window == kChunks && told != LinkPeer().peer_hello.session) {
+        if (out.window == kChunks && told != LinkPeer(px).peer_hello.session) {
             char      line[160];
             const int length = std::snprintf(line, sizeof line, "netplay: a link to a window of this PC: its first window %d pieces (a whole part)\n", out.window);
 
-            told = LinkPeer().peer_hello.session;
+            told = LinkPeer(px).peer_hello.session;
             std::fwrite(line, 1, (std::size_t) std::max(0, std::min(length, (int) sizeof line - 1)), stderr);
         }
     }
     long long         since = out.paced == Clock::time_point{} ? kFixedBurst
                                                                : std::chrono::duration_cast<std::chrono::milliseconds>(now - out.paced).count() * kFixedPerMs;
-    int               budget = burst ? (now - out.paced >= overdue ? kChunks : 0) : fixed ? (int) std::min<long long>(since, kFixedBurst) : kChunks;
+    int               budget = (fixed ? (int) std::min<long long>(since, kFixedBurst) : kChunks);
     int               queued = 0, rate = 0;
     int               in_flight = 0;
     std::uint32_t     held_count = 0;
@@ -378,14 +376,17 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     std::uint32_t     late_lo = 0, late_hi = 0; // and the first and last overdue (the log's)
     bool              paced = false;
     bool              direct = false;
-    const bool        steam = NetSocketQueueOf(LinkSocketPeer(), queued, rate) && rate > 0;
+    const bool        steam = NetSocketQueueOf(px.k(), queued, rate) && rate > 0;
     // coop-offthread: over UDP the pieces go on PieceSends' thread
-    static const bool on_tick = NetplayMutated("send_on_tick");
-    // (coop-six wave 4, 4f: the send thread sends to peer 0, the link's own: pieces to another peer, a star join's, go on the tick)
-    const bool        off_thread = !steam && !on_tick && !NetSocketQueueOf(LinkSocketPeer(), queued, rate) && g_link.cur_peer == 0;
+    // (coop-six wave 4, 4f: the send thread sent to peer 0 alone, so a star join's pieces went on the tick. v04 catchupspeed: its jobs carry
+    // their peer since coop-starfirstlink, so players 3-6's catch-ups go off the game thread as player 2's do: the host's 8 MB state set to
+    // player 3 on its tick held its frames 54 ms apart at a 150 ms link (sends of up to 18 ms each). DC_NETPLAY_MUTATE=star_pieces_on_tick
+    // (twin): another peer's on the tick, as before)
+    static const bool star_on_tick = NetplayMutated("star_pieces_on_tick");
+    const bool        off_thread = !steam && !NetSocketQueueOf(px.k(), queued, rate) && (px.k() == 0 || !star_on_tick);
 
     // Over Steam: no more than kSteamQueueMs of sending waits in its queue, and that wait counts in the overdue time.
-    if (!burst && steam && !NetplayMutated("steam_queue_blind")) {
+    if (steam) {
         int room = (int) ((long long) rate * kSteamQueueMs / 1000) - queued;
 
         budget = std::min(budget, std::max(0, room) / (int) sizeof(Chunk));
@@ -393,7 +394,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         out.queue_rate = rate;
         out.queue_peak = std::max(out.queue_peak, queued);
         paced = !fixed && NetSteamPaced();
-    } else if (!burst && !steam && !fixed && !NetplayMutated("direct_pace_off")) {
+    } else if (!steam && !fixed && !NetplayMutated("direct_pace_off")) {
         // coop-pacedirect: over UDP the pacer, kDirectCeiling its ceiling.
         rate = kDirectCeiling;
         paced = direct = true;
@@ -431,8 +432,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     // bound came from the link's measured round trip, 250 ms before the link has one, so under lag every piece went again
     // before its acknowledgement could arrive, every round read as lossy and the pace backed off and off. The bound now
     // follows the acknowledgement latency the pacer sees itself (first sends, averaged), a quarter and 40 ms over it.
-    // DC_NETPLAY_MUTATE=overdue_link_rtt (twin, mp-direct-join-lag150~twin): the link's bound alone, as before.
-    if (direct && !NetplayMutated("overdue_link_rtt")) {
+    if (direct) {
         // (no acknowledgement seen yet, and no round trip from the link: a title join's first part goes out at the ceiling in
         // under a round trip, so by the old 250 ms every piece of it was overdue before its acknowledgement could arrive and
         // went again once (989 of 8789 again under a 150 ms relay, with the bound following the latency from the second part on);
@@ -443,7 +443,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         // deviation fell to 0 within one part and the bound sat 40 ms over the average; then under a 150 ms relay with the PC
         // loaded the acknowledgements came 312 to 371 ms and a whole 1024-piece window went again (1477 of 9279, 15.9%))
         const double dev = std::max(pacer.ack_dev_ms, pacer.ack_ms / 8.0);
-        const int bound = pacer.ack_ms > 0.0 ? (int) (pacer.ack_ms + 4.0 * dev) + 40 : LinkPeer().rtt_avg_ms < 0.0 ? 1000 : 0;
+        const int bound = pacer.ack_ms > 0.0 ? (int) (pacer.ack_ms + 4.0 * dev) + 40 : LinkPeer(px).rtt_avg_ms < 0.0 ? 1000 : 0;
 
         overdue = std::max(overdue, std::chrono::milliseconds(std::clamp(bound, 60, 2000)));
         // coop-loadreds (test-time plan WS5, mp-direct-join-outage under load): on a busy PC the joiner's map load strays its
@@ -495,7 +495,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     };
     std::uint32_t late_index = 0; // coop-burstloss: the index of the oldest overdue piece (late_sent's)
 
-    for (std::uint32_t i = 0; i < count && !burst; i++) {
+    for (std::uint32_t i = 0; i < count; i++) {
         if ((held[i / 32] & (1u << (i % 32))) != 0) {
             held_count++;
             held_last = i;
@@ -545,23 +545,20 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     // acknowledgement shows a piece lost only once a piece sent after it is held (RACK's rule, by send). Until then the late
     // pieces wait on his reading, a probe each overdue time as into silence. A path that drops pieces still shows it: the
     // next round's pieces come to be held, or (a part's last pieces lost, none sent after them) an overdue time passes after
-    // a piece sent again is held and they are still not. DC_NETPLAY_MUTATE=silence_from_last_ack (twin,
-    // l-local-play-houseout-stall~silence): silence only an overdue time after his last acknowledgement, as before.
+    // a piece sent again is held and they are still not.
     // coop-joinbudget (mp-direct-join-bottleneck with a 128-piece first window: part 1's last 650 pieces went 3 a second for
     // 130 s): with every piece of a part sent once, a lost tail shows only by a resent piece held and an overdue time after
     // it, but each probe into the "silence" was held a round trip later and moved that time on, so the overdue time never
     // passed: one probe each overdue time, for good. It counts from the first resent piece held while pieces are late.
-    // DC_NETPLAY_MUTATE=probe_wait_from_last (twin, mp-direct-join-tailloss~twin): from the last, as before.
-    static const bool probe_wait_last = NetplayMutated("probe_wait_from_last");
 
     if (!late) {
         out.resent_held_first = Clock::time_point{};
     }
     const Clock::time_point heard = out.held_at == Clock::time_point{} ? out.began : out.held_at;
     const bool              silent = direct && late && !last && !NetplayMutated("resend_into_silence") &&
-                        (now - heard >= overdue || (!NetplayMutated("silence_from_last_ack") && !sent_before(late_sent, late_index, out.acked_sent, out.acked_index) &&
+                        (now - heard >= overdue || (!sent_before(late_sent, late_index, out.acked_sent, out.acked_index) &&
                          !(sent_before(late_sent, late_index, out.resent_held_sent, out.resent_held_index) &&
-                           now - (probe_wait_last ? out.resent_held_at : out.resent_held_first) >= overdue)));
+                           now - out.resent_held_first >= overdue)));
     int        probes = silent ? (now - out.probe_at >= overdue ? 1 : 0) : 1 << 30;
 
     if (silent) {
@@ -620,7 +617,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     // coop-steamrate: once a round trip, the delivery rate (what the joiner newly holds) sets the pace; then the tokens
     // bound this call's pieces.
     if (paced) {
-        const auto round = std::chrono::milliseconds(std::max(kPaceSampleMs, (int) LinkPeer().rtt_avg_ms));
+        const auto round = std::chrono::milliseconds(std::max(kPaceSampleMs, (int) LinkPeer(px).rtt_avg_ms));
 
         if (pacer.sample_at == Clock::time_point{} || held_count < pacer.sample_held) {
             pacer.sample_at = now;
@@ -631,19 +628,18 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
             pacer.round_max = 0;
             pacer.ran_out = false;
             pacer.silent_round = false;
-        } else if (now - pacer.sample_at >= round || (held_count >= count && out.sends != pacer.sample_sends && !NetplayMutated("last_round_unread"))) {
+        } else if (now - pacer.sample_at >= round || (held_count >= count && out.sends != pacer.sample_sends)) {
             // coop-fx51b (Jep, 2026-11-05: mp-direct-join-firstloss~twin passed one run in two on a fixture): a round is read on
             // the call after its clock runs out, so a part all held before that call (a host that did not call in time: a PC
             // that did not schedule it, the 157-piece checkpoint in one window since joinbudget) never had its last round read,
             // and its loss counted or not by that race. CatchSend calls once more as the part ends, and the round is read then.
-            // DC_NETPLAY_MUTATE=last_round_unread (twin, mp-direct-join-firstloss~lastround): only on its clock, as before.
             const double        secs = std::chrono::duration<double>(now - pacer.sample_at).count();
             // (Direct: the best of the round's per-piece samples, above.)
             const int           delivered = direct ? pacer.round_max : (int) std::min<double>(2e9, (double) (held_count - pacer.sample_held) * kChunkBytes / secs);
             // coop-fx51b (Jep, 2026-11-05: mp-direct-join-tailloss on a fixture, 4480 and 5752 ms of its 4000): a part's lost tail sent
             // again is no sign of a full path (its pieces were the part's last, none sent after them held: the loss came at the end,
             // not from the pace), so its pieces count as neither loss nor a lossy round; else one back-off held every part after it
-            // to that part's delivery (3.5 MB/s against 5.9). DC_NETPLAY_MUTATE=tail_counts_loss (twin): counted, as before.
+            // to that part's delivery (3.5 MB/s against 5.9).
             const std::uint32_t sent = out.sends - pacer.sample_sends,
                                 again = out.again - pacer.sample_again - (out.tail_again - pacer.sample_tail_again);
 
@@ -675,7 +671,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
             // pace starts from a full part's rounds. (Not "a round that ran out": a 2 MB part's last rounds run out too, and
             // through a 2 MB/s drop-tail queue they are the lossy ones: mp-direct-join-bottleneck never backed off.)
             // DC_NETPLAY_MUTATE=backoff_small_part (twin): it backs off, as before.
-            const bool part_bound = count < (std::uint32_t) kChunks / 4 && !NetplayMutated("backoff_small_part");
+            const bool part_bound = count < (std::uint32_t) kChunks / 4;
 
             if (direct) {
                 if (lossy && !part_bound) {
@@ -736,8 +732,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     // end lost, nothing after it to show the loss); they go again by the resent-held rule. Not by send time: a part's first
     // window goes in one call, so pieces lost at its front were sent no earlier than the held ones after them (firstloss).
     // Only a part's first loss: a part that already lost pieces before its end is on a full path, and its end's loss is the
-    // same (mp-direct-join-bottleneck's 2 MB/s drop-tail queue loses most at a part's end). DC_NETPLAY_MUTATE=tail_counts_loss (twin).
-    static const bool tail_loss = NetplayMutated("tail_counts_loss");
+    // same (mp-direct-join-bottleneck's 2 MB/s drop-tail queue loses most at a part's end).
     const bool        tail = direct && late && held_last < (std::int64_t) late_lo && out.again == out.tail_seen;
 
     chunk.magic = magic;
@@ -754,10 +749,10 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     }
     std::vector<Chunk> off;
 
-    for (std::uint32_t i = 0; i < count && budget > 0 && (burst || in_flight < window); i++) {
+    for (std::uint32_t i = 0; i < count && budget > 0 && (in_flight < window); i++) {
         bool again = out.sent_at[i] != Clock::time_point{};
 
-        if ((held[i / 32] & (1u << (i % 32))) != 0 || (again && (once || (!burst && now - out.sent_at[i] < overdue)))) {
+        if ((held[i / 32] & (1u << (i % 32))) != 0 || (again && ((now - out.sent_at[i] < overdue)))) {
             continue;
         }
         if (again && silent) { // coop-mpdjflake: one probe into a silent receiver
@@ -774,18 +769,16 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         std::memset(chunk.data, 0, sizeof chunk.data);
         std::memcpy(chunk.data, data.data() + at, std::min<std::size_t>(kChunkBytes, data.size() - at));
         // coop-steamrate: a piece Steam refused (its send buffer full) did not go: it goes at the next call, as KeeperFX
-        // retries such a send, not once it is overdue. DC_NETPLAY_MUTATE=steam_full_lost (twin): counted as sent, as before.
+        // retries such a send, not once it is overdue.
         if (lost) {
             std::fprintf(stderr, "pieces: test: piece %u of the join's last blob is lost [t %lld]\n", i, LogMs());
         } else if (off_thread) {
             off.push_back(chunk);
             out.sends_off++;
-        } else if (!LinkSend(&chunk, sizeof chunk)) {
+        } else if (!LinkSend(px, &chunk, sizeof chunk)) {
             out.refused++;
 
-            if (!NetplayMutated("steam_full_lost")) {
-                break;
-            }
+            break;
         } else {
             out.sends_here++;
         }
@@ -795,7 +788,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         out.resent[i / 32] |= again ? 1u << (i % 32) : 0;
         out.sends++;
         out.again += again ? 1 : 0;
-        out.tail_again += again && tail && !tail_loss ? 1 : 0;
+        out.tail_again += again && tail ? 1 : 0;
         out.tail_seen += again && tail ? 1 : 0;
         budget--;
         in_flight++;
@@ -805,7 +798,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         }
     }
     out.rounds += out.sends != sends_before ? 1 : 0;
-    PieceSends().Push(std::move(off), LinkSocketPeer()); // coop-starfirstlink: this scope's peer, taken now
+    PieceSends().Push(std::move(off), px.k()); // coop-starfirstlink: this scope's peer, taken now
 
     // coop-fx51b: a call that sent a part's lost tail again says how the pacer reads it (mp-direct-join-tailloss reads it).
     if (tail && out.again - again_before >= 4) {
@@ -830,59 +823,60 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
 } // namespace netplay_internal
 namespace {
 
-std::uint32_t CatchPieces() {
-    return (std::uint32_t) ((g_catch.out.size() + kChunkBytes - 1) / kChunkBytes);
+std::uint32_t CatchPieces(const CatchRef &cx) {
+    return (std::uint32_t) ((cx.c.out.size() + kChunkBytes - 1) / kChunkBytes);
 }
 } // namespace
 namespace netplay_internal {
 
-bool CatchOutHeld() {
-    for (std::uint32_t i = 0; i < CatchPieces(); i++) {
-        if ((g_catch.out_held[i / 32] & (1u << (i % 32))) == 0) {
+bool CatchOutHeld(const CatchRef &cx, PeerIx px) {
+    for (std::uint32_t i = 0; i < CatchPieces(cx); i++) {
+        if ((cx.c.out_held[i / 32] & (1u << (i % 32))) == 0) {
             return false;
         }
     }
 
-    if (g_catch.out_held_at == std::chrono::steady_clock::time_point{}) {
-        g_catch.out_held_at = std::chrono::steady_clock::now();
+    if (cx.c.out_held_at == std::chrono::steady_clock::time_point{}) {
+        cx.c.out_held_at = std::chrono::steady_clock::now();
 
         // coop-replayload (train 48's red house-out merges: part 1 ended with the window at 1012 to 1838, so part 2 took 2 to 5
         // rounds): SendPieces grows the window by the pieces acknowledged since its last call, but the acknowledgement that makes
         // the blob whole is read here, in the same pass that starts the next blob (NextCatchPieces), and no SendPieces call
         // sees it. Under load his acknowledgements come in bunches, so that last one held many. They count now, as the blob
-        // ends. DC_NETPLAY_MUTATE=window_held_late (twin, l-local-play-houseout-stall~heldlate): not counted, as before.
-        PieceSender        &out = g_catch.out_pieces;
-        const std::uint32_t pieces = CatchPieces();
+        // ends.
+        PieceSender        &out = cx.c.out_pieces;
+        const std::uint32_t pieces = CatchPieces(cx);
 
-        if (pieces > out.held_seen && !NetplayMutated("window_held_late")) {
+        if (pieces > out.held_seen) {
             out.window = std::min<int>(kChunks, out.window + (int) (pieces - out.held_seen));
             out.held_seen = pieces;
         }
         // coop-fx51b: and its last round is read here (SendPieces' rounds: all held, it sends nothing), the same way.
         // (window_held_late leaves this read out too: SendPieces here counts the pieces just held into the window, which would undo the twin.)
-        if (!g_catch.out.empty() && !NetplayMutated("last_round_unread") && !NetplayMutated("window_held_late")) {
+        if (!cx.c.out.empty()) {
             const std::uint32_t unread = out.sends - out.pacer.sample_sends;
 
-            SendPieces(out, g_catch.out, g_catch.out_held, kCatchBit | g_catch.out_id);
-            std::fprintf(stderr, "catchup: blob %u all held: its last round read as it ended (%u sends not read before)\n", g_catch.out_id, unread);
+            SendPieces(px, out, cx.c.out, cx.c.out_held, kCatchBit | cx.c.out_id);
+            std::fprintf(stderr, "catchup: blob %u all held: its last round read as it ended (%u sends not read before)\n", cx.c.out_id, unread);
         }
     }
     // coop-joinstuck: a parted blob is held once its last part is; the next part goes now
-    if (g_catch.out_part + 1 < g_catch.out_parts) {
-        g_catch.out_part++;
-        CatchBlobPart();
+    if (cx.c.out_part + 1 < cx.c.out_parts) {
+        cx.c.out_part++;
+        CatchBlobPart(cx, px);
         return false;
     }
-    if (!g_catch.out_whole.empty()) {
-        g_catch.out_whole = {}; // (its last part held)
+    if (!cx.c.out_whole.empty()) {
+        cx.c.out_whole = {}; // (its last part held)
     }
     return true;
 }
 
 // The host: the pieces of the blob in flight the joiner lacks (SendPieces).
-void CatchSend() {
-    if (!g_catch.out.empty() && !CatchOutHeld()) {
-        SendPieces(g_catch.out_pieces, g_catch.out, g_catch.out_held, kCatchBit | g_catch.out_id);
+void CatchSend(const CatchRef &cx, PeerIx px) {
+    RestartAskServe(cx); // coop-v04-answered
+    if (!cx.c.out.empty() && !CatchOutHeld(cx, px)) {
+        SendPieces(px, cx.c.out_pieces, cx.c.out, cx.c.out_held, kCatchBit | cx.c.out_id);
     }
 }
 } // namespace netplay_internal
@@ -890,8 +884,8 @@ namespace {
 
 // The joiner: a whole blob, its checkpoint (the first) and its pads (pad 2 neutral) appended.
 // WS5: the blob being taken came whole in one piece, the first time (his replay's pads).
-bool CatchOnePiece() {
-    return g_catch.in.size() <= kChunkBytes && g_catch.in_pieces == 1 && g_catch.in_again == 0;
+bool CatchOnePiece(const CatchRef &cx) {
+    return cx.c.in.size() <= kChunkBytes && cx.c.in_pieces == 1 && cx.c.in_again == 0;
 }
 } // namespace
 namespace netplay_internal {
@@ -911,9 +905,9 @@ void ApplyPrepareOnce() {
 namespace {
 
 // coop-badpackets: a blob that does not read: none of it is taken and the catch-up is given up (CatchLost, next tick).
-void CatchRefused() {
-    g_catch.refused = true;
-    std::fprintf(stderr, "catchup: blob %u does not read: the catch-up is given up [t %lld]\n", g_catch.in_id, LogMs());
+void CatchRefused(const CatchRef &cx) {
+    cx.c.refused = true;
+    std::fprintf(stderr, "catchup: blob %u does not read: the catch-up is given up [t %lld]\n", cx.c.in_id, LogMs());
 }
 
 constexpr std::uint32_t kBlobPartsMost = 256;                 // (2 MB each)
@@ -925,45 +919,45 @@ struct PadRun {
 };
 
 // coop-snapshot: a part of the host's state set (read and checked by CatchTake).
-void CatchTakeSnapPart(std::uint32_t mark, std::size_t part, std::size_t parts, const unsigned char *bytes, std::size_t length, std::int64_t snap_tick,
+void CatchTakeSnapPart(const CatchRef &cx, std::uint32_t mark, std::size_t part, std::size_t parts, const unsigned char *bytes, std::size_t length, std::int64_t snap_tick,
                        std::uint32_t snap_deltas) {
     if (part == 0) {
-        if (g_catch.restart_waiting) { // coop-reds2: the fresh set asked for is coming
-            g_catch.restart_waiting = false;
+        if (cx.c.restart_waiting) { // coop-reds2: the fresh set asked for is coming
+            cx.c.restart_waiting = false;
             std::fprintf(stderr, "catchup: the fresh state set (tick %lld) is coming: this copy replays on meanwhile [t %lld]\n", (long long) snap_tick, LogMs());
         }
-        g_snap.in.clear();
-        g_snap.in.reserve(std::min<std::size_t>(parts, 16) * kSnapPartBytes); // coop-small1: one buffer for its parts, not one a part
-        g_snap.in_parts = 0;
-        g_snap.in_total = parts;
-        g_snap.in_tick = snap_tick;
-        g_snap.in_deltas = snap_deltas;
-        g_snap.in_mark = mark;
-        g_snap.answered = g_snap.answered || mark != kPageListMark;
+        cx.s.in.clear();
+        cx.s.in.reserve(std::min<std::size_t>(parts, 16) * kSnapPartBytes); // coop-small1: one buffer for its parts, not one a part
+        cx.s.in_parts = 0;
+        cx.s.in_total = parts;
+        cx.s.in_tick = snap_tick;
+        cx.s.in_deltas = snap_deltas;
+        cx.s.in_mark = mark;
+        cx.s.answered = cx.s.answered || mark != kPageListMark;
     }
-    if (part == g_snap.in_parts) {
-        g_snap.in.insert(g_snap.in.end(), bytes, bytes + length);
-        g_snap.in_parts++;
+    if (part == cx.s.in_parts) {
+        cx.s.in.insert(cx.s.in.end(), bytes, bytes + length);
+        cx.s.in_parts++;
     }
-    std::fprintf(stderr, "catchup: took blob %u: snapshot part %zu of %zu (%zu bytes so far) [t %lld]\n", g_catch.in_id, part + 1, parts, g_snap.in.size(),
+    std::fprintf(stderr, "catchup: took blob %u: snapshot part %zu of %zu (%zu bytes so far) [t %lld]\n", cx.c.in_id, part + 1, parts, cx.s.in.size(),
                  LogMs());
 
-    if (g_snap.in_parts == g_snap.in_total && g_snap.in_mark == kPageListMark) {
-        g_snap.list_in = SnapshotUnpack(g_snap.in, g_snap.list);
-        g_snap.in.clear();
-        if (!g_snap.list_in) { // (never seen) the whole set instead
-            g_snap.asked_whole = true;
+    if (cx.s.in_parts == cx.s.in_total && cx.s.in_mark == kPageListMark) {
+        cx.s.list_in = SnapshotUnpack(cx.s.in, cx.s.list);
+        cx.s.in.clear();
+        if (!cx.s.list_in) { // (never seen) the whole set instead
+            cx.s.asked_whole = true;
             std::fprintf(stderr, "catchup: the page list did not unpack: asking for the whole state set\n");
         }
-    } else if (g_snap.in_parts == g_snap.in_total && g_snap.in_mark == kPageDiffMark) {
-        g_snap.diff_due = true;
-    } else if (g_snap.in_parts == g_snap.in_total) {
-        g_snap.apply_due = true;
+    } else if (cx.s.in_parts == cx.s.in_total && cx.s.in_mark == kPageDiffMark) {
+        cx.s.diff_due = true;
+    } else if (cx.s.in_parts == cx.s.in_total) {
+        cx.s.apply_due = true;
     }
 }
 
-void CatchTake() {
-    const std::vector<unsigned char> &in = g_catch.in;
+void CatchTake(const CatchRef &cx) {
+    const std::vector<unsigned char> &in = cx.c.in;
 
     // coop-joinstuck: a part of a blob past one blob's pieces: kept until the last, then the parts together are the blob taken
     if (in.size() >= 16 && (std::uint32_t) (in[0] | in[1] << 8 | in[2] << 16 | (std::uint32_t) in[3] << 24) == kBlobPartMark) {
@@ -977,25 +971,25 @@ void CatchTake() {
         head.index(part, parts, "part");
         head.bytes(length, "length");
         if (!head.ok()) {
-            CatchRefused();
+            CatchRefused(cx);
             return;
         }
         if (part == 0) {
-            g_catch.in_whole.clear();
-            g_catch.in_whole_parts = 0;
+            cx.c.in_whole.clear();
+            cx.c.in_whole_parts = 0;
         }
-        if (part == g_catch.in_whole_parts) {
-            g_catch.in_whole.insert(g_catch.in_whole.end(), in.begin() + 16, in.begin() + (std::ptrdiff_t) (16 + length));
-            g_catch.in_whole_parts++;
+        if (part == cx.c.in_whole_parts) {
+            cx.c.in_whole.insert(cx.c.in_whole.end(), in.begin() + 16, in.begin() + (std::ptrdiff_t) (16 + length));
+            cx.c.in_whole_parts++;
         }
-        std::fprintf(stderr, "catchup: took blob %u: part %zu of %zu of a blob (%zu bytes so far) [t %lld]\n", g_catch.in_id, part + 1, parts,
-                     g_catch.in_whole.size(), LogMs());
-        if (g_catch.in_whole_parts < parts) {
+        std::fprintf(stderr, "catchup: took blob %u: part %zu of %zu of a blob (%zu bytes so far) [t %lld]\n", cx.c.in_id, part + 1, parts,
+                     cx.c.in_whole.size(), LogMs());
+        if (cx.c.in_whole_parts < parts) {
             return;
         }
-        g_catch.in.swap(g_catch.in_whole); // (in: the blob whole, taken below as any)
-        g_catch.in_whole.clear();
-        g_catch.in_whole_parts = 0;
+        cx.c.in.swap(cx.c.in_whole); // (in: the blob whole, taken below as any)
+        cx.c.in_whole.clear();
+        cx.c.in_whole_parts = 0;
     }
     coop::WireReader read("a catch-up blob", in.data(), in.size());
     std::int64_t  from = read.word("from");
@@ -1017,10 +1011,10 @@ void CatchTake() {
 
         read.index(part, parts, "part");
         if (!read.ok()) {
-            CatchRefused();
+            CatchRefused(cx);
             return;
         }
-        CatchTakeSnapPart(mark, part, parts, bytes, checkpoint, snap_tick, snap_deltas);
+        CatchTakeSnapPart(cx, mark, part, parts, bytes, checkpoint, snap_tick, snap_deltas);
         return;
     }
     read.within(to, 0, kBlobTicksMost, "to");
@@ -1058,9 +1052,9 @@ void CatchTake() {
     const std::uint32_t        lanes_word = read.word("lanes");
     const std::uint32_t        star_press = read.word("press clock");         // coop-presshook (CatchBlob)
     const std::uint32_t        star_press_lockstep = read.word("press clock"); // coop-jointick (CatchBlob)
-    const bool                 both = (lanes_word & 1u) != 0;
+    const bool                 both = (lanes_word & kBlobStar) != 0;
     // coop-six wave 4 (4g): a star join's lanes: players 1 and 2 (pads), then players 3 to 6 (more) when the host sends every player's
-    const int           lanes = both ? read.within((int) ((lanes_word >> 16) & 0xFF), 2, coop::kMaxPlayers, "lanes") : 0;
+    const int           lanes = both ? read.within((int) ((lanes_word & kBlobLanes) >> kBlobLanesShift), 2, coop::kMaxPlayers, "lanes") : 0;
     std::vector<PadRun> runs;
 
     read.fits(pick_member == kNone || pick_member < 6, "pick", pick_member);
@@ -1082,100 +1076,100 @@ void CatchTake() {
     }
     read.fits(read.left() == 0, "end", (long long) read.left());
     if (!read.ok()) {
-        CatchRefused();
+        CatchRefused(cx);
         return;
     }
 
     // coop-floorjoin2: the host's first blob says its state set follows (SnapshotJoinOn): the floor this copy lands on for it
     // skips its opening scene (NetplayFloorStarted), the host being past it, or soon past (its take waits for a quiet tick).
     if (snap_follows) {
-        g_snap.expected = true;
+        cx.s.expected = true;
         join = kNone;
         std::fprintf(stderr, "catchup: the host's state set follows this checkpoint\n");
     }
 
     if (checkpoint > 0) {
-        g_solo = Solo{};
-        g_solo.replay = true;
-        g_solo.checkpoint.assign(checkpoint_bytes, checkpoint_bytes + checkpoint);
+        cx.so = Solo{};
+        cx.so.replay = true;
+        cx.so.checkpoint.assign(checkpoint_bytes, checkpoint_bytes + checkpoint);
     }
     // (R1 11-27: no state set follows: its replay steps the sender's ticks from tick 0, alike on both)
-    if (checkpoint > 0 && !g_snap.expected && TakesState() && !g_catch.star_join) {
+    if (checkpoint > 0 && !cx.s.expected && TakesState(cx) && !cx.c.star_join) {
         MembersAlikeFrom(0, g_link.source, "the checkpoint, no state set: the pads from tick 0");
     }
 
     // Player 2's changes from apart this blob carries (all so far with the checkpoint, then the newer), on their ticks.
-    g_solo.deltas.insert(g_solo.deltas.end(), deltas.begin(), deltas.end());
+    cx.so.deltas.insert(cx.so.deltas.end(), deltas.begin(), deltas.end());
 
     // coop-soakapart (soak seed 1142, apart: OUT OF SYNC at tick 60, the carried melt timer): the host's own changes recorded
     // between its checkpoint and its state set's take reach this copy in the blob after the state set; those the set holds are
     // skipped here too, as the apply skips them (SnapDeltasSkip). DC_NETPLAY_MUTATE=late_deltas_applied (twin): applied, as before.
-    if (g_snap.applied && !NetplayMutated("late_deltas_applied")) {
-        SnapDeltasSkip("came after the state set");
+    if (cx.s.applied && !NetplayMutated("late_deltas_applied")) {
+        SnapDeltasSkip(cx, "came after the state set");
     }
 
     if (added > 0) {
         std::fprintf(stderr, checkpoint > 0 ? "catchup: the checkpoint comes with %u of player 2's changes from apart\n"
                                             : "catchup: blob %u brings %u more of player 2's changes from apart (from tick %lld)\n",
-                     checkpoint > 0 ? added : g_catch.in_id, added, (long long) g_solo.deltas.back().tick);
+                     checkpoint > 0 ? added : cx.c.in_id, added, (long long) cx.so.deltas.back().tick);
     }
 
     // The host's town Georama at J, with the last blob in a town (EnterLockstep takes it).
-    g_catch.join_town = save_town == kNone ? -1 : (int) save_town;
+    cx.c.join_town = save_town == kNone ? -1 : (int) save_town;
 
     if (save_bytes > 0) {
-        g_catch.join_save.assign(save, save + save_bytes);
+        cx.c.join_save.assign(save, save + save_bytes);
     }
-    g_catch.join_items.assign(items, items + (items != nullptr ? items_bytes : 0));
+    cx.c.join_items.assign(items, items + (items != nullptr ? items_bytes : 0));
 
     // coop-joinlobby: the joiner's pick, with the last blob (EnterLockstep gives it).
-    g_catch.pick_name = pick_name;
-    g_catch.pick_bag.assign(pick, pick + pick_bytes);
-    g_catch.pick_set = pick_member != kNone;
-    g_catch.pick_member = g_catch.pick_set ? (int) pick_member : -1;
+    cx.c.pick_name = pick_name;
+    cx.c.pick_bag.assign(pick, pick + pick_bytes);
+    cx.c.pick_set = pick_member != kNone;
+    cx.c.pick_member = cx.c.pick_set ? (int) pick_member : -1;
     // coop-b4arrive: the host's word of where this copy's own arrival goes on at J (CatchBlob), -1 none
     {
-        g_catch.entrance_from = entrance_from == kNone ? -1 : (int) entrance_from;
-        if (g_catch.entrance_from >= 0) {
+        cx.c.entrance_from = entrance_from == kNone ? -1 : (int) entrance_from;
+        if (cx.c.entrance_from >= 0) {
             std::fprintf(stderr, "catchup: the last blob says this copy's arrival goes on from record tick %d at J (its screen showed %d)\n",
-                         g_catch.entrance_from, g_catch.entrance_shown);
+                         cx.c.entrance_from, cx.c.entrance_shown);
         }
     }
     // coop-p2tick: the sender's word that its copy is apart at J (CatchBlob)
     if (join != kNone) {
-        g_catch.join_merge = merge != 0;
+        cx.c.join_merge = merge != 0;
     }
 
-    if (from != g_catch.have_to && g_snap.in_total == 0) { // (after a snapshot the pads start at S, as they should)
-        std::fprintf(stderr, "catchup: blob %u starts at tick %lld, not %lld\n", g_catch.in_id, (long long) from, (long long) g_catch.have_to);
+    if (from != cx.c.have_to && cx.s.in_total == 0) { // (after a snapshot the pads start at S, as they should)
+        std::fprintf(stderr, "catchup: blob %u starts at tick %lld, not %lld\n", cx.c.in_id, (long long) from, (long long) cx.c.have_to);
     }
 
     // coop-six wave 4 (4f): a star join's blob: both lanes (R1 step 2: the set at J and this copy's first own tick are the join's command's)
-    g_catch.joiner_rests = (lanes_word & 2u) != 0; // coop-onesender
-    if (g_catch.joiner_rests) {
-        g_link.join_delay = (int) ((lanes_word >> 8) & 63);
+    cx.c.joiner_rests = (lanes_word & kBlobRests) != 0; // coop-onesender
+    if (cx.c.joiner_rests) {
+        g_link.join_delay = (int) ((lanes_word & kBlobDelay) >> kBlobDelayShift);
     }
 
-    if (both && !g_catch.star_join) {
-        g_catch.star_join = true;
+    if (both && !cx.c.star_join) {
+        cx.c.star_join = true;
         std::fprintf(stderr, "catchup: a star join: the host's group plays on beside it, player 2 in it (present through the replay)\n");
     }
 
     if (both && join != kNone) {
-        g_catch.star_join_at = (std::int64_t) join;
-        g_catch.star_press = star_press == kNone ? -1 : (std::int64_t) star_press;
-        g_catch.star_press_lockstep = star_press_lockstep == kNone ? -1 : (std::int64_t) star_press_lockstep;
+        cx.c.star_join_at = (std::int64_t) join;
+        cx.c.star_press = star_press == kNone ? -1 : (std::int64_t) star_press;
+        cx.c.star_press_lockstep = star_press_lockstep == kNone ? -1 : (std::int64_t) star_press_lockstep;
         std::fprintf(stderr, "catchup: the last blob of a star join: J %lld\n", (long long) join);
     }
 
-    g_solo.pads.resize((std::size_t) from * 2);
-    g_solo.asked.resize((std::size_t) from);
+    cx.so.pads.resize((std::size_t) from * 2);
+    cx.so.asked.resize((std::size_t) from);
 
     if (lanes > 2) {
-        g_solo.more.resize((std::size_t) from * 4, Neutral());
-        g_solo.more.resize((std::size_t) to * 4, Neutral());
-        if (!g_catch.star_lanes_said) {
-            g_catch.star_lanes_said = true;
+        cx.so.more.resize((std::size_t) from * 4, Neutral());
+        cx.so.more.resize((std::size_t) to * 4, Neutral());
+        if (!cx.c.star_lanes_said) {
+            cx.c.star_lanes_said = true;
             std::fprintf(stderr, "catchup: a star join's blobs carry %d lanes: every player of the group plays in the replay\n", lanes);
         }
     }
@@ -1186,19 +1180,19 @@ void CatchTake() {
         const std::uint32_t run = one.ticks & ~kRunAsked;
         const InputPadState pad = one.pad;
 
-        g_solo.asked.insert(g_solo.asked.end(), both ? 0 : run, (one.ticks & kRunAsked) != 0 ? 1 : 0); // (coop-questionhold)
+        cx.so.asked.insert(cx.so.asked.end(), both ? 0 : run, (one.ticks & kRunAsked) != 0 ? 1 : 0); // (coop-questionhold)
 
         for (std::uint32_t i = 0; i < run; i++) {
             if (both) { // (lane 0's runs for the blob's ticks, then lane 1's over them)
                 const std::size_t at_tick = (std::size_t) from + (std::size_t) ticks_in;
 
                 if (lane == 0) {
-                    g_solo.pads.push_back(pad);
-                    g_solo.pads.push_back(Neutral());
-                } else if (lane == 1 && at_tick * 2 + 1 < g_solo.pads.size()) {
-                    g_solo.pads[at_tick * 2 + 1] = pad;
-                } else if (lane >= 2 && at_tick * 4 + (std::size_t) (lane - 2) < g_solo.more.size()) {
-                    g_solo.more[at_tick * 4 + (std::size_t) (lane - 2)] = pad;
+                    cx.so.pads.push_back(pad);
+                    cx.so.pads.push_back(Neutral());
+                } else if (lane == 1 && at_tick * 2 + 1 < cx.so.pads.size()) {
+                    cx.so.pads[at_tick * 2 + 1] = pad;
+                } else if (lane >= 2 && at_tick * 4 + (std::size_t) (lane - 2) < cx.so.more.size()) {
+                    cx.so.more[at_tick * 4 + (std::size_t) (lane - 2)] = pad;
                 }
                 ticks_in++;
                 continue;
@@ -1206,13 +1200,13 @@ void CatchTake() {
             // coop-localfix2: her merge's pads are player 2's; coop-stayer36b (step 2): a stayer's are its own player's lane, players 3-6 in more
             const int own = SourceLane();
 
-            g_solo.pads.push_back(own == 0 ? pad : Neutral());
-            g_solo.pads.push_back(own == 1 ? pad : Neutral());
+            cx.so.pads.push_back(own == 0 ? pad : Neutral());
+            cx.so.pads.push_back(own == 1 ? pad : Neutral());
             if (own >= 2) {
-                const std::size_t at = g_solo.pads.size() / 2 - 1;
+                const std::size_t at = cx.so.pads.size() / 2 - 1;
 
-                g_solo.more.resize((at + 1) * 4, Neutral());
-                g_solo.more[at * 4 + (std::size_t) (own - 2)] = pad;
+                cx.so.more.resize((at + 1) * 4, Neutral());
+                cx.so.more[at * 4 + (std::size_t) (own - 2)] = pad;
             }
         }
         if (both && lane + 1 < std::max(lanes, 2) && (std::uint32_t) ticks_in >= to - from) {
@@ -1221,23 +1215,23 @@ void CatchTake() {
         }
     }
 
-    g_catch.have_to = (std::int64_t) g_solo.pads.size() / 2;
-    g_catch.join_tick = join == kNone ? -1 : (std::int64_t) join;
+    cx.c.have_to = (std::int64_t) cx.so.pads.size() / 2;
+    cx.c.join_tick = join == kNone ? -1 : (std::int64_t) join;
     if (join != kNone) {
         CoopWorldsTestSlotOnLastBlob(); // coop-catchuprace (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=lastblob
     }
     // WS5: a one-piece pad blob (30 a second in his replay) says so once a second, and the last one always (CatchReceiveChunk).
-    if (!CatchOnePiece() || join != kNone || g_catch.in_id % 30 == 0 || NetplayMutated("pad_blob_lines")) {
-        std::fprintf(stderr, "catchup: took blob %u: pads to tick %lld%s [t %lld]\n", g_catch.in_id, (long long) g_catch.have_to,
+    if (!CatchOnePiece(cx) || join != kNone || cx.c.in_id % 30 == 0) {
+        std::fprintf(stderr, "catchup: took blob %u: pads to tick %lld%s [t %lld]\n", cx.c.in_id, (long long) cx.c.have_to,
                      join == kNone ? "" : ", the last", LogMs());
     }
 
-    if (g_catch.have_to != to) {
-        std::fprintf(stderr, "catchup: blob %u ends at tick %lld, not %lld\n", g_catch.in_id, (long long) g_catch.have_to, (long long) to);
+    if (cx.c.have_to != to) {
+        std::fprintf(stderr, "catchup: blob %u ends at tick %lld, not %lld\n", cx.c.in_id, (long long) cx.c.have_to, (long long) to);
     }
 }
 
-void CatchAckNow(std::uint32_t id, bool all) {
+void CatchAckNow(const CatchRef &cx, PeerIx px, std::uint32_t id, bool all) {
     Ack ack{};
 
     ack.magic = kAckMagic;
@@ -1248,33 +1242,28 @@ void CatchAckNow(std::uint32_t id, bool all) {
     if (all) {
         std::memset(ack.held, 0xFF, sizeof ack.held);
     } else {
-        std::memcpy(ack.held, g_catch.in_held, sizeof ack.held);
+        std::memcpy(ack.held, cx.c.in_held, sizeof ack.held);
     }
 
-    LinkSend(&ack, sizeof ack);
+    LinkSend(px, &ack, sizeof ack);
 
     // coop-ackbatch: the acknowledgements a blob took, told once it is whole.
-    if (id == g_catch.in_id) {
-        g_catch.in_acks++;
+    if (id == cx.c.in_id) {
+        cx.c.in_acks++;
     }
 
-    if (all && id == g_catch.in_done && g_catch.acks_told != id) {
-        g_catch.acks_told = id;
-        if (CatchOnePiece() && g_catch.in_acks == 1 && !NetplayMutated("pad_blob_lines")) {
+    if (all && id == cx.c.in_done && cx.c.acks_told != id) {
+        cx.c.acks_told = id;
+        if (CatchOnePiece(cx) && cx.c.in_acks == 1) {
             return; // (WS5: a one-piece blob's one acknowledgement goes unsaid, CatchReceiveChunk)
         }
-        std::fprintf(stderr, "catchup: blob %u: %u acknowledgements for %u pieces\n", id, g_catch.in_acks, g_catch.in_pieces);
+        std::fprintf(stderr, "catchup: blob %u: %u acknowledgements for %u pieces\n", id, cx.c.in_acks, cx.c.in_pieces);
     }
 }
 
-void CatchAck(std::uint32_t id, bool all) {
-    if (NetplayMutated("ack_per_piece")) {
-        CatchAckNow(id, all);
-        return;
-    }
-
+void CatchAck(const CatchRef &cx, PeerIx px, std::uint32_t id, bool all) {
     if (g_ack_due.catchup && g_ack_due.catch_id != id) {
-        CatchAckNow(g_ack_due.catch_id, g_ack_due.catch_all);
+        CatchAckNow(cx, px, g_ack_due.catch_id, g_ack_due.catch_all);
         g_ack_due.catch_all = false;
     }
 
@@ -1286,17 +1275,17 @@ void CatchAck(std::uint32_t id, bool all) {
 namespace netplay_internal {
 
 // coop-ackbatch: the acknowledgements due from this pass of Receive.
-void SendAcksDue() {
+void SendAcksDue(const CatchRef &cx, PeerIx from) {
     // (coop-six wave 4, the host-less group H5: the host taking its group's state acknowledges to the group's leader, whichever peer it is)
     const int  leader_peer = g_link.player.host() && g_link.hostless != 0 && g_link.source != coop::kHost ? PeerOfPlayer(g_link.source) : -1;
-    PeerScope  ack_peer(leader_peer >= 0 ? leader_peer : g_link.cur_peer);
+    [[maybe_unused]] const PeerIx px = PeerIx::Of(leader_peer >= 0 ? leader_peer : from.k());
 
     if (g_ack_due.resync) {
-        SendAckNow(g_ack_due.resync_tick);
+        SendAckNow(px, g_ack_due.resync_tick);
     }
 
     if (g_ack_due.catchup) {
-        CatchAckNow(g_ack_due.catch_id, g_ack_due.catch_all);
+        CatchAckNow(cx, px, g_ack_due.catch_id, g_ack_due.catch_all);
     }
 
     g_ack_due = AckDue{};
@@ -1304,16 +1293,16 @@ void SendAcksDue() {
 } // namespace netplay_internal
 namespace {
 
-void CatchReceiveChunk(const Chunk &chunk);
+void CatchReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk);
 long long CatchReceiverWholeAgo(std::uint32_t id); // coop-small1 (below)
-bool CatchReceiverTakesGamePiece(const Chunk &chunk); // coop-blob1 (below, beside the receiver)
+bool CatchReceiverTakesGamePiece(PeerIx px, const Chunk &chunk); // coop-blob1 (below, beside the receiver)
 
 // coop-replayload test hook (DC_NETPLAY_TEST_ACK_STALL=L:B:K[,L:B:K...], the copy that takes the state): once blob B of
 // link L's catch-up (1: the first link, 2: the next, a merge) holds K pieces, its further pieces wait here unread and
 // unacknowledged, as in a stall of this copy's (a zone load, a loaded PC) with them queued in the socket, until one comes
 // that already waits (the host sending again into the quiet). Then all are taken at once and acknowledged in one, the
 // bunch a stall ends with. No clock: the host's own resend ends it.
-bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
+bool CatchStallHolds(const CatchRef &cx, PeerIx px, const Chunk &chunk, std::uint32_t id) {
     if (CatchReceiverOn()) { // (coop-joinbudget: the receiver thread reads the socket then: the stall is its, RxStallHolds)
         return false;
     }
@@ -1340,7 +1329,7 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
     COOP_LOCAL_FN(test) static std::vector<Chunk> waiting;
 
     for (Stall &stall : stalls) {
-        if (stall.over || stall.link != (std::uint32_t) g_links_up || stall.blob != id || g_catch.in_pieces - g_catch.in_again < stall.at) {
+        if (stall.over || stall.link != (std::uint32_t) g_links_up || stall.blob != id || cx.c.in_pieces - cx.c.in_again < stall.at) {
             continue;
         }
 
@@ -1348,7 +1337,7 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
 
         if (!again) {
             if (waiting.empty()) {
-                std::fprintf(stderr, "catchup: test: blob %u stalls at %u pieces held [t %lld]\n", id, g_catch.in_pieces - g_catch.in_again, LogMs());
+                std::fprintf(stderr, "catchup: test: blob %u stalls at %u pieces held [t %lld]\n", id, cx.c.in_pieces - cx.c.in_again, LogMs());
             }
             waiting.push_back(chunk);
             return true;
@@ -1361,9 +1350,9 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
         std::fprintf(stderr, "catchup: test: blob %u's stall ends on piece %u sent again: %zu pieces waited [t %lld]\n", id, (unsigned) chunk.index, take.size(),
                      LogMs());
         for (const Chunk &w : take) {
-            CatchReceiveChunk(w);
+            CatchReceiveChunk(cx, px, w);
         }
-        CatchReceiveChunk(chunk);
+        CatchReceiveChunk(cx, px, chunk);
         return true;
     }
 
@@ -1407,14 +1396,14 @@ bool PieceFits(const Chunk &chunk, const char *what) {
 } // namespace netplay_internal
 namespace {
 
-void CatchReceiveChunk(const Chunk &chunk) {
+void CatchReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
     std::uint32_t id = chunk.tick & ~kCatchBit;
 
-    if (!g_catch.active && g_catch.in_done == 0) {
-        g_catch = Catch{};
-        g_catch.active = true;
-        g_catch.heard = std::chrono::steady_clock::now();
-        g_catch.began = g_catch.heard;
+    if (!cx.c.active && cx.c.in_done == 0) {
+        cx.c = Catch{};
+        cx.c.active = true;
+        cx.c.heard = std::chrono::steady_clock::now();
+        cx.c.began = cx.c.heard;
         g_catches_begun++;
         TakeDropsOldSums();
         // R1 step 7 (Jep 11-26): this copy steps no tick of a lockstep till its J: its set is empty, no lockstep (a pair's for its whole
@@ -1427,7 +1416,7 @@ void CatchReceiveChunk(const Chunk &chunk) {
         }
         std::fprintf(stderr, "catchup: the host sends its checkpoint: this copy catches up\n");
         CoopWorldsTestSlotOnCatch(); // coop-fx51c (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup
-        CatchReceiverTick(); // coop-joinbudget: before this copy's next frame, which may be its floor's load
+        CatchReceiverTick(cx, px); // coop-joinbudget: before this copy's next frame, which may be its floor's load
 
         // coop-joinbudget (a test's, DC_NETPLAY_TEST_CATCH_STALL_MS=N): this copy's game thread stops N ms here, as her floor's
         // load held it (some 1.3 s) as the checkpoint came: mp-direct-join -CatchStallMs.
@@ -1438,34 +1427,34 @@ void CatchReceiveChunk(const Chunk &chunk) {
     }
 
     // coop-blob1: while the receiver thread runs, a piece the game thread read goes into the receiver's blob (one assembler for a blob).
-    if (g_catch_whole == nullptr && CatchReceiverTakesGamePiece(chunk)) {
+    if (g_catch_whole == nullptr && CatchReceiverTakesGamePiece(px, chunk)) {
         return;
     }
 
-    if (id <= g_catch.in_done) {
-        CatchAck(id, true);
+    if (id <= cx.c.in_done) {
+        CatchAck(cx, px, id, true);
         return;
     }
 
-    if (id != g_catch.in_id || g_catch.in.size() != chunk.total) {
+    if (id != cx.c.in_id || cx.c.in.size() != chunk.total) {
         // coop-blob1: a blob left before it was whole (its pieces split between this thread and the receiver, each side's share
         // acknowledged: the host counted it held and went on) says so: the star join's skipped checkpoint, the twin's stop line.
-        if (g_catch.in_id > g_catch.in_done && g_catch.in_pieces > g_catch.in_again) {
-            std::fprintf(stderr, "catchup: blob %u left unwhole (%u pieces held here) as blob %u begins [t %lld]\n", g_catch.in_id,
-                         g_catch.in_pieces - g_catch.in_again, id, LogMs());
+        if (cx.c.in_id > cx.c.in_done && cx.c.in_pieces > cx.c.in_again) {
+            std::fprintf(stderr, "catchup: blob %u left unwhole (%u pieces held here) as blob %u begins [t %lld]\n", cx.c.in_id,
+                         cx.c.in_pieces - cx.c.in_again, id, LogMs());
         }
         // coop-ackbatch: one due for the blob before goes now, while the pieces held are still that blob's.
         if (g_ack_due.catchup) {
-            CatchAckNow(g_ack_due.catch_id, g_ack_due.catch_all);
+            CatchAckNow(cx, px, g_ack_due.catch_id, g_ack_due.catch_all);
             g_ack_due.catchup = g_ack_due.catch_all = false;
         }
 
-        g_catch.in_id = id;
+        cx.c.in_id = id;
         if (g_catch_whole == nullptr) {
-            g_catch.in.assign(chunk.total, 0);
+            cx.c.in.assign(chunk.total, 0);
         }
-        std::memset(g_catch.in_held, 0, sizeof g_catch.in_held);
-        g_catch.in_pieces = g_catch.in_again = g_catch.in_acks = 0;
+        std::memset(cx.c.in_held, 0, sizeof cx.c.in_held);
+        cx.c.in_pieces = cx.c.in_again = cx.c.in_acks = 0;
 
         // coop-steamrate (a test's, DC_NETPLAY_TEST_JOIN_HITCH_MS=N): once, at the first piece of the third big blob (a
         // snapshot part), this copy stops N ms, as a zone load or the apply stops it while pieces still arrive. The third:
@@ -1483,50 +1472,49 @@ void CatchReceiveChunk(const Chunk &chunk) {
     }
 
     if (g_catch_whole != nullptr) { // coop-small1: the whole blob at once (CatchReceiveWhole)
-        g_catch.in.swap(*g_catch_whole); // (its bytes, any the game thread held before the thread began among them)
+        cx.c.in.swap(*g_catch_whole); // (its bytes, any the game thread held before the thread began among them)
         for (std::uint32_t i = 0; i < chunk.count; i++) {
-            g_catch.in_pieces += (g_catch.in_held[i / 32] & (1u << (i % 32))) == 0 ? 1 : 0;
-            g_catch.in_held[i / 32] |= 1u << (i % 32);
+            cx.c.in_pieces += (cx.c.in_held[i / 32] & (1u << (i % 32))) == 0 ? 1 : 0;
+            cx.c.in_held[i / 32] |= 1u << (i % 32);
         }
     } else {
-        if (CatchStallHolds(chunk, id)) {
+        if (CatchStallHolds(cx, px, chunk, id)) {
             return;
         }
 
         std::size_t at = (std::size_t) chunk.index * kChunkBytes;
 
-        g_catch.in_pieces++;
-        g_catch.in_again += (g_catch.in_held[chunk.index / 32] & (1u << (chunk.index % 32))) != 0 ? 1 : 0;
-        std::memcpy(g_catch.in.data() + at, chunk.data, std::min<std::size_t>(kChunkBytes, chunk.total - at));
-        g_catch.in_held[chunk.index / 32] |= 1u << (chunk.index % 32);
+        cx.c.in_pieces++;
+        cx.c.in_again += (cx.c.in_held[chunk.index / 32] & (1u << (chunk.index % 32))) != 0 ? 1 : 0;
+        std::memcpy(cx.c.in.data() + at, chunk.data, std::min<std::size_t>(kChunkBytes, chunk.total - at));
+        cx.c.in_held[chunk.index / 32] |= 1u << (chunk.index % 32);
     }
 
     bool whole = true;
 
     for (std::uint32_t i = 0; i < chunk.count && whole; i++) {
-        whole = (g_catch.in_held[i / 32] & (1u << (i % 32))) != 0;
+        whole = (cx.c.in_held[i / 32] & (1u << (i % 32))) != 0;
     }
 
     if (whole) {
         // WS5: a one-piece blob (his replay's pads, 30 a second) writes no "came as 1 pieces of 1" and no "1 acknowledgements
         // for 1 pieces", and its "took blob" once a second (CatchTake): three lines a blob, some 10 ms each beside a pinned PC,
         // held his first Receive behind her blobs for seconds (l-local-play-houseout-slowreplay, 4-10 s stalls).
-        // DC_NETPLAY_MUTATE=pad_blob_lines (l-local-play-houseout-slowlog~twin): all three, as before.
-        if (!CatchOnePiece() || NetplayMutated("pad_blob_lines")) {
+        if (!CatchOnePiece(cx)) {
             char waited[64] = "";
 
             if (const long long ago = CatchReceiverWholeAgo(id); ago >= 0) {
                 std::snprintf(waited, sizeof waited, "; whole on the receiver %lld ms before", ago);
             }
-            std::fprintf(stderr, "catchup: blob %u came as %u pieces of %u (%u held already%s) [t %lld]\n", id, g_catch.in_pieces, (unsigned) chunk.count,
-                         g_catch.in_again, waited, LogMs());
+            std::fprintf(stderr, "catchup: blob %u came as %u pieces of %u (%u held already%s) [t %lld]\n", id, cx.c.in_pieces, (unsigned) chunk.count,
+                         cx.c.in_again, waited, LogMs());
         }
-        SteamLinkLine("catchup: took blob", id);
-        CatchTake();
-        g_catch.in_done = id;
+        SteamLinkLine(px, "catchup: took blob", id);
+        CatchTake(cx);
+        cx.c.in_done = id;
     }
 
-    CatchAck(id, whole);
+    CatchAck(cx, px, id, whole);
 }
 } // namespace
 namespace netplay_internal {
@@ -1536,15 +1524,15 @@ namespace netplay_internal {
 // A link's Begin cleared it, but player 1 taking his host-less group's state (H5) does so on the link he kept up, so his second join's
 // pieces read as the first's: never landed, never caught up, its leader sending him 2-tick blobs for good and his ticks waiting on each.
 // Every catch-up taken now starts here, on whichever path. DC_NETPLAY_MUTATE=hostless_catch_kept (twin): the H5 path keeps the last.
-void CatchTakeFresh() {
-    g_catch = Catch{};
-    g_snap = Snap{};
+void CatchTakeFresh(const CatchRef &cx) {
+    cx.c = Catch{};
+    cx.s = Snap{};
     TakeDropsOldSums();
 }
 
 // The joiner: a piece of the host's state, kept and acknowledged. A piece of a resync already done
 // is acknowledged again, in case the host missed the last acknowledgement.
-void ReceiveChunk(const Chunk &chunk) {
+void ReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
     if (!PieceFits(chunk, "a piece of the state")) {
         return;
     }
@@ -1552,11 +1540,11 @@ void ReceiveChunk(const Chunk &chunk) {
     // coop-localfix2: a catch-up's pieces go to the copy that takes the state (player 1's for a stayer's merge); a
     // resync's to player 2 alone.
     if ((chunk.tick & kCatchBit) != 0) {
-        if (TakesState()) {
-            CatchReceiveChunk(chunk);
-            g_catch.piece_at = std::chrono::steady_clock::now(); // (after: its first piece starts g_catch afresh)
-        } else if ((chunk.tick & ~kCatchBit) != 0 && (chunk.tick & ~kCatchBit) <= g_catch.in_done && !NetplayMutated("last_blob_unheld")) {
-            CatchAck(chunk.tick & ~kCatchBit, true); // (WS5: a blob this copy took, past its lockstep: its acknowledgement was lost; ReceiveAck)
+        if (TakesState(cx)) {
+            CatchReceiveChunk(cx, px, chunk);
+            cx.c.piece_at = std::chrono::steady_clock::now(); // (after: its first piece starts g_catch afresh)
+        } else if ((chunk.tick & ~kCatchBit) != 0 && (chunk.tick & ~kCatchBit) <= cx.c.in_done) {
+            CatchAck(cx, px, chunk.tick & ~kCatchBit, true); // (WS5: a blob this copy took, past its lockstep: its acknowledgement was lost; ReceiveAck)
         } else {
             std::fprintf(stderr, "catchup: a piece dropped: this copy does not take the state (player %d, source %d) [t %lld]\n", g_link.player.n(),
                          g_link.source.n(), LogMs());
@@ -1572,7 +1560,7 @@ void ReceiveChunk(const Chunk &chunk) {
     }
 
     if ((std::int64_t) chunk.tick == g_link.resynced_at) {
-        SendAck(chunk.tick);
+        SendAck(px, chunk.tick);
         return;
     }
 
@@ -1598,7 +1586,7 @@ void ReceiveChunk(const Chunk &chunk) {
             g_link.resync_state.resize(from + chunk.total);
         }
         g_link.resync_in_part = part;
-        std::memset(LinkPeer().resync_held, 0, sizeof LinkPeer().resync_held);
+        std::memset(LinkPeer(px).resync_held, 0, sizeof LinkPeer(px).resync_held);
     }
     g_link.resync_in_last = (chunk.part & kResyncPartLast) != 0;
 
@@ -1606,8 +1594,8 @@ void ReceiveChunk(const Chunk &chunk) {
     std::size_t size = std::min<std::size_t>(kChunkBytes, chunk.total - at);
 
     std::memcpy(g_link.resync_state.data() + from + at, chunk.data, size);
-    LinkPeer().resync_held[chunk.index / 32] |= 1u << (chunk.index % 32);
-    SendAck(chunk.tick);
+    LinkPeer(px).resync_held[chunk.index / 32] |= 1u << (chunk.index % 32);
+    SendAck(px, chunk.tick);
 }
 
 // The host: which pieces the joiner holds.
@@ -1618,14 +1606,13 @@ void ReceiveChunk(const Chunk &chunk) {
 // no longer the one that takes the state, dropped each piece unacknowledged with a log line on its game thread, in the ticks
 // after the merge whose pads her copy waited on. Now the copy that sent the blob takes its acknowledgement, whoever is the
 // source, and a copy past its lockstep acknowledges again a piece of a blob it took (one lost acknowledgement).
-// DC_NETPLAY_MUTATE=last_blob_unheld (twin, l-local-play-houseout~unheld): both as before.
-void ReceiveAck(const Ack &ack) {
+void ReceiveAck(const CatchRef &cx, PeerIx px, const Ack &ack) {
     if ((ack.tick & kCatchBit) != 0) {
-        const bool sent = NetplayMutated("last_blob_unheld") ? SendsState() : !g_catch.out.empty();
+        const bool sent = !cx.c.out.empty();
 
-        if (sent && (ack.tick & ~kCatchBit) == g_catch.out_id) {
+        if (sent && (ack.tick & ~kCatchBit) == cx.c.out_id) {
             for (int i = 0; i < kChunks / 32; i++) {
-                g_catch.out_held[i] |= ack.held[i];
+                cx.c.out_held[i] |= ack.held[i];
             }
         }
 
@@ -1645,12 +1632,12 @@ void ReceiveAck(const Ack &ack) {
                 for (const coop::PlayerNum q : coop::Joiners()) {
                     all &= (g_link.hostless & CopyBit(q)) != 0 && q != g_link.player ? g_link.hostless_held[q.slot()][i] : ~0u;
                 }
-                LinkPeer().resync_held[i] = all;
+                LinkPeer(px).resync_held[i] = all;
             }
             return;
         }
         for (int i = 0; i < kChunks / 32; i++) {
-            LinkPeer().resync_held[i] |= ack.held[i];
+            LinkPeer(px).resync_held[i] |= ack.held[i];
         }
     }
 }
@@ -1666,7 +1653,7 @@ void CatchReceiverStopAtExit() {
     NetSocketSetTaker(nullptr); // coop-relaythread: the reader's taker (the reader itself stops after: NetSocketReaderStop)
     g_rx.running = false;
     g_rx.blob.clear();
-    std::fprintf(stderr, "catchup: receiver thread stopped as the game ends (catch-up %s) [t %lld]\n", g_catch.active ? "under way" : "over", LogMs());
+    std::fprintf(stderr, "catchup: receiver thread stopped as the game ends (catch-up %s) [t %lld]\n", RootCatch().c.active ? "under way" : "over", LogMs());
     std::fflush(stderr);
 }
 
@@ -1689,7 +1676,7 @@ long long CatchReceiverWholeAgo(std::uint32_t id) {
     return (long long) (NowMs() - g_rx.whole_ms[id % 64].load(std::memory_order_relaxed));
 }
 
-void CatchReceiverAck(std::uint32_t id, bool all) {
+void CatchReceiverAck(PeerIx px, std::uint32_t id, bool all) {
     Ack ack{};
 
     ack.magic = kAckMagic;
@@ -1701,7 +1688,7 @@ void CatchReceiverAck(std::uint32_t id, bool all) {
     } else {
         std::memcpy(ack.held, g_rx.held, sizeof ack.held);
     }
-    LinkSend(&ack, sizeof ack);
+    LinkSend(px, &ack, sizeof ack);
     g_rx.acks++;
 }
 
@@ -1709,7 +1696,7 @@ void CatchReceiverAck(std::uint32_t id, bool all) {
 // older one's, else with the pass's acknowledgement: ack_due). coop-small1: and put in its blob; true when the datagram is
 // such a piece, which then reaches the game thread only with its blob, whole (or not at all: an older blob's, sent again).
 // Under the lock (a whole blob goes on the queue here).
-bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
+bool CatchReceiverTake(PeerIx px, const unsigned char *data, int got, bool &ack_due) {
     Chunk chunk;
 
     if (got != (int) sizeof(Chunk)) {
@@ -1721,31 +1708,28 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
         return false; // (one refused goes on to the game thread, which refuses it too)
     }
     const std::uint32_t id = chunk.tick & ~kCatchBit;
-    const bool          assemble = !NetplayMutated("rx_pieces_to_game");
 
     g_rx.piece_ms.store(NowMs(), std::memory_order_relaxed);
     if (id <= g_rx.done) {
-        CatchReceiverAck(id, true);
-        return assemble;
+        CatchReceiverAck(px, id, true);
+        return true;
     }
-    if (id != g_rx.id || (assemble && g_rx.blob.size() != chunk.total)) {
+    if (id != g_rx.id || (g_rx.blob.size() != chunk.total)) {
         if (ack_due && id != g_rx.id) {
-            CatchReceiverAck(g_rx.id, false);
+            CatchReceiverAck(px, g_rx.id, false);
         }
         std::memset(g_rx.held, 0, sizeof g_rx.held); // (coop-badpackets: the same blob of another length too: what was held was another's)
         g_rx.id = id;
         g_rx.count = chunk.count;
-        g_rx.blob.assign(assemble ? chunk.total : 0, 0);
+        g_rx.blob.assign(chunk.total, 0);
     }
     g_rx.held[chunk.index / 32] |= 1u << (chunk.index % 32);
     ack_due = true;
-    if (assemble) {
+    {
         const std::size_t at = (std::size_t) chunk.index * kChunkBytes;
 
         std::memcpy(g_rx.blob.data() + at, chunk.data, std::min<std::size_t>(kChunkBytes, chunk.total - at));
         g_rx.head = chunk;
-    } else {
-        g_rx.pieces_out++;
     }
 
     bool whole = true;
@@ -1757,9 +1741,9 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
         g_rx.done = id;
         g_rx.whole_ms[id % 64].store(NowMs(), std::memory_order_relaxed);
         g_rx.whole_id[id % 64].store(id, std::memory_order_release);
-        CatchReceiverAck(id, true);
+        CatchReceiverAck(px, id, true);
         ack_due = false;
-        if (assemble) {
+        {
             RxItem item;
 
             item.whole = true;
@@ -1773,7 +1757,7 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
             g_rx.blob.clear();
         }
     }
-    return assemble;
+    return true;
 }
 
 // coop-blob1 (the star join's "blob 1 never taken": test_starjoin, test_star's third copy, test_groups' host joins, 1-2 in ~65 joins):
@@ -1785,17 +1769,17 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
 // read after the link (behind its Hello in the socket); read before it, coop-small1b's stash starts the receiver with them. Now,
 // while the receiver runs, a catch-up piece the game thread reads goes into the receiver's blob, acknowledged by it: one assembler,
 // one record of what is held. DC_NETPLAY_MUTATE=rx_piece_on_game (twin): the game thread keeps it, as before.
-bool CatchReceiverTakesGamePiece(const Chunk &chunk) {
-    if (!g_rx.running || NetplayMutated("rx_piece_on_game") || NetplayMutated("rx_pieces_to_game")) {
+bool CatchReceiverTakesGamePiece(PeerIx px, const Chunk &chunk) {
+    if (!g_rx.running || NetplayMutated("rx_piece_on_game")) {
         return false;
     }
     std::lock_guard<std::mutex> hold(g_rx.lock);
     bool                        ack_due = false;
     const std::uint32_t         id = chunk.tick & ~kCatchBit;
-    const bool                  taken = CatchReceiverTake((const unsigned char *) &chunk, (int) sizeof chunk, ack_due);
+    const bool                  taken = CatchReceiverTake(px, (const unsigned char *) &chunk, (int) sizeof chunk, ack_due);
 
     if (ack_due) {
-        CatchReceiverAck(g_rx.id, false);
+        CatchReceiverAck(px, g_rx.id, false);
     }
     COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
@@ -1911,11 +1895,8 @@ bool RxTailDrops(const unsigned char *data, int got) {
 
     if (!parsed) {
         parsed = true;
-        const char *spec = TestEnv("DC_NETPLAY_TEST_TAIL_DROP");
 
-        if (spec == nullptr || std::sscanf(spec, "%u:%u:%u", &link, &blob, &tail) != 3) {
-            tail = 0;
-        }
+        tail = 0;
     }
     if (tail == 0 || got != (int) sizeof(Chunk)) {
         return false;
@@ -1951,7 +1932,7 @@ std::chrono::steady_clock::time_point g_rx_ack_at{}; // (the last pass's acknowl
 COOP_LOCAL(g_rx_ack_at, "this copy's link: the pieces it receives (transport)");
 
 void CatchReceiverQueue(const unsigned char *data, int got, int peer) { // (g_rx.lock held)
-    if (!CatchReceiverTake(data, got, g_rx_ack_due)) {
+    if (!CatchReceiverTake(g_rx.peer, data, got, g_rx_ack_due)) { // (coop-peerargs: the pieces' sender, g_rx.peer, set before the taker is)
         RxItem item{std::vector<unsigned char>(data, data + got), false};
 
         item.peer = peer;
@@ -1998,7 +1979,7 @@ bool CatchReceiverPassDone() {
     }
     g_rx_ack_due = false;
     g_rx_ack_at = now;
-    CatchReceiverAck(g_rx.id, false);
+    CatchReceiverAck(g_rx.peer, g_rx.id, false);
     return false;
 }
 
@@ -2012,13 +1993,12 @@ const NetSocketTaker kCatchTaker{CatchReceiverOffer, CatchReceiverPassDone};
 // these went into g_catch.in after the receiver had its copy; the receiver held only the other 29, and each side
 // acknowledged its own share, so his copy counted the blob held. Now no receiver starts while these go in (g_prelink_taking);
 // it starts after, with the part of blob 1 they make (the receiver's start takes a part the game thread holds).
-// DC_NETPLAY_MUTATE=prelink_after_receiver (l-local-play-houseout-stall~prelate): the receiver starts inside, as before.
 bool g_prelink_taking = false;
 COOP_LOCAL(g_prelink_taking, "this copy's link: the pieces it receives (transport)");
 } // namespace
 namespace netplay_internal {
 
-void TakePrelinkPieces() {
+void TakePrelinkPieces(const CatchRef &cx, PeerIx px) {
     if (g_link.up && !g_prelink_pieces.empty()) {
         std::vector<Chunk> kept;
 
@@ -2027,7 +2007,7 @@ void TakePrelinkPieces() {
         // datagrams in the socket behind the linking Hello (Receive's next reads, ahead of the socket): the star join's race.
         static const bool after_link = TestEnvOn("DC_NETPLAY_TEST_PIECES_AFTER_LINK");
 
-        if (after_link && g_prelink_session == LinkPeer().peer_hello.session) {
+        if (after_link && g_prelink_session == LinkPeer(px).peer_hello.session) {
             std::lock_guard<std::mutex> hold(g_rx.lock);
 
             std::fprintf(stderr, "catchup: test: %zu pieces read before this copy linked are read after it (receiver %s) [t %lld]\n", kept.size(),
@@ -2037,13 +2017,13 @@ void TakePrelinkPieces() {
             }
             return;
         }
-        if (g_prelink_session == LinkPeer().peer_hello.session) {
+        if (g_prelink_session == LinkPeer(px).peer_hello.session) {
             const bool before = g_rx.running;
 
             std::fprintf(stderr, "catchup: %zu pieces read before this copy linked, taken now [t %lld]\n", kept.size(), LogMs());
-            g_prelink_taking = !NetplayMutated("prelink_after_receiver");
+            g_prelink_taking = true;
             for (const Chunk &chunk : kept) {
-                ReceiveChunk(chunk);
+                ReceiveChunk(cx, px, chunk);
             }
             g_prelink_taking = false;
             if (g_rx.running) {
@@ -2055,41 +2035,39 @@ void TakePrelinkPieces() {
 }
 
 // The game thread, each frame and as a catch-up begins: the receiver on while this copy takes the host's catch-up.
-void CatchReceiverTick() {
+void CatchReceiverTick(const CatchRef &cx, PeerIx px) {
     // (from the link on, the state still to come: her floor's load came between the link and the checkpoint's first piece, so
     // a receiver started at that piece started after the load, paced-b5)
     // (coop-six wave 4, the host-less group H5: not on the host taking its group's state: its queue would lose each datagram's peer, and the host
     // relays the group's by it)
-    const bool want = TakesState() && g_link.up && (g_catch.active || g_link.awaiting_sync) && NetSteamSelf() == 0 && !NetplayMutated("catch_receive_inline") &&
-                      !(g_link.player.host() && g_link.hostless != 0);
+    const bool want = TakesState(cx) && g_link.up && (cx.c.active || g_link.awaiting_sync) && NetSteamSelf() == 0 && !(g_link.player.host() && g_link.hostless != 0);
 
     if (g_prelink_taking) {
         return; // coop-small1b: the pieces read before the link go in first (TakePrelinkPieces), then the receiver starts
     }
     if (want && !g_rx.running) {
         // (coop-small1b: those pieces first, so the receiver starts with their part of the blob; the twin's: ReceivePass, after)
-        if (!NetplayMutated("prelink_after_receiver")) {
-            TakePrelinkPieces();
-        }
+        TakePrelinkPieces(cx, px);
         g_rx.player = (std::uint32_t) g_link.player.n();
         g_rx.session = g_link.session;
-        g_rx.peer_session = LinkPeer().peer_hello.session;
+        g_rx.peer_session = LinkPeer(px).peer_hello.session;
         // sixlint: the link's other end (a link joins two copies)
-        g_rx.peer_player = (std::uint32_t) LinkPeerPlayer().n(); // coop-foldlink: the pieces' sender (was the other of the two)
-        g_rx.id = g_catch.in_id;
-        g_rx.done = g_catch.in_done;
-        g_rx.count = (std::uint32_t) ((g_catch.in.size() + kChunkBytes - 1) / kChunkBytes);
-        std::memcpy(g_rx.held, g_catch.in_held, sizeof g_rx.held);
+        g_rx.peer_player = (std::uint32_t) LinkPeerPlayer(px).n(); // coop-foldlink: the pieces' sender (was the other of the two)
+        g_rx.peer = px;
+        g_rx.id = cx.c.in_id;
+        g_rx.done = cx.c.in_done;
+        g_rx.count = (std::uint32_t) ((cx.c.in.size() + kChunkBytes - 1) / kChunkBytes);
+        std::memcpy(g_rx.held, cx.c.in_held, sizeof g_rx.held);
         g_rx.acks = g_rx.datagrams = g_rx.wholes = g_rx.pieces_out = g_rx.part_out = 0;
         g_rx.link = (std::uint32_t) g_links_up;
         // coop-small1: the blob the game thread has part of goes on here, with its bytes (the held bits above say which).
-        g_rx.blob = g_catch.in_id > g_catch.in_done ? g_catch.in : std::vector<unsigned char>{};
+        g_rx.blob = cx.c.in_id > cx.c.in_done ? cx.c.in : std::vector<unsigned char>{};
         g_rx.head = Chunk{};
         g_rx.head.magic = kChunkMagic;
         g_rx.head.player = g_rx.peer_player;
         g_rx.head.session = g_rx.peer_session;
-        g_rx.head.tick = kCatchBit | g_catch.in_id;
-        g_rx.head.total = (std::uint32_t) g_catch.in.size();
+        g_rx.head.tick = kCatchBit | cx.c.in_id;
+        g_rx.head.total = (std::uint32_t) cx.c.in.size();
         g_rx.head.count = (std::uint16_t) g_rx.count;
         {
             // (the datagrams queued already, the pieces kept from before the link among them: held, and said so at once; a
@@ -2100,12 +2078,12 @@ void CatchReceiverTick() {
 
             kept.swap(g_rx.queue);
             for (RxItem &item : kept) {
-                if (item.whole || !CatchReceiverTake(item.bytes.data(), (int) item.bytes.size(), ack_due)) {
+                if (item.whole || !CatchReceiverTake(px, item.bytes.data(), (int) item.bytes.size(), ack_due)) {
                     g_rx.queue.push_back(std::move(item));
                 }
             }
             if (ack_due) {
-                CatchReceiverAck(g_rx.id, false);
+                CatchReceiverAck(px, g_rx.id, false);
             }
         }
         g_rx.stop = false;
@@ -2131,25 +2109,25 @@ void CatchReceiverTick() {
 // the socket.
 // coop-small1: a catch-up blob the receiver thread put together (its pieces' head, its bytes), taken as its pieces were,
 // in one: on the link it came on, by the copy that takes the state (else dropped, as its pieces were in Receive).
-void CatchReceiveWhole(RxItem &item) {
-    if (!g_link.up || !LinkPeer().peer_hello_got || item.session != LinkPeer().peer_hello.session || !TakesState() || item.bytes.size() != item.total) {
+void CatchReceiveWhole(const CatchRef &cx, PeerIx px, RxItem &item) {
+    if (!g_link.up || !LinkPeer(px).peer_hello_got || item.session != LinkPeer(px).peer_hello.session || !TakesState(cx) || item.bytes.size() != item.total) {
         std::fprintf(stderr, "catchup: a whole blob dropped: link %s, its session %08x, the Hello's %08x [t %lld]\n", g_link.up ? "up" : "down",
-                     item.session, LinkPeer().peer_hello.session, LogMs());
+                     item.session, LinkPeer(px).peer_hello.session, LogMs());
         return;
     }
     Chunk head{};
 
     head.magic = kChunkMagic;
     // sixlint: the link's other end (a link joins two copies)
-    head.player = (std::uint32_t) (LinkPeerPlayer()).n();
+    head.player = (std::uint32_t) (LinkPeerPlayer(px)).n();
     head.session = item.session;
     head.tick = item.tick;
     head.total = item.total;
     head.count = (std::uint16_t) item.count;
     g_catch_whole = &item.bytes;
-    CatchReceiveChunk(head);
+    CatchReceiveChunk(cx, px, head);
     g_catch_whole = nullptr;
-    g_catch.piece_at = std::chrono::steady_clock::now();
+    cx.c.piece_at = std::chrono::steady_clock::now();
 }
 
 // coop-six wave 3 (T5): the peer the datagram ReceiveNext last gave came from: 0 for the catch-up receiver's queue (a joiner's,

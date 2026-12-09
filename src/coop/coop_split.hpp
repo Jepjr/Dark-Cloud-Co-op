@@ -15,6 +15,8 @@
 // (default side by side). DC_SPLIT_VERIFY=1: hash every published / composed pane. Nothing goes through netplay: presentation
 // never writes lockstep state.
 
+#include "coop/player_no.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -275,6 +277,7 @@ void SplitMusicNote(int port, const char *track, int played_volume);
 // Whether player `player` (1 up) shares this copy's split screen: a view of the same session (the session's header lists its views'
 // players; only they read it, so every pair agrees). Not split, or another player not in the session: false.
 bool SplitSameScreen(int player);
+bool SplitSameScreen(coop::MaybePlayer player);
 // The rule for a pair, pure (the unit check's): a viewer in screen session `viewer_screen` sees another player's location line
 // unless that player's session is the same one (0: on no split screen).
 inline bool SplitLocationShown(unsigned viewer_screen, unsigned other_screen) {

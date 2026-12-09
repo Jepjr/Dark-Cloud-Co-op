@@ -61,7 +61,7 @@ int NetSteamSessionState(std::uint64_t to);
 void NetSteamCloseSession(std::uint64_t to);
 
 // coop-steamrate: whether the host paces a join's pieces itself by what reaches the other copy (game.netplay_steam_rate
-// 0, the default), Steam's rate its ceiling; false with a fixed rate (Steam's pace alone) or DC_NETPLAY_MUTATE=steam_pace_off.
+// 0, the default), Steam's rate its ceiling; false with a fixed rate (Steam's pace alone).
 bool NetSteamPaced();
 // coop-steamceiling: Steam's own view of the session to a SteamID as one log line (packets arrived each way, bytes a
 // second, relayed or direct). False when there is no session.
@@ -131,8 +131,7 @@ struct NetSteamFriendHost {
 // while it is, so a Steam started after the list opened fills it).
 int  NetSteamFriendsHosting(std::vector<NetSteamFriendHost> &out);
 // The friend's lobby picked from the list; 0 forgets it (so does NetSteamStop). NetSteamFindHost joins that lobby and no
-// other: with none picked (and no invite) it says -1 at once, its status saying so. DC_NETPLAY_MUTATE=steam_autopick (the
-// twin): the first friend listed, as before the list.
+// other: with none picked (and no invite) it says -1 at once, its status saying so.
 void NetSteamJoinPick(std::uint64_t lobby);
 std::uint64_t NetSteamJoinPicked();
 // coop-lobbysteam-deadpick: why the picked friend's lobby would not take this copy ("" while it has not): their game closed

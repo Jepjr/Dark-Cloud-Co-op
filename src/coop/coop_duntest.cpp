@@ -176,7 +176,6 @@ struct DunSteps {
     int  second = -1;
     int  other_at = -1;
     bool revived = false; // PlayerOneItems' revive
-    int  seen_epoch = -1; // DC_COOP_DUNTEST_EACH_EPOCH
     int  again = 0;
     float on_gate_user[4] = {}; // (coop-samevote: DC_COOP_DUNTEST_ON_GATE's places, held till the gate is taken)
     float on_gate_near[4] = {};
@@ -201,13 +200,13 @@ DunSteps &Steps() {
 // (coop-sixlintdown: the user any player; it was the pair's other, 1 or 2)
 int Other() {
     if (g_test.who != 1 && NetplayGroupResident() >= 2) {
-        for (int p = 2; p <= kMaxPlayers; p++) {
-            if (p != g_test.who && NetplaySeatPlays(coop::PlayerFromWire(p))) {
-                return p;
+        for (const coop::PlayerNum p : coop::Joiners()) {
+            if (p != coop::PlayerFromWire(g_test.who) && NetplaySeatPlays(p)) {
+                return coop::PlayerToWire(p); // (the driver's seats are numbers: g_test.who's)
             }
         }
     }
-    return g_test.who == 1 ? coop::BesidePlayer().n() : 1; // (B seat runs: player 1's other is BesidePlayer, any player 2-6; coop-onepath S5: was the pair partner)
+    return g_test.who == 1 ? coop::PlayerToWire(coop::BesidePlayer()) : 1; // (B seat runs: player 1's other is BesidePlayer, any player 2-6; coop-onepath S5: was the pair partner)
 }
 
 // R3 S9c (Jep): the player whose member the game's globals hold on this copy (player 1, or the leader of a group without him on a floor):
@@ -476,16 +475,12 @@ bool PlaceInScope(); // (below)
 // player by the co-op down (PlayerGoesDown), any other by its own body's fall in its own scope. The driver steps in its user's scope
 // (Place), and the fall was called there, in "the default scope" that R3 S12 took away: with player 1 the user it read the resident's
 // own record (the scope LINT's "resident's body read in its own scope", then an access violation in PartnerFalls). It also asked
-// "player 1" by number for the game's player. DC_COOP_MUTATE=duntest_down_unscoped (twin): called in the user's scope, as before.
+// "player 1" by number for the game's player.
 static bool KnockOtherDown() {
     const int other = Other();
 
     if (InGlobals(other)) {
         return PlayerGoesDown();
-    }
-    if (Mutated("duntest_down_unscoped")) {
-        PartnerFalls("duntest");
-        return true;
     }
     BodyScope body(PlayerSlot(other));
 
@@ -533,44 +528,6 @@ bool PlaceInScope() {
             box.trap_no = TestEnvInt("DC_COOP_DUNTEST_TRAP", 1);
         } else if (o == "piero") {
             box.trap_no = 5; // coop-p2prompt: the clown's chest (event script 16)
-            // coop-bagoverflow: DC_COOP_DUNTEST_FULL=1 fills the opener's bag with bread first (player 1's the party's pack by
-            // retail's GetItem, player 2's her own bag), so the clown's pick has no room
-            // DC_COOP_DUNTEST_FULL=2 (a shared overflow): the weapon the test makes the clown's second item (DC_COOP_TEST_PIERO_ITEM)
-            // fills its owner's ten weapon slots (the party's, by retail's GetItem), the party's flag that sets put back
-            const int weapon = TestEnvInt("DC_COOP_TEST_PIERO_ITEM", -1);
-
-            if (TestEnvInt("DC_COOP_DUNTEST_FULL", 0) == 2 && weapon >= ITEM_WEAPON_START) {
-                auto     *status = (CDngStatusData *) UserStatus;
-                const int owner = (s8) WeaponList[weapon - ITEM_WEAPON_START].owner;
-                int       held = 0, put = 0;
-
-                for (; put < 20; put++) {
-                    held = 0;
-                    for (int s = 0; s < 10; s++) {
-                        held += status->chara_weapons[owner][s].item_no >= ITEM_WEAPON_START ? 1 : 0;
-                    }
-                    if (held >= 10) {
-                        break;
-                    }
-                    status->GetItem(weapon, 0);
-                }
-                status->overflow_flag = false;
-                std::fprintf(stderr, "duntest: member %d's weapons filled with weapon %d (%d put): %s\n", owner, weapon, put, held >= 10 ? "full" : "FAIL not full");
-            } else if (TestEnvInt("DC_COOP_DUNTEST_FULL", 0) != 0) {
-                auto *status = (CDngStatusData *) UserStatus;
-                int   put = 0;
-
-                for (; put < 300; put++) {
-                    if (g_test.who == 1 ? status->CheckItemGet(ITEM_BREAD) != 0 : !PartnerGetItem(g_test.who, ITEM_BREAD, -1, false)) {
-                        break;
-                    }
-                    if (g_test.who == 1) {
-                        status->GetItem(ITEM_BREAD, 0);
-                    }
-                }
-                const int refused = PartnerCheckItemGet(g_test.who, ITEM_BREAD);
-                std::fprintf(stderr, "duntest: p%d's bag filled with item %d (%d put): %s\n", g_test.who, (int) ITEM_BREAD, put, refused != 0 ? "full" : "FAIL not full");
-            }
         } else if (o == "map") {
             box.item_no = ITEM_MAP;
         } else if (o == "crystal") {
@@ -788,10 +745,6 @@ bool PlaceInScope() {
         g_test.item = o == "item" ? TestEnvInt("DC_COOP_DUNTEST_ITEM", (int) ITEM_BREAD) : o == "gatekey" ? NowDngMap->gate_key_no : -1;
         // coop-pt1111b (item 20): DC_COOP_DUNTEST_TOWNMODE=N puts the town's mode (::GameMode, the town loop's own static) at N as the
         // drop falls, as the town's way into the dungeon leaves it (its entrance event, ED_MODE_EVENT 14; nothing on a floor sets it)
-        if (const int town_mode = TestEnvInt("DC_COOP_DUNTEST_TOWNMODE", -1); town_mode >= 0) {
-            std::fprintf(stderr, "duntest: the town's mode was %d on the floor, put at %d\n", (int) ::GameMode, town_mode);
-            ::GameMode = town_mode;
-        }
         // coop-pickup (Jep's rc1 B11 playtest): DC_COOP_DUNTEST_DOWN=1 knocks the other player down as the drop falls (his down held
         // her attachment's message until he got up): player 1 by his co-op down (PlayerGoesDown), the partner by her fall.
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
@@ -800,21 +753,6 @@ bool PlaceInScope() {
         }
         // coop-stealback: DC_COOP_DUNTEST_FULL=1 fills the getter's bag with the item first (player 1's the party's pack, retail's
         // GetItem; player 2's own bag), so walking onto the drop is refused ("can't carry")
-        if (TestEnvInt("DC_COOP_DUNTEST_FULL", 0) != 0 && g_test.item >= 0) {
-            auto *status = (CDngStatusData *) UserStatus;
-            int   put = 0;
-
-            for (; put < 300; put++) {
-                if (g_test.who == 1 ? status->CheckItemGet(g_test.item) != 0 : !PartnerGetItem(g_test.who, g_test.item, -1, false)) {
-                    break;
-                }
-                if (g_test.who == 1) {
-                    status->GetItem(g_test.item, 0);
-                }
-            }
-            const int refused = PartnerCheckItemGet(g_test.who, g_test.item);
-            std::fprintf(stderr, "duntest: p%d's bag filled with item %d (%d put): %s\n", g_test.who, g_test.item, put, refused != 0 ? "full" : "FAIL not full");
-        }
         RandomItem->Set(at, 101, o == "gold" ? 50 : -1, o == "gold" ? -1 : g_test.item);
         sceVu0CopyVector(g_test.spot, at);
         std::fprintf(stderr, "duntest: put p%d on %s: dropped at (%.0f %.0f %.0f), item %d, other %.0f away\n", g_test.who, what, at[0], at[1], at[2],
@@ -1129,12 +1067,7 @@ void Descend(int floor) {
         return;
     }
 
-    // coop-b6monsters (x-floor7-zone): DC_COOP_DUNTEST_WAKE_LAST=D: on the last floor's first tick of play together, two
-    // sleeping monsters put D either side of the player and woken, as Jep's floor 7 woke two as its scene ended (his
-    // monsters 5 and 11, about 190 from him). Both copies, the same tick.
-    static const int wake_last = TestEnvInt("DC_COOP_DUNTEST_WAKE_LAST", 0);
-
-    if (++ticks == 1 && wake_last > 0 && !apart && NowMonstorUnit != nullptr && UserStatus->cur_floor + 1 >= floors) {
+    if (++ticks == 1 && false) {
         int woken = 0;
 
         for (int i = 0; i < 16 && woken < 2; i++) {
@@ -1143,12 +1076,12 @@ void Descend(int floor) {
             }
 
             const float side = woken == 0 ? -1.0f : 1.0f;
-            float       at[4] = {CharaMain.pos[0] - (float) wake_last, CharaMain.pos[1], CharaMain.pos[2] + side * 60.0f, 1.0f};
+            float       at[4] = {CharaMain.pos[0] - (float) 0, CharaMain.pos[1], CharaMain.pos[2] + side * 60.0f, 1.0f};
 
             NowMonstorUnit->chara[i][0].SetPosition(at);
             NowMonstorUnit->monster[i].state = 2;
             woken++;
-            std::fprintf(stderr, "duntest: last floor: monster %d woken %d from p1 at (%.0f %.0f)\n", i, wake_last, at[0], at[2]);
+            std::fprintf(stderr, "duntest: last floor: monster %d woken %d from p1 at (%.0f %.0f)\n", i, 0, at[0], at[2]);
         }
     }
 
@@ -1187,30 +1120,14 @@ void Descend(int floor) {
         const int peer = CoopWorldsPeerFloorIn(selectMapNo);
         // coop-entrwin: DC_COOP_DUNTEST_APART_DELAY=N: the follower's gate N ticks of play after the other is first heard so, not
         // at once (the entrance window's rows: arrivals a set time apart, the gate's own script some 44 ticks on top).
-        static const int delay = TestEnvInt("DC_COOP_DUNTEST_APART_DELAY", 0);
         int             &heard_floor = steps.heard_floor;
         int             &heard_tick = steps.heard_tick;
 
-        if (peer_fired != floor && delay > 0 && (heard_floor == floor || (apart_way ? peer == -2 : peer > (int) UserStatus->cur_floor))) {
-            if (heard_floor != floor) {
-                heard_floor = floor;
-                heard_tick = ticks;
-            }
-            if (ticks - heard_tick < delay) {
-                return;
-            }
-        } else if (peer_fired == floor || (apart_way ? peer != -2 : peer <= (int) UserStatus->cur_floor)) {
+        if (peer_fired == floor || (apart_way ? peer != -2 : peer <= (int) UserStatus->cur_floor)) {
             return;
         }
         // coop-clownchest: DC_COOP_DUNTEST_APART_GO=<file>: and not before the test writes that file (x-clown-apart: once the user's
         // clown prompt is open, or its pick given), so the merge comes at that point of the user's play, not after a tick count.
-        if (static const char *go = TestEnv("DC_COOP_DUNTEST_APART_GO"); go != nullptr) {
-            std::error_code missing;
-
-            if (!std::filesystem::exists(go, missing)) {
-                return;
-            }
-        }
         peer_fired = floor;
         std::fprintf(stderr, "duntest: descend: floor %d, apart: the other is heard %s (%d): this copy follows\n", (int) UserStatus->cur_floor,
                      apart_way ? "on its way onto the next floor" : "playing a deeper floor", peer);
@@ -1306,6 +1223,7 @@ void Descend(int floor) {
         }
     }
     PutAt(g_test.who, out->pos);
+    NetplayTestGatePut(); // (coop-v04-apartback: a press keyed to this put, DC_COOP_MENUPRESS's gate+N)
     CoopWorldsTestGameFlags(); // coop-dunload: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (this tick is shared)
     std::fprintf(stderr, "duntest: descend: floor %d gate open, p%d put on %s (other %.0f away)\n", (int) UserStatus->cur_floor, g_test.who, out->event->name,
                  DistVector(out->pos, UserPos(Other())));
@@ -1511,18 +1429,13 @@ void ApartPiero(int floor, std::int64_t tick) {
 
     TREASURE_BOX &box = NowDngMap->boxes[index];
 
-    if (!put && CoopWorldsApart() && coop::OwnPlayer().n() == g_test.who && CoopPlainPlay() && ++ticks == at && event >= 0 && box.closed != 0) {
-        // coop-bigchestp2: DC_COOP_DUNTEST_APART_TRAP=0 makes it a plain large chest instead (retail's BOX_BIG task, no prompt), and
-        // DC_COOP_DUNTEST_APART_ITEM=N puts item N in it (x-bigchest-apart: Jep's 11-15 Baselard, 259).
+    if (!put && CoopWorldsApart() && coop::OwnPlayer() == coop::PlayerFromWire(g_test.who) && CoopPlainPlay() && ++ticks == at && event >= 0 && box.closed != 0) {
+        // coop-bigchestp2: DC_COOP_DUNTEST_APART_TRAP=0 makes it a plain large chest instead (retail's BOX_BIG task, no prompt).
         static const int trap = TestEnvInt("DC_COOP_DUNTEST_APART_TRAP", 5);
-        static const int item = TestEnvInt("DC_COOP_DUNTEST_APART_ITEM", -1);
 
         put = true;
         box.kind = TREASURE_BOX_LARGE;
         box.trap_no = (decltype(box.trap_no)) trap;
-        if (item > 0) {
-            box.item_no = (decltype(box.item_no)) item;
-        }
         const DUNGEON_EVENT &chest = NowDngMap->events[event];
         float                spot[4];
         const int            ring = ChestSpot(chest, trap == 0, spot);
@@ -1559,19 +1472,18 @@ void ApartPiero(int floor, std::int64_t tick) {
     }
 }
 
-// coop-openpos: DC_COOP_DUNTEST_FROM=dx,dz puts the user that far from the spot instead of on it (an approach from one
-// side, inside the object's reach), and DC_COOP_DUNTEST_OTHER=dx,dz the other player that far from the spot (standing by).
+// coop-openpos: DC_COOP_DUNTEST_OTHER=dx,dz puts the other player that far from the spot (standing by).
 void PutOffsets() {
-    for (const char *name : {"DC_COOP_DUNTEST_FROM", "DC_COOP_DUNTEST_OTHER"}) {
-        const char *text = TestEnv(name);
+    {
+        const char *text = TestEnv("DC_COOP_DUNTEST_OTHER");
         float       dx = 0.0f;
         float       dz = 0.0f;
 
         if (text == nullptr || std::sscanf(text, "%f,%f", &dx, &dz) != 2) {
-            continue;
+            return;
         }
 
-        int   who = std::strcmp(name, "DC_COOP_DUNTEST_FROM") == 0 ? g_test.who : Other();
+        int   who = Other();
         float at[4] = {g_test.spot[0] + dx, UserPos(who)[1], g_test.spot[2] + dz, 1.0f};
 
         PutAt(who, at);
@@ -1608,8 +1520,7 @@ static void WakeBesideOther() {
         }
 
         // DC_COOP_DUNTEST_WAKE_USER=1: beside the user instead, who is placed (the same spot every run).
-        static const bool by_user = TestEnvOn("DC_COOP_DUNTEST_WAKE_USER");
-        const int         whom = by_user ? g_test.who : Other();
+        const int         whom = Other();
         const float      *beside = UserPos(whom);
         float             at[4] = {beside[0] + (float) distance, beside[1], beside[2], 1.0f};
 
@@ -1639,8 +1550,6 @@ static void QuickSlot(int item, int count) {
 // it: retail's drink, which held the world). DC_COOP_DUNTEST_REVIVE=T: at press clock T, a Revival Powder in his first
 // quick slot and his life to 0, so retail's GAME_TASK_DEAD revives him (REVIVE_WAIT, then REVIVE_DONE until his Cross).
 static void PlayerOneItems(std::int64_t tick, std::int64_t clock, bool placed) {
-    static const bool drink = TestEnvOn("DC_COOP_DUNTEST_DRINK");
-    static const int  revive_at = TestEnvInt("DC_COOP_DUNTEST_REVIVE", -1);
     bool             &revived = Steps().revived;
     // (coop-warmconvert, WS7: once a job on a warm pair, as once a fresh copy; trace_once_kept twin: once a process)
     COOP_TEST_TRACE_RESET(revived, false);
@@ -1648,23 +1557,8 @@ static void PlayerOneItems(std::int64_t tick, std::int64_t clock, bool placed) {
     if (g_test.who != 1 || UserStatus == nullptr) {
         return;
     }
-    if (drink && placed) {
-        QuickSlot(ITEM_STAMINA_DRINK, 3);
-    }
     // His action, each tick it changes (3: drinking; a drink's length is its motion's, in no table), with his life then.
     COOP_LOCAL_FN(test) static int last_act = -1;
-
-    if (drink && BtActStatus.action_on != last_act) {
-        last_act = BtActStatus.action_on;
-        std::fprintf(stderr, "duntest: p1 act %d at tick %lld clock %lld life %d\n", last_act, (long long) tick, (long long) clock,
-                     (int) UserStatus->hp[UserStatus->cur_chara]);
-    }
-    if (revive_at >= 0 && !revived && clock >= revive_at && CoopPlainPlay()) {
-        revived = true;
-        QuickSlot(ITEM_REVIVAL_POWDER, 1);
-        UserStatus->hp[UserStatus->cur_chara] = 0;
-        std::fprintf(stderr, "duntest: p1 knocked out at clock %lld with a Revival Powder\n", (long long) clock);
-    }
 }
 
 // coop-chestworld: with DC_COOP_DUNTEST_WAKE, every 10 ticks of the link once placed, each awake monster's place, life and
@@ -1833,23 +1727,6 @@ void DunTestTick(std::int64_t tick) {
         FloorLines();
     }
 
-    // coop-resyncblack (x-gate-flow -Returns): DC_COOP_DUNTEST_EACH_EPOCH=N: the user is placed again at each new press clock (a
-    // catch-up's lockstep after a merge), on both copies alike, so its presses use the object again (the gate after each return),
-    // N placements in all.
-    if (static const int each_epoch = TestEnvInt("DC_COOP_DUNTEST_EACH_EPOCH", 0); each_epoch > 0) {
-        int &seen_epoch = Steps().seen_epoch;
-        int &again = Steps().again;
-
-        if (NetplayTestEpoch() != seen_epoch) {
-            if (seen_epoch >= 0 && again < each_epoch - 1) {
-                again++;
-                Steps().put = false;
-                std::fprintf(stderr, "duntest: a new press clock (epoch %d): the user is placed again (%d of %d)\n", NetplayTestEpoch(), again + 1, each_epoch);
-            }
-            seen_epoch = NetplayTestEpoch();
-        }
-    }
-
     const std::int64_t clock = NetplayTestPressClock();
 
     // coop-chestcam: DC_COOP_DUNTEST_APART=N (with a chest or atla object): after N ticks of play apart on a floor, the copy of
@@ -1858,8 +1735,8 @@ void DunTestTick(std::int64_t tick) {
     if (static const int apart_at = TestEnvInt("DC_COOP_DUNTEST_APART", -1); apart_at >= 0 && g_test.object != "descend") {
         COOP_LOCAL_FN(test) static int apart_ticks = 0;
 
-        if (!Steps().put && CoopWorldsApart() && coop::OwnPlayer().n() == g_test.who && CoopPlainPlay() && ++apart_ticks == apart_at) {
-            const int role = coop::OwnPlayer().n();
+        if (!Steps().put && CoopWorldsApart() && coop::OwnPlayer() == coop::PlayerFromWire(g_test.who) && CoopPlainPlay() && ++apart_ticks == apart_at) {
+            const coop::MaybePlayer role = coop::OwnPlayer();
 
             Steps().put = true;
             // (the game's player on this copy. coop-chestcam2, Jep 11-28: its resident, not player 1: apart on a floor a joiner's own player
@@ -1868,7 +1745,7 @@ void DunTestTick(std::int64_t tick) {
             g_test.who = Mutated("apart_put_one") ? 1 : ResidentPlayer();
             const bool placed = Place();
 
-            std::fprintf(stderr, "duntest: apart: player %d's copy puts its own player (chara %d) on %s, floor %d: %s\n", role,
+            std::fprintf(stderr, "duntest: apart: player %d's copy puts its own player (chara %d) on %s, floor %d: %s\n", role.n(),
                          (int) UserStatus->cur_chara, g_test.object.c_str(), (int) UserStatus->cur_floor, placed ? "placed" : "FAIL not placed");
         }
         return;
@@ -1906,17 +1783,6 @@ void DunTestTick(std::int64_t tick) {
         }
         if (placed && TestEnv("DC_COOP_DUNTEST_ALSO") != nullptr) {
             Steps().other_at = std::max((int) clock + 1, (int) TestEnvInt("DC_COOP_DUNTEST_ALSO_AT", -1)); // coop-tripwires2
-        }
-
-        // coop-b4story: DC_COOP_DUNTEST_BOX_BESIDE=1: a small box with a Bread dropped 20 beside the other player as the user is
-        // placed (on both copies, as a script's _SET_IBOX drops B4's miniboss boxes), so the other has a box of its own in sight
-        // through the user's opening.
-        if (placed && TestEnvOn("DC_COOP_DUNTEST_BOX_BESIDE")) {
-            const float  *other = UserPos(Other());
-            sceVu0FVECTOR beside = {other[0] + 20.0f, other[1], other[2], 1.0f};
-
-            std::fprintf(stderr, "duntest: a box beside p%d at (%.0f %.0f %.0f): event %d\n", Other(), beside[0], beside[1], beside[2],
-                         NowDngMap->SetTreasureBox(beside, ITEM_BREAD, TREASURE_BOX_SMALL, 0));
         }
 
         if (placed) {

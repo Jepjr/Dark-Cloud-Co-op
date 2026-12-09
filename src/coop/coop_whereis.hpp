@@ -14,6 +14,8 @@
 //     word, plus one activity byte), kept per player (CoopWorldsWhere).
 // A table of kMaxPlayers, entry k player k + 1: never "the other player".
 
+#include "coop/player_no.hpp"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -67,11 +69,10 @@ struct WhereLine {
 
 // The list player viewer sees: a line for every other player in table[0..count-1] (entry k player k + 1) that is in the
 // session (table[k].kind != Unknown or heard), in player order; its own entry never. Returns the number of lines.
-// DC_COOP_MUTATE=whereis_peer_as_self (twin): each line from the viewer's own entry (the bug it guards: yourself shown as them).
 int WhereLines(int viewer, const Where *table, int count, WhereLine *out, int max);
 
 // Player n's colour (1 up): 1 pink (retail's arrow), 2 teal (coop-uinotice's), 3 yellow, 4 green, 5 orange, 6 violet.
-void WhereColour(int player, unsigned char rgb[3]);
+void WhereColour(coop::MaybePlayer player, unsigned char rgb[3]);
 const char *WhereColourName(int player);
 
 // Always on (coop-six5 U6: game.coop_whereis retired with its option).

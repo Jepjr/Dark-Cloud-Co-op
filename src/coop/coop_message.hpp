@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 // coop-itemprompt
 // A got-item, Atla or weapon message is its getter's (Jep's playtest, 2026-10-27: "P2's weapon-break and item-acquisition
@@ -21,6 +22,7 @@ namespace coop {
 class MessageBy {
   public:
     explicit MessageBy(int player);
+    explicit MessageBy(MaybePlayer player) : MessageBy(PlayerToWire(player)) {} // (the message records keep the wire number)
     ~MessageBy();
 
   private:
@@ -50,8 +52,7 @@ int SystemMesFor();
 // DC_COOP_MUTATE=keymes_opener_only (twin): never shown on the others' screens.
 void OthersKeyItemMes(int player, int item, int volume);
 // coop-pt1111b (Jep's 11-11 choice B): on a copy other than the opener's, the opener's Atla find as this copy's own notice, for an
-// item drop's time, gone by itself (never waiting for the opener's Cross). DC_COOP_MUTATE=atlanotice_waits (twin): the opener's
-// message waiting for the opener's Cross there, as before.
+// item drop's time, gone by itself (never waiting for the opener's Cross).
 void OthersAtlaNotice(int opener, int map_no, int atla);
 
 // coop-notices (Jep 11-18): who hears of a find. Picker: its finder alone; SameFloor: every player on the find's dungeon floor
@@ -73,6 +74,7 @@ int  ApartNoticeUp();
 
 // Coop code that set DngMessMan's message for player 2 (her weapon's wear, break, build-up) says so after it.
 void DngMesBy(int player);
+void DngMesBy(MaybePlayer player);
 // The tag's end as the game's dungeon message ends: once a tick on every copy (CoopWorldsTick), never by a draw.
 void DngMesTagStep();
 // The dungeon's draw: whether this copy draws DngMessMan's message.
@@ -88,5 +90,8 @@ void PartnerDryStep(int chara, float water_max, float water_now);
 // coop_interact's PickUp: player 2 raised a pickup event for item (an attachment or story item), which the game's tick shows
 // as the player's own (BtGetAttach_Init): its message is hers.
 void PartnerPickupRaised(int item, int player); // (R3 S11: its picker, 2-6)
+inline void PartnerPickupRaised(int item, PlayerNum player) { // (the message records are by number)
+    PartnerPickupRaised(item, PlayerToWire(player));
+}
 
 } // namespace coop

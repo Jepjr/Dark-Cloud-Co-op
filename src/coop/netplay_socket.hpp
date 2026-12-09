@@ -53,7 +53,10 @@ const char *NetSocketTakeSenderAs(int peer);
 
 // coop-six wave 3 (T9): peer `peer` (1 up) is gone: its address forgotten and the datagrams the test impairment held for it
 // dropped. Peer 0 keeps its aim (the link's own open aims it again).
-void NetSocketForgetPeer(int peer);
+// coop-v04-quitack: left, its copy said it leaves: its address is remembered a few seconds as a leaver's (NetSocketSenderLeft: the last
+// datagram came from one), so its closing words are still answered.
+void NetSocketForgetPeer(int peer, bool left = false);
+bool NetSocketSenderLeft();
 
 // coop-six wave 3 (T9): peers a and b trade places (a star host's player 2 gone: a remaining joiner takes peer 0, the link's own).
 void NetSocketSwapPeers(int a, int b);
@@ -69,6 +72,10 @@ constexpr std::size_t kNetSocketViaHead = 16;
 void NetSocketViaFirst(int peer, const void *head);
 void NetSocketSendBack(const void *data, std::size_t size); // coop-hostdead: to the sender of the datagram just received, no peer's address changed
 bool NetSocketSendTo(int peer, const void *data, std::size_t size); // coop-six wave 3: to peer `peer` (NetSocketSend: peer 0)
+double NetSocketSendWaitTake(); // v04 catchupspeed: this thread's longest wait for the send lock (ms) since its last call
+// coop-v04-answered (netplay_ctl.cpp): a control word sent alone, outside its answered channel: refused (a line once a kind), never sent.
+// debug\build\ctllint.py refuses one in the source; this catches one a lint cannot see (a word built elsewhere).
+bool NetSocketControlWordAlone(const void *data, std::size_t size);
 
 // coop-apartsync (a test's, DC_NETPLAY_TEST_BLACKOUT): nothing this copy sends leaves it for ms, as on a network that cut out.
 void NetSocketBlackout(int ms);
@@ -97,10 +104,14 @@ int NetSocketReceive(void *data, std::size_t size);
 
 // coop-relaythread (v0.4 design part 6, steps 6.1 + 6.2): one reader thread per copy owns the socket's receive side (UDP, then Steam's),
 // on from NetSocketOpen to the socket's close. Each datagram goes first to the relay (set once: netplay_wire.cpp's relay plan, which
-// passes a joiner's tick packets on from this thread), then to a taker if one is set (the catch-up's receiver), else into the queue
+// passes others' datagrams on from this thread), then to a taker if one is set (the catch-up's receiver), else into the queue
 // NetSocketReceive pops, in order. from_peer: the peer it came from as read (-1 none); peer_gen: the peer table's generation then.
-constexpr int kNetRxUrgent = 0; // (the game thread's next pass is due for it)
-constexpr int kNetRxLater = 1;  // (taken at the game thread's next tick: a tick packet already relayed, a keepalive)
+// coop-v04-relay (design part 6, steps 6.3 + 6.4): the relay's verdict goes with the datagram (NetSocketReceivedVerdict): the game
+// thread passes on only what the plan could not judge (kNetRxStale), by the same rule, and nothing else.
+constexpr int kNetRxUrgent = 0; // (judged: none of it to pass on; this copy's own)
+constexpr int kNetRxLater = 1;  // (judged: a tick packet relayed, a keepalive; its bookkeeping at the game thread's next tick)
+constexpr int kNetRxPassed = 2; // (judged: passed on whole from the reader (a meeting's, a Via's, a host-less group's piece); bookkeeping only)
+constexpr int kNetRxStale = 3;  // (not judged: no plan, one of another peer table, the relay_on_game_thread twin, or no reader)
 using NetSocketRelayFn = int (*)(const void *data, int size, int from_peer, std::uint32_t peer_gen);
 void NetSocketSetRelay(NetSocketRelayFn relay);
 struct NetSocketTaker {
@@ -109,8 +120,8 @@ struct NetSocketTaker {
 };
 // Set (the datagrams queued so far offered to it first, in order) or cleared (nullptr); returns after any call of the last one ended.
 void NetSocketSetTaker(const NetSocketTaker *taker);
-// The datagrams queued that the relay did not call kNetRxLater (HubUnderLoadWork: no pass inside a load for the others).
-int NetSocketUrgentQueued();
+// The relay's verdict on the datagram NetSocketReceive last gave (kNetRx*).
+int NetSocketReceivedVerdict();
 // The peer table's generation (bumped at every NetSocketOpen, answer, take, swap and forget).
 std::uint32_t NetSocketPeerGeneration();
 // Stopped and joined as the game ends (NetplayStopThreads); true when it ran.

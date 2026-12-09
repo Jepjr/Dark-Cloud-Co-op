@@ -21,6 +21,8 @@
 
 #include <cstdint>
 
+#include "coop/player_no.hpp"
+
 namespace coop {
 
 // Jep's answers (11-30), each in one place so a later answer is one edit here.
@@ -42,12 +44,13 @@ bool DeathMenuOn();
 void DeathMenuStep();
 // Whether player (1 up) has its death menu up now (the pause's hold, the Triangle's down menu, the draw).
 bool DeathMenuUp(int player);
+bool DeathMenuUp(coop::MaybePlayer player);
 // A body's Stand-in member picked in its death menu and not loaded yet, -1 none: coop_party's PickPartner loads it though the body
 // lies down (the load takes that member's own down count; the fallen one keeps its own).
 int DeathMenuStandInFor(int player);
 // The draw's reads (this copy's player's menu): its cursor (0-2), whether Stand-in Powder is greyed, whether Request help waits, the
 // refusal note (nullptr none), its purse and its Stand-in Powders (retail's window shows both). False when no menu of that player's is up.
-bool DeathMenuView(int player, int *cursor, bool *standin_grey, bool *request_waits, const char **note, int *gilda, int *powders);
+bool DeathMenuView(coop::MaybePlayer player, int *cursor, bool *standin_grey, bool *request_waits, const char **note, int *gilda, int *powders);
 // game.coop_revive_anywhere (the host's, adopted by the link): every player hears a call and may revive; off, the players on its floor.
 // DC_COOP_MUTATE=revive_local_only (twin): local only whatever the key.
 bool ReviveAnywhere();
@@ -76,7 +79,7 @@ void DeathMenuReviveFromApart(int downed, int reviver);
 // coop-deathmenub (Jep's B): the menu drawn as retail's own (coop_deathlook.cpp: the member change's mode 1, its ring, window, hand and
 // panels) with the prompt "[Triangle] Request help" under it, never a row; false when its pictures or messages will not load (the
 // option box then, as before). DC_COOP_MUTATE=deathmenu_box (twin): the option box with Request help as a third row, as before.
-bool DrawDeathMenuRetail(int local, int cursor, bool grey, bool waits, int gilda, int powders);
+bool DrawDeathMenuRetail(coop::MaybePlayer local, int cursor, bool grey, bool waits, int gilda, int powders);
 void DrawDeathMenuRetailReset();
 // Whether the menu has retail's two rows and Triangle's prompt (Jep's B), or the third row (the twin).
 bool DeathMenuRetailLook();

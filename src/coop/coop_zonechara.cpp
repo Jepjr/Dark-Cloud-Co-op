@@ -215,9 +215,8 @@ bool ZoneForceMetByOther(RS_STACKDATA *stack, int chara) {
                      Name(chara), (int) UserStatus->cur_chara, (long long) NetplayLinkTick());
         // coop-memberowner (Jep's rule 11-14: a forced character becomes the player's member; no going back once the floor's
         // restriction lifts, a swap the normal way brings another): the game's player on this copy keeps it as its member (who
-        // held it moves off it). DC_COOP_MUTATE=zone_force_unkept (twin): not kept, the member before comes back at the next
-        // floor's restore, as before.
-        if (GamePlayer() >= 0 && !Mutated("zone_force_unkept")) {
+        // held it moves off it).
+        if (GamePlayer() >= 0) {
             SetMember(GamePlayer(), chara, MemberWhy::kZone);
         }
         return false;
@@ -231,8 +230,8 @@ bool ZoneMenuPicksOpen() {
     if (!Enabled()) {
         return false;
     }
-    for (int i = 1; i < kMaxPlayers; i++) {
-        if (ZonePlayerOnFloor(i)) {
+    for (const coop::PlayerNum player : coop::Joiners()) {
+        if (ZonePlayerOnFloor(player.slot())) {
             return true;
         }
     }
@@ -289,12 +288,12 @@ bool PortPlayerSitsOut() {
 
 namespace {
 
-void NoteSwing(int player, int member) {
+void NoteSwing(coop::MaybePlayer player, int member) {
     const int zone = ZoneForcedMember();
 
     // (The evidence the swing was taken where the rule is asked: a non-holder of the floor's member swinging, the switch off.)
     if (zone >= 0 && !SitsOutWith(member) && member != zone) {
-        std::fprintf(stderr, "coop-zone: player %d (not on zone %d, %s) swings: nobody sits out here at link tick %lld\n", player, zone, Name(zone),
+        std::fprintf(stderr, "coop-zone: player %d (not on zone %d, %s) swings: nobody sits out here at link tick %lld\n", player.n(), zone, Name(zone),
                      (long long) NetplayLinkTick());
     }
 }
@@ -303,12 +302,12 @@ void NoteSwing(int player, int member) {
 
 void ZoneNoteSwing(int index) {
     if (index >= 0 && index < kMaxPlayers) {
-        NoteSwing(index + 1, ActorChara(index));
+        NoteSwing(coop::PlayerAtSlot(index), ActorChara(index));
     }
 }
 
 void ZoneNoteBodySwing() {
-    NoteSwing(coop::BodyPlayerNo().n(), CurBody().loaded_chara);
+    NoteSwing(coop::BodyPlayerNo(), CurBody().loaded_chara);
 }
 
 bool ZoneRefusesPortSwing(const char *what) {

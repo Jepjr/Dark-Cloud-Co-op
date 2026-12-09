@@ -32,7 +32,10 @@ namespace coop {
 namespace {
 
 constexpr int kBoardSlots = 8;           // six players and room for a copy that has not let its slot go yet
-constexpr std::uint64_t kStaleMs = 5000; // a slot not written for this long is a copy gone (a load can hold a step 2-3 s)
+// A slot not written for this long is a copy gone, where no process check can say so (not Windows). On Windows its process says it
+// (coop-v04-stairsmusic, Jep's v0.4 playtest 12-08: an area card at its full length holds the game's step 6.6 s, its copy's music
+// playing on; read as gone past 5 s, the pane beside it played its own music over his for the whole card).
+constexpr std::uint64_t kStaleMs = 5000;
 constexpr std::uint32_t kMagic = 0x41425333u; // 'ABS3': the board's layout; another layout is another name
 constexpr int kVoiceStamps = 32;
 
@@ -325,6 +328,18 @@ void Close() {
     std::memset(g.alive_pid, 0, sizeof g.alive_pid);
 }
 
+#if defined(_WIN32)
+bool ProcessAlive(std::uint32_t pid) {
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (h == nullptr) {
+        return false;
+    }
+    const bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return alive;
+}
+#endif
+
 void Open() {
 #if defined(_WIN32)
     char name[96];
@@ -346,12 +361,14 @@ void Open() {
     }
     const std::uint32_t pid = GetCurrentProcessId();
     const std::uint64_t now = NowMs();
+    // (a stale slot whose process still runs is a copy in a long load: not taken; DC_COOP_AUDIO_MUTATE=load_gone (twin): taken)
+    const auto gone = [&](const Slot &s, std::uint32_t was) { return now - s.beat_ms.load() > kStaleMs && (Mutated("load_gone") || !ProcessAlive(was)); };
     for (int pass = 0; pass < 2 && g.mine < 0; pass++) {
         for (int i = 0; i < kBoardSlots && g.mine < 0; i++) {
             Slot         &s = g.board->slot[i];
             std::uint32_t was = s.pid.load();
             // pass 0: this process's own slot or a free one; pass 1: a stale one (a copy gone without letting it go)
-            const bool take = was == pid || was == 0 || (pass == 1 && now - s.beat_ms.load() > kStaleMs);
+            const bool take = was == pid || was == 0 || (pass == 1 && gone(s, was));
             if (take && (was == pid || s.pid.compare_exchange_strong(was, pid))) {
                 s.beat_ms.store(now);
                 g.mine = i;
@@ -364,18 +381,6 @@ void Open() {
 #endif
 }
 
-#if defined(_WIN32)
-bool ProcessAlive(std::uint32_t pid) {
-    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
-    if (h == nullptr) {
-        return false;
-    }
-    const bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
-    CloseHandle(h);
-    return alive;
-}
-#endif
-
 } // namespace
 
 void AudioOutputDeviceStep() {
@@ -387,7 +392,8 @@ void AudioOutputDeviceStep() {
 void AudioBoardStep() {
     // (the player this copy linked as, linked or apart: apart NetplayLocalPlayer says 0, and the copy still plays into the same
     // speakers as the others)
-    const int me = coop::LinkedAs().n();
+    const coop::MaybePlayer linked_as = coop::LinkedAs();
+    const int               me = coop::PlayerToWire(linked_as); // (the board's number for this copy: what its slot publishes)
     const std::uint64_t now = NowMs();
     g.self = me;
     // a split screen view other than view 0 shares its window's output from its start, before its pane-mates are on the board
@@ -473,7 +479,8 @@ void AudioBoardStep() {
             const Slot         &o = g.board->slot[i];
             const std::uint32_t pid = o.pid.load();
             const int           player = o.player.load();
-            if (pid == 0 || now - o.beat_ms.load() > kStaleMs || player <= 0 || player > kMaxPlayers || (linked && player == me) || o.linked.load() == 0) {
+            const bool stale = now - o.beat_ms.load() > kStaleMs;
+            if (pid == 0 || player <= 0 || player > kMaxPlayers || (linked && player == me) || o.linked.load() == 0) {
                 continue;
             }
 #if defined(_WIN32)
@@ -481,7 +488,13 @@ void AudioBoardStep() {
                 g.alive_pid[i] = pid;
                 g.alive[i] = ProcessAlive(pid);
             }
-            if (!g.alive[i]) {
+            // coop-v04-stairsmusic: a copy whose step stands (a load under its area card) is on its output while its process runs,
+            // its music playing on: the copy heard stays heard. DC_COOP_AUDIO_MUTATE=load_gone (twin): gone past kStaleMs, as before.
+            if (!g.alive[i] || (stale && Mutated("load_gone"))) {
+                continue;
+            }
+#else
+            if (stale) {
                 continue;
             }
 #endif
@@ -520,13 +533,16 @@ void AudioBoardStep() {
     g.apart = apart_bits;
     // the members in player order, this copy's own among them (alone: itself)
     g.member_count = 0;
-    for (int p = 1; linked && p <= kMaxPlayers; p++) {
-        if (p == me) {
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (!linked) {
+            break;
+        }
+        if (linked_as == p) {
             g.members[g.member_count++] = self;
             continue;
         }
         for (int i = 0; i < other_count; i++) {
-            if (others[i].player == p) {
+            if (coop::PlayerFromWire(others[i].player) == p) {
                 g.members[g.member_count++] = others[i];
                 break;
             }
@@ -539,9 +555,9 @@ void AudioBoardStep() {
         g.logged_key = g.key;
         char players[32] = "";
         int  at = 0;
-        for (int p = 1; p <= kMaxPlayers; p++) {
-            if (on & (1u << (p - 1))) {
-                at += std::snprintf(players + at, sizeof players - at, "%s%d", at > 0 ? "," : "", p);
+        for (const coop::PlayerNum p : coop::Players()) {
+            if (on & (1u << p.slot())) {
+                at += std::snprintf(players + at, sizeof players - at, "%s%d", at > 0 ? "," : "", p.n());
             }
         }
         std::fprintf(stderr, "coop-audioboard: player %d output '%s' game '%s' board %s: players on this output [%s], lowest %d%s\n", me,
@@ -569,9 +585,9 @@ bool AudioOutputApart(int player) {
 
 int AudioOutputLowest(bool ignore_apart) {
     const unsigned bits = ignore_apart ? g.on & ~g.apart : g.on;
-    for (int p = 1; p <= kMaxPlayers; p++) {
-        if (bits & (1u << (p - 1))) {
-            return p;
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (bits & (1u << p.slot())) {
+            return coop::PlayerToWire(p); // (a board number, as its callers read the board's)
         }
     }
     return ignore_apart ? 0 : std::max(1, g.self);
@@ -585,7 +601,7 @@ bool AudioOutputStartWait() {
     // (asked live: a view's first track starts at its first load, before its first audio step)
     // (a window another copy started, a seat's or a handed one: from its first frame till its first read of the board, as its title's
     // track starts before it)
-    return (SplitView() && SplitViewIndex() != 0 && !g.ever_grouped && !Mutated("split_start_alone")) || g.waiting ||
+    return (SplitView() && SplitViewIndex() != 0 && !g.ever_grouped) || g.waiting ||
            (StartedByCopy() && g.names_at == 0 && !Mutated("joiner_heard"));
 }
 

@@ -1,0 +1,3272 @@
+# port/src/game/dun/movechara.cpp from Chronicle's port/src/game/dun/movechara.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/game/dun/movechara.cpp
+base port/src/game/dun/movechara.cpp
+from f0d0e889df26e7fd443c1596e41561a6084363f1
+to 38355d3a444059ea48318e634a86828b1c1f5a78
+@@ -2,0 +3,1
++#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
+@@ -26,0 +28,15
++#include "coop/coop_debugunlock.hpp" // Jep (co-op), coop-debugunlock: CoopPartyOpen (the members on offer)
++#include "coop/coop.hpp"
++#include "coop/coop_camera.hpp" // coop-wave3: SteerAngle (the steer row)
++#include "coop/coop_worlds.hpp" // coop-worlds
++#include "coop/netplay.hpp"       // coop-snapshot: NetplayFloorStarted
++#include "coop/coop_combat.hpp"
++#include "coop/coop_core.hpp"
++#include "coop/coop_move.hpp" // coop-onemove: one run for every player (DunRunSpeed)
++#include "coop/coop_fullmenu.hpp" // coop-fullmenu // coop: Mutated (the first-person twin)
++#include "coop/coop_menu.hpp" // coop-menus
++#include "coop/coop_pause.hpp" // coop-recoilhold: PauseWorldHolds
++#include "coop/coop_interact.hpp" // coop-keypick
++#include "coop/coop_opener.hpp" // coop-opt7
++#include "coop/coop_zonechara.hpp" // coop-pt1111n: ZoneRefusesPortSwing
++bool CoopKnockoutEndsForPartner(); // coop-kojoin (port/src/coop/coop_combat.cpp)
+@@ -29,0 +46,1
++#include "debug_start.hpp" // debug start
+@@ -93,0 +111,11
++bool CoopOwnWheels();        // coop-wheelcrash (port/src/coop/coop_wheel.cpp)
++bool CoopTestGamePicker();   // coop-p2controls3: a test's reference, the game's own picker linked (coop_wheel.cpp)
++bool CoopGameWheelBlocked(); // coop-wheelcrash
++bool CoopQuickSelectOn();    // coop-settings: game.element_quick_select of the player stepped (the game pad's), every copy alike (netplay.cpp)
++bool CoopCharaQuickSelectOn(); // coop-dpadwheel: game.chara_quick_select of the player stepped (netplay.cpp)
++bool CoopSwapKeepsLockOn();  // coop-settings: game.swap_keeps_lock_on, likewise
++int  CoopOptionPlayer();     // coop-settings: whose they are this tick
++int  CoopBodyWalls(float *pos, const float *velocity, dc::game::CCPoly *out); // coop-nopush (coop_party.cpp; coop-six6 R1: every body)
++void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly); // coop-nopush test hook (coop_party.cpp)
++void CoopPlayCameraBack();   // coop-floorcam: the play camera's wall pass as a scene hands it back (coop_camera.cpp)
++
+@@ -100,0 +129,24
++// The town a dungeon's way out (an Escape, the exit) leads to.
++int DungeonExitMap() {
+~2011 bdb08d67a0975566|    |
+~2012 888eabc798067015|        |
++            return 0;
+~2015 5bd00a61eb9097fc|        |
++            return 1;
+~2018 36ae050618a916de|        |
++            return 0x13;
+~2021 f7bbce4f332a9338|        |
++            return 0x2A;
+~2024 8482459e317e1693|        |
++            return 0x17;
+~2027 826bd6c3ae6164cd|        |
++            return 0x26;
+~2030 e743d08c13ad9570|        |
++            return 0x3C;
++        default:
++            break;
++    }
++
++    return 0;
++}
++
+@@ -115,13 +167,8
+- 984f17cef79e26ba
+- 740d027666f70bc7
+- a188233c8bd98d7c
+- 0c4bbcb63b4861ec
+- 5dd1096abdc0af56
+- a361a92b99c199f2
+- 8f98601e674f101e
+- e6819ddec2beb3d9
+- 42eff52fd10a704b
+- 45cdc4a3659a3bdb
+- 2f631c9cda05daed
+- 05a9048740014075
+- 8c7336ec8d91eaf6
++// coop-p2controls (Jep): the quick change's lock-on, split out of DunMoveChara so co-op's own ring for player 1 (coop_wheel.cpp)
++// runs retail's rule too: as the change opens it is kept when keep (game.swap_keeps_lock_on) and the player is locked on;
++// after the change (which drops it, CharaChangeKey) it comes back if its monster can still be locked on.
++void QuickChangeKeepLockOn(bool keep) {
++    quickChangeLockOn = keep && lockOnTargetFlag != 0 ? lockOnTargetNo : -1;
+~332 6792d5181f4f6d3d|    |
+~333 f8050991aff1dbe2|    |
++}
+@@ -129,6 +176,12
+- 71e64b9a0754a7c5
+- 17e49faa671c6ac2
+- 1dd0e4b2b7996215
+- 76eb55f69c8c38fb
+- d625d7ab43bcf189
+- 423c5112dfb7fd15
++void QuickChangeLockOnBack() {
+~2522 c212cb5b6363c312|    |
+~2523 c6bda88f64c7c4b0|        |
++
+~2525 ab4568604e71a649|        |
+~2526 8193a9ce48e202b3|            |
+~394 4763e82e9d02965b|            |
+~2528 892727d94ad4f27a|            |
+~2529 31769d34ddb63368|            |
++        }
++
+~2532 42e705327816dc03|        |
+@@ -135,0 +189,1
++}
+@@ -137,14 +191,5
+- a854ad20e1eed959
+- 5f7876b2896cf4c4
+- f5cb99d396f2a172
+- a56993dd7f9118dc
+- df966e8d3f6c37ee
+- f27ad4335430db31
+- f16ccc7af966fe81
+- da75bfd60307499f
+- 4442c21e087265a9
+- 0d3d2f5a8b2fc178
+- 34a99024e951ce8a
+- d84e466c9593d6a4
+- 77bb1a6764fea06a
+- 7aee26ab4264b9e2
++// coop-joinload (Jep 11-11: a joiner loads in as a fresh load): the town a dungeon's way out leads to, read by netplay.cpp for a
++// joiner while player 1 is in dungeon selectMapNo (the town the joiner loads, at the spot a save load puts it).
++int CoopDungeonTownMap() {
++    return DungeonExitMap();
++}
+@@ -152,5 +197,21
+- 4101514fae5a8e8d
+- 10c1602b34a25f0b
+- e6cc1ef5ded45225
+- 48396981f447cffe
+- af2459882231bbd0
++// coop-wave1a (localaudit 3.2): his first-person view is his own row (viewMode__2) under the world's GAME_TASK_PLAY (coop.hpp,
++// CoopEyeTask). A world task that another player starts while it is on (her Cross on a door's script, an exit) ends his view
++// first, as retail's own leaving of the view does before its task (the camera behind him again, his body shown).
++static void CoopEyeViewLeave() {
+~2340 fd158ebca70ed386|    |
++
+~2342 0334aebbd1ebd049|    |
+~2343 198f4fc3dc08e99a|    |
+~2344 6294259de68dc7e1|    |
+~2345 2c78644cc8e9abd3|    |
+~2346 72223dd6d1f68eed|    |
+~229 f04518ebc12b8529|    |
+~2348 010f4d8aa045bf08|    |
+~2349 bbacba6b765bb08e|    |
+~2350 53d2a28cce3443c9|    |
+~2351 046697f45739af9d|    |
+~2352 9b9adea1f74c07c5|    |
+~2353 6f0c1cb13537b43f|    |
++
+~1473 3662611f0dfe4dc9|    |
+~2356 cc27118109ea4330|        |
+@@ -158,6 +218,0
+- c382e5708cf509b2
+- 58ab807605041115
+- f99ec65a1e3cb0b8
+- 7d6f49722b32ab00
+- 89f7ddad7f4c1a77
+- 0187a497670c727d
+@@ -165,2 +220,3
+- 21396254bfb841ba
+- d8a16cb0bc9f807b
+~1484 cf87d71b84f7e011|    |
+~1485 13a1e880925e9195|        |
+~1486 3aa6343cfd92078a|        |
+@@ -169,3 +225,29
+- afecb06ddf456973
+- 06503dafb17b526d
+- 18e63357e9512220
++    std::printf("coop: his first-person view ends: task %d starts\n", (int) gameTask);
++}
++
++// coop-onemove (Jep): the run's pace, retail's (DunMoveChara: 3.0 with the Dran's Feather, else 1.45), times the stepping player's tuning.
++// Every player's body runs by it: the game's player here, players 2-6 in co-op's body walk (coop_core.cpp Walk), each by its own.
++float DunRunSpeed(bool boosted, float tuning) {
++    return (boosted ? 3.0f : 1.45f) * tuning;
++}
++
++// root1 step 1: the world's frame (the camera, the menus, the debug menu, the game's task) is the game's player's alone. A body's run of
++// DunPlayerStep (a player 2-6 swapped in: DunStepBody names it, set by the swap, coop_actor.cpp) touches its own actor only: a task it
++// would switch to is its ask (DunStepAsked, the body's own: in the swap set, the frame's to take: coop::StepFrameAskTake), and the lines
++// that open it, move the camera or show a menu are not run. The game's player (DunStepBody 0) runs every line as before.
++s32 DunStepBody = 0;
++s32 DunStepAsked = -1;
++
++// root1 step 2: DunPlayerStep's own counters, kept per player by the swap (coop_actor.cpp's g_step): the mini-map mask's check
++// cadence (game state, in the set) and Osmond's hum (which sound, when: each copy's own, snapshot-allow's !lines).
++s32 DunStepMaskCount = 0;
++s32 DunStepHumCount = 0;
++s32 DunStepHumId = 0;
++
++static bool DunStepOwnsFrame() {
++    return DunStepBody == 0;
++}
++
++static bool DunStepAsks(int task) {
++    if (DunStepOwnsFrame()) {
++        return true;
+@@ -172,0 +255,3
++    DunStepAsked = task;
++    return false;
++}
+@@ -174,1 +259,5
+- 08ff1049411fb396
++static void DunStepTask(int task) {
++    if (DunStepAsks(task)) {
++        gameTask = task;
++    }
++}
+@@ -176,23 +265,5
+- 5a9432b777a118a5
+- 68234d7c1303fb9f
+- ce042ca0dff0679d
+- 205b2a06d8e0031e
+- 264e4a0e029cfe21
+- 3e89bae8212ab166
+- 88d45d1557e744d5
+- 7d14100ea9e88e54
+- 8642917de5dd0f5b
+- 1f2124c3e84f8af3
+- cf779f2537d5322b
+- cdf2f4847c1c3de6
+- f2ad6ca10d25656c
+- 084e1512c6c04485
+- 20577c965848f142
+- 6cd00973971d3e65
+- d5cd4b2059f823ea
+- 287c1d31d338384c
+- e3b0c44298fc1c14
+- 117b81c9f27fdb73
+- d48cc4c43dd25ecc
+- 668c4dce84841ace
+- 0bf0a088a649c22d
++static void DunStepCamTrial() {
++    if (DunStepOwnsFrame()) {
+~346 f3737c81b5fd8cd9|        |
++    }
++}
+@@ -200,1 +271,25
+- 974255aab7a0bf49
++// root1 step 3: the areas of DunPlayerStep a body's run takes (DunBodyStep's areas; the game's player runs every one). A body runs
++// retail's move now; the rest is still co-op's own body code (its combat, items, hits, lock-on, events) until each area's step moves
++// it here, so a body's run leaves those lines alone, never twice.
++enum DunStepArea : s32 {
++    DUN_STEP_MOVE = 1 << 0,   // the stick, goo and freeze, the run, the turn and walk motion, the fall, the walls and the floor
++    DUN_STEP_GAUGE = 1 << 1,  // the action state reset in water
++    DUN_STEP_MELEE = 1 << 2,  // swings, shots, the guard and their slow walks
++    DUN_STEP_HITS = 1 << 3,   // damage, the blow's end, death, recoil and invincible counts, the lying-down lock, healing water
++    DUN_STEP_LOCKON = 1 << 4, // Circle's lock, L1's shift, facing and stepping round the target
++    DUN_STEP_ITEMS = 1 << 5,  // the quick-use slot, Square's items and the feather, throws and drinks, thirst
++    DUN_STEP_EVENTS = 1 << 6, // scripts, traps, found and stolen items, chests, Atlas, markers, messages, menus, the ring, the eye view, the map
++    DUN_STEP_FEEDBACK = 1 << 7, // footsteps, Osmond's hum, the run's dust
++    DUN_STEP_GUARD = 1 << 8,    // R1's guard: raised, held, its slow walk, lowered (root1 step 5a; step 5 folds it into the melee area)
++};
++s32 DunStepBodyRuns = 0;
++static_assert(DUN_STEP_MOVE == kDunStepMove, "co-op's move area (coop_move.hpp) is the step's");
++static_assert(DUN_STEP_GUARD == kDunStepGuard, "co-op's guard area (coop_move.hpp) is the step's");
++static_assert(DUN_STEP_HITS == kDunStepHits, "co-op's hits area (coop_move.hpp) is the step's");
++static_assert(DUN_STEP_MELEE == kDunStepMelee, "co-op's melee area (coop_move.hpp) is the step's");
++static_assert(DUN_STEP_LOCKON == kDunStepLockon, "co-op's lock-on area (coop_move.hpp) is the step's");
++static_assert(DUN_STEP_ITEMS == kDunStepItems, "co-op's item area (coop_move.hpp) is the step's");
++
++static bool DunStepRuns(s32 area) {
++    return DunStepOwnsFrame() || (DunStepBodyRuns & area) != 0;
++}
+@@ -202,7 +297,14
+- a199d386a16c0c1a
+- 469010e3519e7844
+- d832a098171fd5dc
+- f6aa62a7011e7527
+- d38c5957a58fe62c
+- 98c484d153c0cab2
+- 0bf0a088a649c22d
++// root1 step 1 (v0.4, root 1: every body through retail's player step; debug\scratch\root1\notes.md): the player's free play, split out
++// of DunMoveChara's GAME_TASK_PLAY unchanged (the stick, actions, items, gauge, dodge, collision, the camera's follow), so that the
++// step can later run for any actor under its swap. DunMoveChara calls it where it was; its locals by reference.
++static void DunPlayerStep(sceVu0FVECTOR pos, float &move_z, float &move_x, float &ly, float &lx, float &angle, float &rx, float &ry,
++                          CFrame *&collision, int &entry_no, const sceVu0FVECTOR reference, int &taken) {
+~190 20577c965848f142|    |
+~191 6cd00973971d3e65|    |
+~192 d5cd4b2059f823ea|    |
+~193 287c1d31d338384c|    |
++
+~195 117b81c9f27fdb73|    |
+~196 d48cc4c43dd25ecc|        |
+~197 668c4dce84841ace|        |
++    }
+@@ -210,21 +312,5
+- f02f1001799bf11e
+- 03187931be3c643b
+- 3d7fbe41157fd040
+- 5c5dad99937b799b
+- 81c585c4eed0c78e
+- 16d85f29368ba874
+- 819f36b8278fd737
+- 6fd58d1114c1868d
+- e3b0c44298fc1c14
+- 76ab04dde6b74077
+- 98f98d24cf394466
+- 75a6a379d1d0f7e3
+- e3b0c44298fc1c14
+- d471317f733a2549
+- 4dc29f8047bf1ade
+- 1f219309856310f1
+- ef644d18334609da
+- b8d1918176757f79
+- 66d7035bd9d4360f
+- f04518ebc12b8529
+- 9556a6a540913302
++    // coop: combat: a player lying down stays locked through the whole tick (no attack, item or action
++    // from pad 1; Jep's 2026-10-24 retest), not only from coop::PlayerDownStep at its end.
++    if (DunStepRuns(DUN_STEP_HITS)) { // (root1 step 3: a body's down is co-op's)
++        BtActStatus.movement_locked = coop::PlayerLiesDown() && !coop::Mutated("p1act") ? 1 : 0;
++    }
+@@ -232,5 +318,7
+- 20aaa24a77b7b847
+- 7003aa5f7eabaa54
+- 1f219309856310f1
+- dc52029382a9793f
+- b8d1918176757f79
+~202 a199d386a16c0c1a|    |
++        lx = 0.0f;
++        move_x = 0.0f;
++        ly = 0.0f;
++        move_z = 0.0f;
+~207 98c484d153c0cab2|        |
++    }
+@@ -238,3 +326,31
+- 3213416058381fa1
+- 2a3da667b2234383
+- 0bf0a088a649c22d
+~210 f02f1001799bf11e|    |
+~211 03187931be3c643b|    |
+~212 3d7fbe41157fd040|    |
+~213 5c5dad99937b799b|    |
+~214 81c585c4eed0c78e|    |
+~215 16d85f29368ba874|    |
+~216 819f36b8278fd737|    |
+~217 6fd58d1114c1868d|    |
++
+~219 76ab04dde6b74077|    |
+~210 f02f1001799bf11e|        |
+~211 03187931be3c643b|        |
++
++        if (!DunStepOwnsFrame()) {
++            // (root1 step 1: the camera is the frame's)
++        } else if (BtActStatus.fast_camera_frames > 0) {
+~224 4dc29f8047bf1ade|            |
++        } else {
+~226 ef644d18334609da|            |
++        }
++    } else {
++        if (DunStepOwnsFrame()) { // (root1 step 1)
+=2419 05735ce8c1f6a15f
+~230 9556a6a540913302|            |
++        }
++
++        run_speed = DunRunSpeed(BtBySpeedFlag != 0, coop::ResidentRunScale()); // coop-onemove: the game's player's tuning
++
+~238 3213416058381fa1|        |
+~239 2a3da667b2234383|        |
++    }
+@@ -243,7 +359,9
+- f108833b62556b9d
+- 9f5a6eceb654f64d
+- ea192ab757911c0c
+- 6741b132d5170d25
+- 939cf780abfc511d
+- b9d8d04521689979
+- 0bf0a088a649c22d
+~243 f108833b62556b9d|    |
++    if (DunStepRuns(DUN_STEP_EVENTS) && DebugMode != 0 && GamePad.Down(PAD_R3) != 0 && BtEventMode == 0) {
++        if (DunStepAsks(GAME_TASK_DEBUG_OPEN)) {
+=1805 53ef571ec44ebfa1
+~246 6741b132d5170d25|            |
+~187 cdf2f4847c1c3de6|            |
++        }
++        return; // (root1: was the task switch's break; the case ends there)
++    }
+@@ -252,2 +370,4
+- 32070f563ff9933b
+- b96cf108e02c2011
++    if (!DunStepRuns(DUN_STEP_ITEMS)) {
++        // (root1 step 3: a body's thirst is co-op's)
++    } else if (stickVector <= 0.01f) {
+~253 b96cf108e02c2011|        |
+@@ -255,4 +375,34
+- be06721c3757c0d0
+- 66d7035bd9d4360f
+- b55634fc12d3bfb1
+- 0bf0a088a649c22d
+~255 be06721c3757c0d0|        |
++    } else {
+~257 b55634fc12d3bfb1|        |
++    }
++
++    // coop-bagoverflow: with the co-op menus, a menu open beside the running world holds the flag (its throw-away
++    // page keeps it set), and linked the overflow opens his local menu as his Triangle does (coop::MenuOverflowOpens).
++    // (root1 step 1: a body's overflow is its ask, never a menu opened from its run.)
++    const int overflow_held = UserStatus->overflow_flag != 0 && DunStepOwnsFrame() ? coop::MenuOverflowOpens() : 0;
++
++    if (DunStepRuns(DUN_STEP_EVENTS) && UserStatus->overflow_flag != 0 && overflow_held == 0) { // (root1 step 3: a body's menus are co-op's)
++        if (DunStepAsks(GAME_TASK_MENU_OPEN)) {
+~261 6c8c0a0ceb2b165b|            |
+~262 092c24a8ce80a38c|            |
+~263 9fe1c765a19910cf|            |
+=1802 0a9c1a47450e8087
+~265 4de287af823eaac6|            |
+=2379 7eddb3ce709c43c9
+~267 ec11d03d01f2d070|            |
+~187 cdf2f4847c1c3de6|            |
++        }
++    } else {
+~270 5a22199f6422cde1|        |
++
++        if (DunStepRuns(DUN_STEP_EVENTS) && GamePad.Down(PAD_TRIANGLE) != 0) {
++            int ok = 0;
++
+~275 1b1c5fb680b1e5a2|            |
++                ok = 1;
++            }
++
+~279 b71de7642ccb8be2|            |
++                ok = 0;
++            }
+@@ -260,1 +410,6
+- 28af0b9bdfac40c9
+~283 a9eea4f619036c2a|            |
++                ok = 1;
++            }
++
++            if (ok != 0) {
++                if (DunStepAsks(GAME_TASK_MENU_OPEN)) { // (root1 step 1)
+@@ -269,2 +424,4
+- 66d7035bd9d4360f
+- 5a22199f6422cde1
++                }
+~296 6c3e6188fb9d4f3d|                |
++            }
++        }
+@@ -272,2 +429,7
+- 7dcaf80923de4a67
+- d3aaa50841d32084
+~300 d8ae09ddf62f2002|        |
++            // coop: combat: a player lying down (coop::PlayerLiesDown) does not turn with the stick.
++            if ((move_x != 0.0f || move_z != 0.0f) && (BtActStatus.action_on == 0 || UserStatus->cur_chara == CHARA_OSMOND) && !coop::PlayerLiesDown()) {
+~302 b539aea469cf85d6|                |
++            }
+~304 fa9a4e30125d6a99|            |
+~305 b50b2e114072a978|            |
+@@ -275,3 +437,3
+- 1b1c5fb680b1e5a2
+- df25ee710b87e667
+- aab81fdfa3632011
++            if (DunStepRuns(DUN_STEP_HITS) && UserStatus->hp[UserStatus->cur_chara] <= 0) {
+=2666 1bf95e76153e9bc4
++            }
+@@ -279,3 +441,4
+- b71de7642ccb8be2
+- aaf8413819dba184
+- aab81fdfa3632011
++            if (DunStepRuns(DUN_STEP_HITS) && BtActStatus.recoil_frames != 0) {
+~312 99bb3e26c25bcad4|                |
+~313 c6970146ad3e8c56|                    |
++                }
+@@ -283,3 +446,2
+- a9eea4f619036c2a
+- df25ee710b87e667
+- aab81fdfa3632011
+~316 29ad00f92c3aeabc|                |
++            }
+@@ -287,10 +449,58
+- c3249455995477e7
+- c6419d447b45301d
+- 6e50a75f7d16b64c
+- 0b4f8b2eba45337f
+- 8c57448fea7f4356
+- fd82a2de297662ad
+- fbd5ebe21b9b3441
+- 8e4f0676c5cde175
+- 85ae70a8bdbb7ffc
+- 6c3e6188fb9d4f3d
++            if (DunStepRuns(DUN_STEP_HITS) && BtActStatus.invincible_frames > 0) {
+~320 45c53840a5151e73|                |
++            }
++
+~323 fcfb4d594679fbfe|            |
+~324 7d144f38fcd26e83|            |
+~325 b1064c5e6e349a5e|            |
++            // coop-wheelcrash: each linked player has a ring of their own (coop_wheel.cpp), and beside a menu open next to
++            // the world this wheel would take the menu's texture block: it stays shut then.
++            // coop-dpadwheel (Jep 11-17): D-pad Down opens the same ring as Select, with the player's Character Quick Select on.
++            bool party = DunStepRuns(DUN_STEP_EVENTS) && (GamePad.Down(PAD_SELECT) != 0 || (CoopCharaQuickSelectOn() && GamePad.Down(PAD_DOWN) != 0)) && CoopPartyOpen(UserStatus) >= 2 &&
++                         !CoopOwnWheels() && !CoopGameWheelBlocked();
++            // coop-p2controls3 (Jep): linked, each player's element picker is their own ring, a menu of their own
++            // (coop_wheel.cpp), not this one, which stops the world for every player.
++            bool elements = !party && DunStepRuns(DUN_STEP_EVENTS) && CoopQuickSelectOn() && GamePad.Down(PAD_UP) != 0 &&
++                            ElementPickerHasChoice() && !CoopGameWheelBlocked() && (!CoopOwnWheels() || CoopTestGamePicker());
++            if (!party && DunStepRuns(DUN_STEP_EVENTS) && GamePad.Down(PAD_UP) != 0) { // coop-settings: whose quick select D-pad Up reads, and what it is
++                std::fprintf(stderr, "dun: D-pad Up read with player %d's element quick select %s (picker %s)\n", CoopOptionPlayer(),
++                             CoopQuickSelectOn() ? "on" : "off", elements ? "opens" : "stays shut");
++            }
++
+~330 819e0f370cac0d7b|            |
++                if (DunStepAsks(GAME_TASK_CHARA_SELECT_LOOP)) { // (root1 step 1: a body's ring is its ask)
++                    QuickChangeKeepLockOn(CoopSwapKeepsLockOn()); // coop-p2controls: split out
+~334 d0fb1f692d6cbef4|                    |
+~335 e46ed00d54a074cc|                    |
+=1684 d9ed8fb980ab5415
+=1685 4ef8ecfb9fa89290
+=1686 2adc77d86a8644f7
+=1687 8c6868f4574c199b
+=1688 7fa4e5a882e8daed
+~341 56e9c469c1de43c7|                    |
+=263 9fe1c765a19910cf
+~343 b3920f309f3ba053|                    |
+~344 9a642beb8b194701|                    |
+~345 cd77f685a9461c09|                    |
+=2456 ed4442c3e6fe78f6
++                }
++            } else {
+~349 879370f6b28d1e2a|                |
++
+~351 fd8179d06cd06ee8|                |
++
++                if (DunStepRuns(DUN_STEP_EVENTS) && DunStepMaskCount >= 5) { // (root1 step 3: the map a body reveals: later)
+~354 eb85ebad95dae8ff|                    |
++                    DunStepMaskCount = 0;
++                }
++
++                DunStepMaskCount++;
++
++                if (DunStepRuns(DUN_STEP_ITEMS) && BtActStatus.action_on == 0) {
+~361 4eebaadba1cbd711|                    |
+~362 ca971e862b55d981|                        |
++
+~364 ba1517766dc3df16|                        |
+~365 c35d69056d90b26e|                            |
++                        } else {
++                            itemNowSel--;
+@@ -297,0 +508,2
++
+~370 889736abce2c3ea2|                        |
+@@ -300,6 +512,2
+- d8ae09ddf62f2002
+- 9bd39e150613ad9d
+- b539aea469cf85d6
+- aab81fdfa3632011
+- fa9a4e30125d6a99
+- b50b2e114072a978
+~373 a710711fa22b87d4|                    |
+~362 ca971e862b55d981|                        |
+@@ -307,2 +515,4
+- b71de7642ccb8be2
+- 07ac756211ab1f4b
+~376 017d84908d7456a0|                        |
+~377 f99ae62d72eb0aeb|                            |
++                        } else {
++                            itemNowSel++;
+@@ -311,4 +521,3
+- aef2728516f376e5
+- 99bb3e26c25bcad4
+- c6970146ad3e8c56
+- 10b28319899d6b86
+~370 889736abce2c3ea2|                        |
++                    }
++                }
+@@ -316,2 +525,4
+- 29ad00f92c3aeabc
+- aab81fdfa3632011
++                if (DunStepRuns(DUN_STEP_LOCKON) && GamePad.Down(PadInput_NO) != 0) {
+~387 0d23039d0b6dea0b|                    |
++                        if (DunStepOwnsFrame()) { // (root1 step 1: the camera is the frame's)
+~388 88264f8b565323e9|                            |
+@@ -319,2 +530,7
+- 7c7f8cad440211bb
+- 45c53840a5151e73
+~390 06aa1e973a606082|                            |
+~391 22fcc5cfa6992a23|                            |
++                        }
+~392 c175ee5681b4aaa2|                    |
+~393 f1025e5ec4cbc8b1|                        |
+~394 4763e82e9d02965b|                            |
+~395 78fc3b68e153f4e6|                            |
+@@ -321,0 +538,5
++                    } else {
+~398 04927b34e8c11e72|                        |
+~399 d164bec2ca4d4a3f|                        |
++                    }
++                }
+@@ -323,27 +544,11
+- fcfb4d594679fbfe
+- 7d144f38fcd26e83
+- b1064c5e6e349a5e
+- 91a8a40f9e646f18
+- 4b9096045e1fa4e8
+- a5c5b586bb9ecd74
+- e3b0c44298fc1c14
+- 819e0f370cac0d7b
+- 19443ca48def2bf3
+- 6792d5181f4f6d3d
+- f8050991aff1dbe2
+- d0fb1f692d6cbef4
+- e46ed00d54a074cc
+- 5ad1862bcf95b43d
+- 37fa4453736fb234
+- 03fa7d6a66980592
+- 1c6cd1bd0599d437
+- e9a88c2134b0f331
+- 56e9c469c1de43c7
+- 0b4f8b2eba45337f
+- b3920f309f3ba053
+- 9a642beb8b194701
+- cd77f685a9461c09
+- f3737c81b5fd8cd9
+- add317e244bafa97
+- 364971964225c3fc
+- 879370f6b28d1e2a
++                if (DunStepRuns(DUN_STEP_LOCKON) && GamePad.Down(PAD_L1) != 0 && BtActStatus.movement_locked == 0 && lockOnTargetFlag != 0) {
+~404 98f010d11820f34d|                    |
+~405 154de14467949277|                        |
+~406 b2458d565cf4f65b|                        |
+~395 78fc3b68e153f4e6|                        |
++                    } else {
+~409 9e826b5224b4451c|                        |
+~410 dc04d05669e5cef9|                        |
+~395 78fc3b68e153f4e6|                        |
++                    }
++                }
+@@ -351,1 +556,5
+- fd8179d06cd06ee8
++                if (DunStepRuns(DUN_STEP_LOCKON)) { // (root1 step 8: a body's battle stance by its own nearest monster; the music stays the game's player's: SetBattleStyle)
+~415 dd4add4137190f88|                |
+~416 d91eddd23c456d75|                    |
++                }
++                }
+@@ -353,4 +562,3
+- c4714862342fec2d
+- eb85ebad95dae8ff
+- 997b1ed28df93142
+- 10b28319899d6b86
++                if (DunStepRuns(DUN_STEP_LOCKON) && lockOnTargetFlag != 0) {
+~420 6141879506a7130b|                    |
+~421 01cef98dc039b99b|                    |
+@@ -358,1 +566,2
+- ca65b33b45e74a80
+~423 422300ec579080e8|                    |
+~424 132a650610b9301a|                    |
+@@ -360,3 +569,5
+- b9e78a9d7b5d9e0a
+- 4eebaadba1cbd711
+- ca971e862b55d981
+~426 951dc0ce50403bfd|                    |
+~427 256417dfe8bd04a7|                        |
++                    } else {
+~429 0a93c8311f6fd74b|                        |
++                    }
+@@ -364,5 +575,5
+- ba1517766dc3df16
+- c35d69056d90b26e
+- 245397736ce68c18
+- 2406ebde1f75cd4b
+- 47d4275d69857087
+~360 b9e78a9d7b5d9e0a|                    |
+~416 d91eddd23c456d75|                        |
+~434 ca5545175fa97153|                        |
+~435 e91b7e9a1f1f65a2|                        |
+~436 9075049428a2b425|                        |
+@@ -370,2 +581,3
+- 889736abce2c3ea2
+- 042a1c6072bb49f5
+~438 2c8ebc3056a3e918|                        |
+~439 717815cea1dce35b|                            |
++                        }
+@@ -373,2 +585,3
+- a710711fa22b87d4
+- ca971e862b55d981
+~442 79749434a790b92d|                        |
+~443 e354c66d8a3356c5|                            |
++                        }
+@@ -376,5 +589,3
+- 017d84908d7456a0
+- f99ae62d72eb0aeb
+- 245397736ce68c18
+- 763461511e955b99
+- 47d4275d69857087
+~446 20625c30e9935c1e|                        |
+~447 a53ef31cb5cda5d1|                        |
+~448 7cda16b2c73398ad|                        |
+@@ -382,3 +593,3
+- 889736abce2c3ea2
+- 042a1c6072bb49f5
+- 10b28319899d6b86
+~450 b9531da0ed60c0b5|                        |
++                            motion = 0x15;
++                        }
+@@ -386,3 +597,3
+- ba7d805454049239
+- 0d23039d0b6dea0b
+- 88264f8b565323e9
+~454 41f224821d8a62b5|                        |
++                            motion = 0x16;
++                        }
+@@ -390,12 +601,3
+- 06aa1e973a606082
+- 22fcc5cfa6992a23
+- c175ee5681b4aaa2
+- f1025e5ec4cbc8b1
+- 4763e82e9d02965b
+- 78fc3b68e153f4e6
+- 47d4275d69857087
+- a29c48592d70f959
+- 04927b34e8c11e72
+- d164bec2ca4d4a3f
+- 042a1c6072bb49f5
+- 10b28319899d6b86
+~458 59be11b7c9bc9ebf|                        |
++                            motion = 0x13;
++                        }
+@@ -403,11 +605,7
+- 05717432d6a212e5
+- 98f010d11820f34d
+- 154de14467949277
+- b2458d565cf4f65b
+- e2901db488aab864
+- a29c48592d70f959
+- 9e826b5224b4451c
+- dc04d05669e5cef9
+- e2901db488aab864
+- 042a1c6072bb49f5
+- 10b28319899d6b86
+~462 3eeb40596cbe252b|                        |
++                            motion = 0x14;
++                        }
++
+~426 951dc0ce50403bfd|                        |
+~467 cc00349cd3c5cab8|                            |
+~468 8b042f6b549d4c5c|                            |
+@@ -415,2 +613,2
+- dd4add4137190f88
+- d91eddd23c456d75
+~470 8492a46086ad0380|                            |
++                                rate = 1.0f;
+@@ -419,3 +617,4
+- 3c34466de3b561c2
+- 6141879506a7130b
+- 01cef98dc039b99b
+~474 666c1441237f388b|                            |
++                        }
++                    }
++                }
+@@ -423,2 +622,3
+- 422300ec579080e8
+- 132a650610b9301a
++                if (DunStepRuns(DUN_STEP_MELEE) && UserStatus->cur_chara == CHARA_XIAO && BtActStatus.action_no == 0xC && (move_x != 0.0f || move_z != 0.0f)) {
+~302 b539aea469cf85d6|                    |
++                }
+@@ -426,5 +626,5
+- 951dc0ce50403bfd
+- 256417dfe8bd04a7
+- a29c48592d70f959
+- 0a93c8311f6fd74b
+- 042a1c6072bb49f5
++                if (DunStepRuns(DUN_STEP_GUARD) && GamePad.On(PAD_R1) != 0 && lockOnTargetFlag != 0 && BtActStatus.movement_locked == 0 && BtActStatus.in_water == 0 && BtActStatus.action_on == 0) {
+~484 041aad636121ea2c|                    |
+~485 f13cfdea8b281488|                    |
+~486 6b619836a35609d9|                    |
++                }
+@@ -432,5 +632,2
+- 38bd93e3a634d732
+- 208e36e1f6760fbe
+- ca5545175fa97153
+- e91b7e9a1f1f65a2
+- 9075049428a2b425
++                if (DunStepRuns(DUN_STEP_GUARD) && BtActStatus.action_on == 6) {
+~490 4f43a2aafdd388b6|                    |
+@@ -438,3 +635,4
+- 2c8ebc3056a3e918
+- 717815cea1dce35b
+- 47d4275d69857087
+~492 6a9a943b9189e0ac|                    |
+~493 15e12e22b5b3bd75|                        |
+~494 b8cd4c6ee2549cdb|                        |
++                    }
+@@ -442,3 +640,3
+- 79749434a790b92d
+- e354c66d8a3356c5
+- 47d4275d69857087
+~497 3cca351623323080|                    |
+~498 285bdbce5409a904|                        |
+~499 9cce3e9adee8b4e2|                        |
+@@ -446,3 +644,6
+- 20625c30e9935c1e
+- a53ef31cb5cda5d1
+- 7cda16b2c73398ad
+~501 b8c1406899664516|                        |
+~502 8225ceb97b7ddb0e|                            |
+~503 4c14d7bff166b18d|                            |
+~486 6b619836a35609d9|                            |
++                        }
++                    }
+@@ -450,3 +651,3
+- b9531da0ed60c0b5
+- bbbe4ca055a05fbe
+- 47d4275d69857087
+~508 5f02cc32569ae73d|                    |
+~503 4c14d7bff166b18d|                        |
+~510 72c4f91ab02352c2|                        |
+@@ -454,3 +655,6
+- 41f224821d8a62b5
+- 819c3161364eb893
+- 47d4275d69857087
+~512 5c2a59ee382f2f44|                        |
+~513 d0c6374c4ec11d0e|                            |
+~514 589959a74f3a9148|                            |
+~486 6b619836a35609d9|                            |
++                        }
++                    }
+@@ -458,3 +662,3
+- 59be11b7c9bc9ebf
+- ccbb78749a5c3f8d
+- 47d4275d69857087
+~519 55f0b81ade04d971|                    |
+~514 589959a74f3a9148|                        |
+~521 889451d39e2c55df|                        |
+@@ -462,3 +666,5
+- 3eeb40596cbe252b
+- d0d26852c739f0bb
+- 47d4275d69857087
+~523 0f7610513b9923a2|                        |
+=2367 b3d1c0a120884c1e
++                        }
++                    }
++                }
+@@ -466,3 +672,1
+- 925c32730e6346ac
+- cc00349cd3c5cab8
+- 8b042f6b549d4c5c
+~529 e9ef5e9ea7123d6f|                |
+@@ -470,3 +674,29
+- 8492a46086ad0380
+- 596898421612bfa2
+- 13585bbd9c664532
++                if (DunStepRuns(DUN_STEP_EVENTS) && NowMonstorUnit->requested_event != -1) { // (root1 step 3: a body's events are co-op's)
++                    if (DunStepAsks(GAME_TASK_FLOOR_FADE_RESET)) { // (root1 step 1)
+=2280 46d406a7885ef3ed
+=2281 bd0d9ae80aa48210
+=2282 8aabf8e06e82c17e
+=2242 fb69d72d9eb257e5
++                        EdFadeInit();
+=2285 43d2ee84e980d804
+=2286 0d2c7bfa4ab66f9a
+~539 6d18b6f1e3d4c308|                        |
++                    }
++                } else if (DunStepRuns(DUN_STEP_EVENTS) && UserStatus->CheckLife() != 0 && BtActStatus.action_on == 0 && (script = NowMonstorUnit->CheckEventFlag2()) != -1) {
++                    if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~541 df3707725c3265c9|                        |
+~542 a91f94934f3232c8|                        |
+~543 23d0269a300f8f69|                        |
++                    }
++                } else if (DunStepRuns(DUN_STEP_EVENTS) && UserStatus->CheckLife() != 0 && BtActStatus.action_on == 0 && NowMonstorUnit->GetMonstorNum() <= 0 && (script = BtEventInfo.clear_script_no) != -1) {
++                    if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~541 df3707725c3265c9|                        |
+=2305 d3c1c8367fc7e43c
+=2306 b12a632223f249f4
+=2307 1130ac68f5d81467
+=2309 775c3a0b0c234f28
+~543 23d0269a300f8f69|                        |
++                    }
++                } else {
++                    MAP_TRAP_CIRCLE *trap = DunStepRuns(DUN_STEP_EVENTS) ? NowDngMap->DistTrapCircle() : nullptr;
+~553 1ba59a4bb2d421ef|                    |
+@@ -474,2 +704,47
+- 666c1441237f388b
+- 47d4275d69857087
+~555 a02914b0f3149b1c|                    |
+~556 7f18119d60ddc2a1|                        |
+~557 2f264070793e3bf9|                        |
++                    }
++
+~560 8b84514a67cab7a6|                    |
++                    if (DunStepRuns(DUN_STEP_EVENTS) && UserStatus->CheckLife() != 0) {
+~562 86312b9fa7aab8cc|                        |
++
+~564 45198290d40dad7e|                        |
+~565 245ef33410abb7b1|                            |
++
+~567 fe4e7155f593da73|                            |
+~568 747fe540590c2c6c|                                |
++                            }
++
+~571 bf9902cf9fd05035|                            |
+~572 50d44ffcf783b50d|                                |
++                            }
++
+=2319 1ac7be8adfe5d23c
++                        } else {
+~577 1d1482d0f4c9329a|                            |
++
+~579 b1dc60cbbbfb2512|                            |
+~580 e43e5140aae23224|                                |
+~581 6c1ba8d77dd1a8ab|                                    |
+~582 872e66ed905ed1dc|                                    |
+~583 461660f7ec7b8813|                                    |
+~584 09b1d50ca065608a|                                    |
+~585 df6ab5fb130cb8ea|                                    |
+~586 3d6083f82e24b525|                                    |
+~587 b4509e5e03cbb9c4|                                    |
+~588 8106869ea7c50101|                                    |
+~589 4ee1d2e46634160b|                                    |
+~590 4a518ad06d0d8390|                                        |
++                                        if (DunStepAsks(GAME_TASK_GATE_KEY_LOOP)) { // (root1 step 1: the key's window is the frame's)
+~591 b6065c5a5629f9c5|                                            |
+~592 3baec814b36ef598|                                            |
++                                        }
++                                        break;
++                                    default:
+~595 32c7955083390d98|                                        |
+=575 837e8988a5520228
+~597 117cb45e31ae0058|                                        |
++                                        DunStepCamTrial(); // (root1 step 1)
++                                        break;
+@@ -479,2 +754,15
+- d4b79581fe44458e
+- 619fe09fbe81bbbe
+~603 da1c3920e057877b|                            |
++                        }
++                    } else {
+~603 da1c3920e057877b|                        |
++                    }
++
+~609 26c733b36bdd30b9|                    |
++                        if (DunStepRuns(DUN_STEP_EVENTS) && UserStatus->CheckLife() != 0) {
+~611 a71343533163fde4|                            |
++
+~613 cfe9b2e8c80c8952|                            |
+~614 7d190058423482b2|                                |
+~575 837e8988a5520228|                                |
+~597 117cb45e31ae0058|                                |
++                                DunStepCamTrial(); // (root1 step 1)
+@@ -481,0 +770,1
++                        }
+@@ -483,4 +772,15
+- b923074efcb2e35a
+- 041aad636121ea2c
+- f13cfdea8b281488
+- 6b619836a35609d9
+~621 b149b410d9b2d5d9|                        |
++                        // coop-revivecross: a player lying down nearer than any target in reach (coop::ReviveOffered, the one rule
++                        // every player's Cross and red mark read) takes his Cross: no script, chest or swing, the revive's question alone.
++                        const bool revive_cross = DunStepRuns(DUN_STEP_EVENTS) && coop::ReviveTakesCross(1);
++                        if (DunStepRuns(DUN_STEP_EVENTS) && GamePad.Down(PadInput_OK) != 0) {
++                            coop::ReviveCrossDecided(1, revive_cross); // one Cross, one action (the revive's question reads it)
++                        }
++                        if (DunStepRuns(DUN_STEP_EVENTS) && BtActStatus.can_act != 0 && BtActStatus.movement_locked == 0) {
+~623 5c4ee505b357e5fd|                            |
+~624 8e365c9925b047b4|                            |
+~625 b02ea97d1946c72f|                            |
++
++                            // swapduel: a walk-in story marker that needs Toan starts for any player on the floor standing in it.
++                            if (state == nullptr) {
++                                state = CoopWorldsStoryMarkerByOther();
+@@ -489,2 +789,3
+- 633d5f65e8242d0b
+- 4f43a2aafdd388b6
+~627 a357a42f62440c92|                            |
+~628 4995a905b4354784|                                |
+~629 4018cab83c5106af|                                |
+@@ -492,3 +793,2
+- 6a9a943b9189e0ac
+- 15e12e22b5b3bd75
+- b8cd4c6ee2549cdb
+~631 ab4b9b9e44f94848|                                |
+~632 d4ca8dbb671fd155|                                    |
+@@ -495,0 +796,1
++                            }
+@@ -497,3 +798,18
+- 3cca351623323080
+- 285bdbce5409a904
+- 9cce3e9adee8b4e2
+~636 92942b1bec67d2c1|                            |
++
+~638 e7b690fe68c6092f|                            |
+~639 74e35571024373ae|                                |
+~640 34ddfd48c4c9ea60|                                |
+~641 8e6abc117c5d9c6a|                                |
+~642 369835aa76595aaa|                                |
+~643 dfd88027e45808ae|                                |
+~644 ead120150218298e|                                |
+~645 5ce895fe7572b640|                                |
+~646 dd9d6bdf1fda358c|                                |
++                            }
++                            // pt1111c (the tester's B8 crash): a story event is not offered while the player is a stand-in (CoopWorldsHoldStandInStory):
++                            // no fade, no task, the event's slot as it was.
++                            if (BtEventInfo.script_no != -1 && CoopWorldsHoldStandInStory(BtEventInfo.script_no, true)) {
+~636 92942b1bec67d2c1|                                |
+~663 1efe436ee5d3cf6b|                                |
++                            }
+@@ -501,6 +817,3
+- b8c1406899664516
+- 8225ceb97b7ddb0e
+- 4c14d7bff166b18d
+- 264f11a55cded85a
+- 47d4275d69857087
+- 042a1c6072bb49f5
++                            if (revive_cross && BtEventInfo.script_no != -1 && state->event->fade == 0) {
++                                BtEventInfo.event_marker = false; // coop-revivecross: the red mark is the one shown
++                            }
+@@ -508,3 +821,6
+- 5f02cc32569ae73d
+- cab77d6c5166c38c
+- 72c4f91ab02352c2
+~649 8db1f1e95ac38d86|                            |
++                                if (state->event->chara_no != -1 && GamePad.Down(PadInput_OK) != 0 && !revive_cross) {
++                                    if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~651 92bec5e8fe5de979|                                        |
+~652 033039d182dcd92e|                                            |
++                                        }
+@@ -512,4 +828,3
+- 5c2a59ee382f2f44
+- d0c6374c4ec11d0e
+- 589959a74f3a9148
+- 264f11a55cded85a
+~543 23d0269a300f8f69|                                        |
+~642 369835aa76595aaa|                                        |
+~657 cf1764f6dbf162f2|                                        |
+@@ -519,6 +834,13
+- 55f0b81ade04d971
+- cda7a10a194e2814
+- 889451d39e2c55df
+- e3b0c44298fc1c14
+- 0f7610513b9923a2
+- bd78a15c59408666
+~660 78d42731423bc20a|                                |
++                                    if (DunStepAsks(GAME_TASK_SCRIPT_RESTART)) { // (root1 step 1)
++                                        EdFadeInit();
+~537 71cb5e1c16198a16|                                        |
+~663 1efe436ee5d3cf6b|                                        |
+~664 4ee9f5991d738037|                                        |
++                                    }
+~665 9616a766b718741f|                                    |
+~666 54dfbb3b8b2dd6b3|                                |
++                                    // coop-keypick: his own picker beside the running game, else the window as retail's.
++                                    if (DunStepAsks(GAME_TASK_SCRIPT_START) && !coop::OpenKeyPickFor(1, state)) { // (root1 step 1)
+~543 23d0269a300f8f69|                                        |
+~668 e7ef986fa2d3a5e5|                                        |
+@@ -525,0 +848,7
+~665 9616a766b718741f|                                    |
++                                } else if (GamePad.Down(PadInput_OK) != 0 && !revive_cross) {
++                                    if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~543 23d0269a300f8f69|                                        |
+~672 a71cdd9818848851|                                        |
++                                    }
+~665 9616a766b718741f|                                    |
+@@ -527,0 +857,14
++                        }
++
+~678 22a368f8abbafd27|                        |
++                            if (DunStepRuns(DUN_STEP_GAUGE) && BtActStatus.in_water != 0) {
+~493 15e12e22b5b3bd75|                                |
+~681 c2073e2eb01f6447|                                |
+~682 3324b482cc446893|                                |
+~683 971293959993965c|                                |
+~684 9f0cad4b7f935af1|                                |
+~685 964808cd605c8bb6|                                |
+~686 06fa14c7984bf43b|                                |
+~687 addd0079879d32bf|                                |
+~688 ee6f8a6aca111b69|                                |
++                            }
+@@ -529,22 +872,16
+- e9ef5e9ea7123d6f
+- e3b0c44298fc1c14
+- cd28683232011492
+- f73dacb7a7505b36
+- 52fbf3841a425694
+- d9f1e3e4bb82b4c0
+- dbf4f805847f0747
+- 5b2eca359634c5fe
+- 71cb5e1c16198a16
+- bde3945c187f8c8a
+- 6d18b6f1e3d4c308
+- 053f9d475476aa59
+- df3707725c3265c9
+- a91f94934f3232c8
+- 23d0269a300f8f69
+- 41821c412bde8b96
+- df3707725c3265c9
+- 3a0562a46cf5b440
+- 0de8d0270af1d20e
+- a8718abf6dc210df
+- 0bc2681d5c2b7439
+- 23d0269a300f8f69
++                            if (DunStepRuns(DUN_STEP_EVENTS) && GamePad.Down(PadInput_OK | 0x80) != 0 && BtActStatus.movement_locked == 0 && BtActStatus.in_water != 0) {
+~692 cad983ab7ef410c1|                                |
+~693 a990bff447392dc2|                                |
++                                DunStepCamTrial(); // (root1 step 1)
+~493 15e12e22b5b3bd75|                                |
+~681 c2073e2eb01f6447|                                |
+~682 3324b482cc446893|                                |
+~683 971293959993965c|                                |
+~684 9f0cad4b7f935af1|                                |
+~686 06fa14c7984bf43b|                                |
+~687 addd0079879d32bf|                                |
+~688 ee6f8a6aca111b69|                                |
++                            } else if (DunStepRuns(DUN_STEP_EVENTS) && GamePad.Down(PadInput_OK) != 0 && BtActStatus.ground_kind == 0xA && BtActStatus.movement_locked == 0 && UserStatus->cur_chara == CHARA_OSMOND) {
+~704 f82caa1236de6e07|                                |
+~693 a990bff447392dc2|                                |
++                                DunStepCamTrial(); // (root1 step 1)
+@@ -552,2 +889,6
+- df19289a5e98eef5
+- 1ba59a4bb2d421ef
++                                if (DunStepRuns(DUN_STEP_EVENTS)) { // (root1 step 3: the marker and the event a body stands at are co-op's)
+~708 afedbec07b680245|                                    |
+~710 ffa8f02850deb6a9|                                    |
++                                } else {
+~717 2ffc4889b383de6a|                                    |
++                                }
+@@ -555,3 +896,10
+- a02914b0f3149b1c
+- 7f18119d60ddc2a1
+- 2f264070793e3bf9
++                                if (!DunStepRuns(DUN_STEP_EVENTS)) {
++                                    // (a body's marker: co-op's)
++                                } else if (iventActive != -1 && BtActStatus.can_act != 0 && BtActStatus.movement_locked == 0 && !revive_cross) {
+~713 58aa1323a9591b14|                                    |
+~641 8e6abc117c5d9c6a|                                    |
+~715 9b31fe4a35471047|                                    |
++                                } else {
+~717 2ffc4889b383de6a|                                    |
+~266 7045e985d714bef8|                                    |
+~719 7f7917ef5a29b1da|                                    |
+@@ -560,3 +908,67
+- 8b84514a67cab7a6
+- 865fbf1456c47b88
+- 86312b9fa7aab8cc
+~722 d5f8a60e17049066|                                |
++                                if (DunStepRuns(DUN_STEP_EVENTS | DUN_STEP_MELEE) && GamePad.Down(PadInput_OK) != 0 && BtActStatus.movement_locked == 0 &&
++                                    BtActStatus.event_block_frames == 0 && !revive_cross) {
+~724 8bd415560e00c79c|                                    |
++                                    if (DunStepRuns(DUN_STEP_EVENTS) && iventActive != -1 && BtActStatus.recoil_frames == 0) {
++                                        int done = 0;
++
+~728 5f835d6339bba803|                                        |
+~729 d404e961ca0c3cea|                                            |
+~730 102fdf59273fd960|                                                |
+~731 69c3e0ff70b9688d|                                                |
++
+~733 c5fd0c9dc15e2ccc|                                                |
+~734 b953d0ffb27dda38|                                                    |
++                                                        if (DunStepAsks(GAME_TASK_BOX_BIG_INIT) && !coop::PresentStartFor(1, iventActive)) { // coop-opt7: linked, his chest's presentation is his copy's alone; the world stays in play
+~735 2eda71189773fd8f|                                                            |
++                                                        }
++                                                        done = 1;
+~187 cdf2f4847c1c3de6|                                                        |
++                                                    }
++
++                                                    // coop-hischest: his trapped or clown chest asks him in his own prompt beside the
++                                                    // running game, not in the floor's script (event mode held her and showed her his
++                                                    // camera); else the script, as retail's.
++                                                    else if (coop::OpenChestPrompt(1, iventActive, entry_no)) {
++                                                        done = 1;
++                                                    } else if (NowDngMap->boxes[entry_no].trap_no == 5) {
+~741 6287c300914e6e94|                                                        |
+~742 d6583286e8c201c8|                                                        |
++                                                                                 0.0f, 1.0f};
++
++                                                        if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~745 5fd2767665b3309f|                                                            |
+~746 8976ed8f4df380c0|                                                            |
+~747 a0cc9f7b4c2107b5|                                                            |
+=801 ff22ceb4ec5a842a
+~749 f44f33cff49d458b|                                                            |
+~542 a91f94934f3232c8|                                                            |
+~751 d8561a9b85fd90b3|                                                            |
+=1008 0ae4dde9a671f363
+=1007 d4f0564b5ba92ded
++                                                        }
+~688 ee6f8a6aca111b69|                                                        |
++                                                        done = 1;
++                                                    } else {
++                                                        if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~757 a80cc6077e0a1c29|                                                            |
+~542 a91f94934f3232c8|                                                            |
+~751 d8561a9b85fd90b3|                                                            |
+=1008 0ae4dde9a671f363
+=1007 d4f0564b5ba92ded
++                                                        }
+~688 ee6f8a6aca111b69|                                                        |
++                                                        done = 1;
++                                                    }
++                                                } else {
++                                                    done = 1;
++                                                    if (DunStepAsks(GAME_TASK_BOX_SMALL_INIT) && !coop::PresentStartFor(1, iventActive)) { // coop-opt7
+~767 d53fca84e3b15f3c|                                                        |
++                                                    }
+~187 cdf2f4847c1c3de6|                                                    |
++                                                }
++
++                                                break;
+~772 8d9e43bdf6d3828f|                                            |
+~730 102fdf59273fd960|                                                |
+~731 69c3e0ff70b9688d|                                                |
+@@ -564,2 +976,2
+- 45198290d40dad7e
+- 245ef33410abb7b1
+~776 f50a83e5302f49dc|                                                |
+~777 e1e2a5984f848a23|                                                    |
+@@ -567,2 +979,28
+- fe4e7155f593da73
+- 747fe540590c2c6c
++                                                    // coop-atlaapart: her own player on her copy apart takes it as any member.
++                                                    if (UserStatus->cur_chara == CHARA_TOAN || coop::OwnPlayerTakesAtla()) {
++                                                        if (DunStepAsks(GAME_TASK_ATRA_GET_INIT) && !coop::PresentStartFor(1, iventActive)) { // coop-opt7: his copy's alone
+~780 642b2a04b12dde83|                                                            |
++                                                        }
++                                                        done = 1;
+~187 cdf2f4847c1c3de6|                                                        |
++                                                    } else {
+~784 c2aff91a9c9fbd0d|                                                        |
+~693 a990bff447392dc2|                                                        |
++                                                    }
++                                                }
++
++                                                break;
+~790 7daf72da2271c5f0|                                            |
+~731 69c3e0ff70b9688d|                                                |
++
+~793 d9c9f63e32e4359e|                                                |
+~794 6a0a47aaf5d940c9|                                                |
++
+~796 126a9c9ec5dcea24|                                                |
+~797 3bf441c41b22db0c|                                                    |
++                                                }
++
+~800 9b3a51a1508bcd58|                                                |
+~748 9cb929678a135ae0|                                                |
++                                                done = 1;
++                                                break;
+@@ -571,2 +1009,2
+- bf9902cf9fd05035
+- 50d44ffcf783b50d
+~806 b09503617b49bce1|                                        |
++                                            return; // (root1: was the task switch's break; the case ends there)
+@@ -575,1 +1013,5
+- 837e8988a5520228
+~810 e0a79ab552cf573b|                                        |
++                                    } else if (!DunStepRuns(DUN_STEP_MELEE) || (DunStepOwnsFrame() && coop::ZoneRefusesPortSwing("swing"))) {
++                                        // Jep (co-op), coop-pt1111n: a non-holder of the floor's member sits out its fights
++                                        // (player 1 as player 2): no swing starts. (root1 step 5: a body's Cross reaches its step only
++                                        // when co-op's combat let it swing: its sitting out, its revive and its prompts are decided there.)
+@@ -577,24 +1019,2
+- 1d1482d0f4c9329a
+- e3b0c44298fc1c14
+- b1dc60cbbbfb2512
+- e43e5140aae23224
+- 6c1ba8d77dd1a8ab
+- 872e66ed905ed1dc
+- 461660f7ec7b8813
+- 09b1d50ca065608a
+- df6ab5fb130cb8ea
+- 3d6083f82e24b525
+- b4509e5e03cbb9c4
+- 8106869ea7c50101
+- 4ee1d2e46634160b
+- 4a518ad06d0d8390
+- b6065c5a5629f9c5
+- 3baec814b36ef598
+- b13be192e47e9261
+- 709634c52116a297
+- 32c7955083390d98
+- 53b35e2127f2b7d8
+- 117cb45e31ae0058
+- 8cde109b29ec4acc
+- b13be192e47e9261
+- 7f8e6c45b5ef24cb
++                                        if (DunStepOwnsFrame()) {
++                                            coop::NoteSwing(1); // coop-revivecross: the test's word that his Cross swung
+@@ -601,0 +1022,20
+~812 4374959ffb3c61bd|                                        |
+~813 19c33ca976edd64c|                                            |
++                                                ToanKey_On();
++                                                break;
+~816 33ac4b462012dfa6|                                            |
+~817 cd717ea42f925fb3|                                                |
++                                                break;
+~819 ac4fa0220973d32f|                                            |
++                                                GoroKey_On();
++                                                break;
+~822 7ae14bc35d75f7e6|                                            |
+~823 dea8fcffc4a284fd|                                                |
++                                                break;
+~825 755498f800a22a38|                                            |
+~826 14398e1615cab1a1|                                                |
++                                                break;
+~828 0dcbaef60eeea688|                                            |
+~829 a2f67b95b8bd87c8|                                                |
+~830 41c4668adf5dbd01|                                                    |
++                                                }
+@@ -603,5 +1043,3
+- da1c3920e057877b
+- 47d4275d69857087
+- a29c48592d70f959
+- bbc20de4a5eadbc4
+- 042a1c6072bb49f5
+~833 ac3f403ea96722bc|                                                |
+~834 98101aa1ca8f130e|                                                    |
++                                                }
+@@ -609,3 +1047,3
+- 26c733b36bdd30b9
+- 34c040d348c8cc22
+- a71343533163fde4
+~837 6412cde192232c2f|                                                |
+~838 6266593aa99cde27|                                                    |
++                                                }
+@@ -613,5 +1051,3
+- cfe9b2e8c80c8952
+- 7d190058423482b2
+- 688793e401e53716
+- 00397a38514d4bdf
+- fe3aaeb9bfa32df6
++                                                break;
++                                            default:
++                                                break;
+@@ -618,0 +1055,2
++
+~810 e0a79ab552cf573b|                                        |
+@@ -619,0 +1058,1
++                                }
+@@ -621,5 +1060,22
+- b149b410d9b2d5d9
+- d328a3fef09f453f
+- 5c4ee505b357e5fd
+- 8e365c9925b047b4
+- b02ea97d1946c72f
+~850 1277d8b4b091f88a|                                |
++                                    if (DunStepRuns(DUN_STEP_MELEE) && BtActStatus.action_on == 1) {
+~812 4374959ffb3c61bd|                                        |
+~813 19c33ca976edd64c|                                            |
+~854 372db0d37d04562f|                                                |
++                                                break;
+~816 33ac4b462012dfa6|                                            |
+~857 d4b3bbd1ce8a997f|                                                |
++                                                break;
+~819 ac4fa0220973d32f|                                            |
+~860 ef960642b1e38024|                                                |
++                                                break;
+~822 7ae14bc35d75f7e6|                                            |
+~863 7e9542d44809ea26|                                                |
++                                                break;
+~825 755498f800a22a38|                                            |
+~866 1f18acee107c1e2b|                                                |
++                                                break;
+~828 0dcbaef60eeea688|                                            |
+~829 a2f67b95b8bd87c8|                                                |
+~870 17cefbece171240a|                                                    |
++                                                }
+@@ -627,3 +1083,3
+- a357a42f62440c92
+- 4995a905b4354784
+- 4018cab83c5106af
+~833 ac3f403ea96722bc|                                                |
+~874 17503d9fdfba4c05|                                                    |
++                                                }
+@@ -631,3 +1087,7
+- ab4b9b9e44f94848
+- d4ca8dbb671fd155
+- 7f8e6c45b5ef24cb
+~837 6412cde192232c2f|                                                |
+~878 590db46e07a2f148|                                                    |
++                                                }
++
++                                                break;
++                                            default:
++                                                break;
+@@ -634,0 +1095,4
++                                    }
++                                    if (DunStepRuns(DUN_STEP_ITEMS)) { // (root1 step 3: a body's feather is co-op's: DunBodyStep sets it)
+~886 66281a3600860185|                                        |
++                                    }
+@@ -636,11 +1100,3
+- 92942b1bec67d2c1
+- e3b0c44298fc1c14
+- e7b690fe68c6092f
+- 74e35571024373ae
+- 34ddfd48c4c9ea60
+- 8e6abc117c5d9c6a
+- 369835aa76595aaa
+- dfd88027e45808ae
+- ead120150218298e
+- 5ce895fe7572b640
+- dd9d6bdf1fda358c
++                                    if (DunStepRuns(DUN_STEP_ITEMS) && GamePad.On(PAD_SQUARE) != 0 && BtActStatus.movement_locked == 0 && lockOnTargetFlag == 0) {
+~889 6f5eb28d70868ad9|                                        |
+~890 e9cc3fae2e2ec6cf|                                            |
+@@ -649,5 +1105,2
+- 8db1f1e95ac38d86
+- d7f133182717b7c2
+- 92bec5e8fe5de979
+- 033039d182dcd92e
+- a5a6095fa9e0d27c
+~893 5089d9a088cb744a|                                        |
+~894 8f3f6aebcaeae93b|                                            |
+@@ -655,4 +1108,5
+- 9391e0519ba8eff3
+- 8a9183de04e14829
+- cf1764f6dbf162f2
+- 7f8e6c45b5ef24cb
+~896 97592306376a27a7|                                            |
+~897 460979ebcc6d97d2|                                                |
+~890 e9cc3fae2e2ec6cf|                                                |
+~899 75d875b61e010e89|                                                |
+~900 2a9d6e823f2313a6|                                                |
+@@ -660,14 +1114,9
+- 78d42731423bc20a
+- 0d636bf4a5ec274f
+- a0994b3188777283
+- 1efe436ee5d3cf6b
+- 4ee9f5991d738037
+- 9616a766b718741f
+- 54dfbb3b8b2dd6b3
+- 9391e0519ba8eff3
+- e7ef986fa2d3a5e5
+- 9616a766b718741f
+- 7d648e6e9f82a150
+- 9391e0519ba8eff3
+- a71cdd9818848851
+- 9616a766b718741f
+~902 5d25a7da0892488a|                                                |
++
+~904 d439b2a4a3950b65|                                                |
+~905 51c8c2f28c765040|                                                    |
+~906 f07710b858642a1c|                                                    |
+~907 3a2d4b24d5d60740|                                                    |
+~908 32cb09eca004c530|                                                    |
+~338 03fa7d6a66980592|                                                    |
++                                                }
+@@ -678,12 +1127,3
+- 22a368f8abbafd27
+- b6486019c45656c8
+- 6286beaf6378203c
+- c2073e2eb01f6447
+- 3324b482cc446893
+- 971293959993965c
+- 9f0cad4b7f935af1
+- 964808cd605c8bb6
+- 06fa14c7984bf43b
+- addd0079879d32bf
+- ee6f8a6aca111b69
+- 13585bbd9c664532
++                                    if (DunStepRuns(DUN_STEP_ITEMS) && GamePad.Down(PAD_SQUARE) != 0 && BtActStatus.movement_locked == 0 && BtActStatus.action_on == 0 && gameTask != GAME_TASK_UNK_F0 && BtActStatus.can_act != 0) {
+~894 8f3f6aebcaeae93b|                                        |
+~917 bc606f9c5815f919|                                        |
+@@ -691,30 +1131,6
+- 1c895386f78567e8
+- cad983ab7ef410c1
+- a990bff447392dc2
+- fe3aaeb9bfa32df6
+- 6286beaf6378203c
+- c2073e2eb01f6447
+- 3324b482cc446893
+- 971293959993965c
+- 9f0cad4b7f935af1
+- 06fa14c7984bf43b
+- addd0079879d32bf
+- ee6f8a6aca111b69
+- 5d7f6e0008933bea
+- f82caa1236de6e07
+- a990bff447392dc2
+- fe3aaeb9bfa32df6
+- 6837f0a8053b3799
+- afedbec07b680245
+- e3b0c44298fc1c14
+- ffa8f02850deb6a9
+- e3b0c44298fc1c14
+- 7b26de48b5752bad
+- 58aa1323a9591b14
+- a866f74e233a7119
+- 9b31fe4a35471047
+- 4b862fc9f9fd0a52
+- 2ffc4889b383de6a
+- 4cd384020549d337
+- 7f7917ef5a29b1da
+- 7f8e6c45b5ef24cb
+~919 2c414cf605b278ba|                                        |
+~184 8642917de5dd0f5b|                                            |
+~185 1f2124c3e84f8af3|                                            |
+~922 246a1b77cdf8f736|                                            |
+~923 954894476a2739f5|                                            |
+~924 a74ae6ac5d999be8|                                            |
+@@ -722,5 +1138,4
+- d5f8a60e17049066
+- a9495ffa3dc6f8ae
+- 8bd415560e00c79c
+- 27467f19ae0f276f
+- 4eedbb7f37bcd704
+~926 3617311d086b6dad|                                            |
+~927 7a20306e72f51a84|                                                |
++                                            }
++                                        }
+@@ -728,4 +1143,3
+- 5f835d6339bba803
+- d404e961ca0c3cea
+- 102fdf59273fd960
+- 69c3e0ff70b9688d
+~931 3c238e2c06bf1564|                                        |
+~932 f47a5463c324e99a|                                            |
+~933 86cf68c7456b642a|                                            |
+@@ -733,6 +1147,1
+- c5fd0c9dc15e2ccc
+- b953d0ffb27dda38
+- 2eda71189773fd8f
+- 586832c6059decbf
+- d07152233f5a55cb
+- d8b1a1e67e5b901f
+~935 33f9df779288b0c0|                                            |
+@@ -740,30 +1149,1
+- 94ac415987504b2b
+- 6287c300914e6e94
+- d6583286e8c201c8
+- 8624228fcf67e0ef
+- e3b0c44298fc1c14
+- 5fd2767665b3309f
+- 8976ed8f4df380c0
+- a0cc9f7b4c2107b5
+- 9cb929678a135ae0
+- f44f33cff49d458b
+- 6623d7bf2319f3f5
+- d8561a9b85fd90b3
+- bb80c904911e82b7
+- df9b9d391bf46c6a
+- dfa8eda2853c1a7f
+- 586832c6059decbf
+- 139705e7dc6978fe
+- a80cc6077e0a1c29
+- 6623d7bf2319f3f5
+- d8561a9b85fd90b3
+- bb80c904911e82b7
+- df9b9d391bf46c6a
+- dfa8eda2853c1a7f
+- 586832c6059decbf
+- d8b1a1e67e5b901f
+- 84aa0498628c7c95
+- d0e70628423b8d4a
+- d53fca84e3b15f3c
+- 10050ac3dc6acfa2
+- 0ccaed5d6d5182b7
+~937 bad57fc617e48c66|                                            |
+@@ -771,17 +1151,1
+- d0667ac7f2016c8e
+- 8d9e43bdf6d3828f
+- 102fdf59273fd960
+- 69c3e0ff70b9688d
+- e3b0c44298fc1c14
+- f50a83e5302f49dc
+- e1e2a5984f848a23
+- e3b0c44298fc1c14
+- d9c11ce8995d3a6e
+- 642b2a04b12dde83
+- 586832c6059decbf
+- d07152233f5a55cb
+- 139705e7dc6978fe
+- c2aff91a9c9fbd0d
+- b6a01c57764ba33c
+- d8b1a1e67e5b901f
+- 0ccaed5d6d5182b7
+~939 9ed838e23f125d94|                                            |
+@@ -789,3 +1153,7
+- d0667ac7f2016c8e
+- 7daf72da2271c5f0
+- 69c3e0ff70b9688d
+~941 6344b58fa7cba4b8|                                            |
+~942 2150cce2684d0f38|                                                |
+~943 3cc506c52948a35f|                                                |
+~944 c24651c7ab84c11e|                                                |
++                                            } else {
+~946 b50c2b0e92822337|                                                |
++                                            }
+@@ -793,2 +1161,2
+- d9c9f63e32e4359e
+- 6a0a47aaf5d940c9
+~949 80edab056c8beb29|                                            |
++                                        }
+@@ -796,3 +1164,34
+- 126a9c9ec5dcea24
+- 3bf441c41b22db0c
+- 0ccaed5d6d5182b7
+~952 baf464b9203dd155|                                        |
+~953 220bd30fa90f7782|                                            |
++
+~492 6a9a943b9189e0ac|                                            |
+~956 0885c32873265eba|                                                |
++
+~958 c7785302a117c0ec|                                                |
+~959 e200b23f1d334b04|                                                |
+~960 ebf8f16ed62d0b89|                                                |
+~961 9e61a2de5b4514df|                                                |
+~962 d6aaa5b646bc2a11|                                                |
+~963 7b5ed8ada9c977a3|                                                |
+~964 aac8e6ec45ba897f|                                                |
+~965 0dd555a04f9484c0|                                                |
+~966 b27d927de2ffeb1a|                                                |
+~923 954894476a2739f5|                                                |
+~924 a74ae6ac5d999be8|                                                |
++
+~926 3617311d086b6dad|                                                |
+~927 7a20306e72f51a84|                                                    |
++                                                }
++                                            } else {
+~974 9b97bf8921d23461|                                                |
+~958 c7785302a117c0ec|                                                |
+~976 bc071d6f2825da84|                                                |
+~923 954894476a2739f5|                                                |
+~924 a74ae6ac5d999be8|                                                |
++
+~926 3617311d086b6dad|                                                |
+~927 7a20306e72f51a84|                                                    |
++                                                }
++                                            }
++                                        }
++                                    }
+@@ -800,5 +1199,6
+- 9b3a51a1508bcd58
+- ff22ceb4ec5a842a
+- c1832f27cda2d1cd
+- d0667ac7f2016c8e
+- 4cd654dac74c232b
++                                    {
++                                        // Jep (co-op), G15: retail's, then the option's switch rule (root1 step 3: none for a body: its events are co-op's)
++                                        CDungeonEventData *state = DunStepRuns(DUN_STEP_EVENTS) ? coop::SearchDataSlotPosAny(pos) : nullptr;
+=624 8e365c9925b047b4
+=625 b02ea97d1946c72f
+~991 665b9aab084f8b0b|                                        |
+@@ -806,3 +1206,2
+- b09503617b49bce1
+- 615bb370ee3df3e6
+- 4cd654dac74c232b
+~993 f16f05889aef7aaa|                                        |
+~636 92942b1bec67d2c1|                                            |
+@@ -810,22 +1209,9
+- e0a79ab552cf573b
+- aab8123fbaf63a65
+- 4374959ffb3c61bd
+- 19c33ca976edd64c
+- 776ff13bc360d1cd
+- d0667ac7f2016c8e
+- 33ac4b462012dfa6
+- cd717ea42f925fb3
+- d0667ac7f2016c8e
+- ac4fa0220973d32f
+- 3ccf07c72588921c
+- d0667ac7f2016c8e
+- 7ae14bc35d75f7e6
+- dea8fcffc4a284fd
+- d0667ac7f2016c8e
+- 755498f800a22a38
+- 14398e1615cab1a1
+- d0667ac7f2016c8e
+- 0dcbaef60eeea688
+- a2f67b95b8bd87c8
+- 41c4668adf5dbd01
+- 0ccaed5d6d5182b7
+~996 2f48335692fbbcb0|                                            |
+~639 74e35571024373ae|                                                |
+~640 34ddfd48c4c9ea60|                                                |
+=656 8a9183de04e14829
+~643 dfd88027e45808ae|                                                |
+~644 ead120150218298e|                                                |
+~645 5ce895fe7572b640|                                                |
+~646 dd9d6bdf1fda358c|                                                |
++                                            }
+@@ -833,3 +1219,9
+- ac3f403ea96722bc
+- 98101aa1ca8f130e
+- 0ccaed5d6d5182b7
+~649 8db1f1e95ac38d86|                                            |
++                                                if (DunStepAsks(GAME_TASK_SCRIPT_START)) { // (root1 step 1)
+~543 23d0269a300f8f69|                                                    |
+~672 a71cdd9818848851|                                                    |
+~1009 cd6f698b6b32d49f|                                                    |
++                                                }
+~1010 5040775eb1b9780c|                                                |
++                                            }
++                                        }
+@@ -837,3 +1229,5
+- 6412cde192232c2f
+- 6266593aa99cde27
+- 0ccaed5d6d5182b7
+~1014 9bbeb26f9d97a9ed|                                        |
++                                            if (DunStepRuns(DUN_STEP_ITEMS)) {
+~1015 ec628cdc41d0e7d2|                                                |
+~1016 a0c3f41437fae24b|                                                |
++                                            }
+@@ -841,4 +1235,1
+- d0667ac7f2016c8e
+- 28181e08fd38731b
+- d0667ac7f2016c8e
+- 4cd654dac74c232b
++                                            int ok = 1;
+@@ -846,2 +1237,2
+- e0a79ab552cf573b
+- a5a6095fa9e0d27c
+~1020 663f90e71e406f10|                                            |
++                                                ok = 0;
+@@ -850,22 +1241,1
+- 1277d8b4b091f88a
+- 9c6a0bb3fb50d0f2
+- 4374959ffb3c61bd
+- 19c33ca976edd64c
+- 372db0d37d04562f
+- d0667ac7f2016c8e
+- 33ac4b462012dfa6
+- d4b3bbd1ce8a997f
+- d0667ac7f2016c8e
+- ac4fa0220973d32f
+- ef960642b1e38024
+- d0667ac7f2016c8e
+- 7ae14bc35d75f7e6
+- 7e9542d44809ea26
+- d0667ac7f2016c8e
+- 755498f800a22a38
+- 1f18acee107c1e2b
+- d0667ac7f2016c8e
+- 0dcbaef60eeea688
+- a2f67b95b8bd87c8
+- 17cefbece171240a
+- 0ccaed5d6d5182b7
+~1024 d0a41c2ccbcef108|                                            |
+@@ -873,3 +1243,2
+- ac3f403ea96722bc
+- 17503d9fdfba4c05
+- 0ccaed5d6d5182b7
++                                            if (DunStepRuns(DUN_STEP_MELEE) && BtActStatus.action_on == 1) {
++                                                int slow = 0;
+@@ -877,3 +1246,3
+- 6412cde192232c2f
+- 590db46e07a2f148
+- 0ccaed5d6d5182b7
+~1029 44372856dc229f94|                                                |
++                                                    slow = 1;
++                                                }
+@@ -881,4 +1250,2
+- d0667ac7f2016c8e
+- 28181e08fd38731b
+- d0667ac7f2016c8e
+- 4cd654dac74c232b
+~1033 f7cbb89ee04886c2|                                                |
++                                                    slow = 1;
+@@ -886,1 +1252,0
+- 66281a3600860185
+@@ -888,3 +1254,7
+- 8234d7a69662fac7
+- 6f5eb28d70868ad9
+- e9cc3fae2e2ec6cf
+~1037 17955f86146e59b9|                                                |
+~1038 4a83c20dc1853f83|                                                    |
+~1039 fcc284a0338dc7e0|                                                        |
+~1040 27f2a399d77fb550|                                                        |
+~1041 9afcf8bd3a69cbe0|                                                        |
+~1042 725e71837ee57e3c|                                                        |
+~1043 e1e9da94ee284472|                                                            |
+@@ -893,2 +1263,4
+- 5089d9a088cb744a
+- 8f3f6aebcaeae93b
++                                                    ok = 1;
+~1047 7d9309d6fa22b1b1|                                                    |
++                                                }
++                                            }
+@@ -896,5 +1268,8
+- 97592306376a27a7
+- 460979ebcc6d97d2
+- 2adea16b7b17849f
+- 75d875b61e010e89
+- 2a9d6e823f2313a6
++                                            if (DunStepRuns(DUN_STEP_GUARD) && BtActStatus.guard_mode == 5) {
+~1038 4a83c20dc1853f83|                                                |
+~1039 fcc284a0338dc7e0|                                                    |
+~1040 27f2a399d77fb550|                                                    |
+~1055 3cf3da9b4dceead0|                                                    |
+~1056 10cd3a0f3fe48d9b|                                                    |
+~1043 e1e9da94ee284472|                                                        |
++                                                }
+@@ -902,1 +1277,3
+- 5d25a7da0892488a
++                                                ok = 1;
+~1047 7d9309d6fa22b1b1|                                                |
++                                            }
+@@ -904,10 +1281,3
+- d439b2a4a3950b65
+- 51c8c2f28c765040
+- f07710b858642a1c
+- 3a2d4b24d5d60740
+- 32cb09eca004c530
+- e10d710e3bc0704e
+- 0ccaed5d6d5182b7
+- 7234854edc2bbfda
+- 4cd654dac74c232b
+- a5a6095fa9e0d27c
+~1064 099845ec81fe5dc2|                                            |
++                                                ok = 1;
++                                            }
+@@ -915,3 +1285,5
+- cbb95880de0c6666
+- 3cd936e6deb7a502
+- bc606f9c5815f919
+~1068 6a92d485fd163bcb|                                            |
+~1069 30dcf82b602392d5|                                                |
+~1070 0bfd46b78463edbc|                                                |
+~1071 5c5093affee02948|                                                |
++                                            }
+@@ -919,6 +1291,3
+- 2c414cf605b278ba
+- c469af49e8025d3f
+- 9e908e0d620d1e58
+- 246a1b77cdf8f736
+- 954894476a2739f5
+- a74ae6ac5d999be8
++                                            if (DunStepRuns(DUN_STEP_HITS)) {
++                                                taken = BtCheckDamageProc(); // (root1 step 7b: a body's hit ends its swing, charge and aim: DunBodyStep's struck)
++                                            }
+@@ -926,4 +1295,2
+- 3617311d086b6dad
+- 7a20306e72f51a84
+- 7234854edc2bbfda
+- 4cd654dac74c232b
++                                            if (DunStepRuns(DUN_STEP_HITS) && BtActStatus.action_on == 4) {
+~1077 8dc11dc1c863eccc|                                                |
+@@ -931,3 +1298,6
+- 3c238e2c06bf1564
+- f47a5463c324e99a
+- 86cf68c7456b642a
+~1079 1db2aeaf92eaba5b|                                                |
+~493 15e12e22b5b3bd75|                                                    |
++                                                } else {
+~1082 e0b0a9da8a8c83de|                                                    |
++                                                }
++                                            }
+@@ -935,1 +1305,2
+- 33f9df779288b0c0
++                                            if (DunStepRuns(DUN_STEP_HITS) && BtActStatus.action_on == 5) {
+~1087 b245c6fbfcd01fa2|                                                |
+@@ -937,1 +1308,6
+- bad57fc617e48c66
+~1079 1db2aeaf92eaba5b|                                                |
+~493 15e12e22b5b3bd75|                                                    |
++                                                } else {
+~1092 7bf2ae9e36189fa5|                                                    |
++                                                }
++                                            }
+@@ -939,1 +1315,16
+- 9ed838e23f125d94
++                                            // (root1 step 3: a body's down is co-op's: it moves on below)
++                                            if (DunStepOwnsFrame() && UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 && BtActStatus.action_on != 5 &&
++                                                coop::PlayerGoesDown()) { // coop: combat (the player lies down, P2 plays on)
++                                            } else if (DunStepOwnsFrame() && UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 && BtActStatus.action_on != 5) {
+~1097 80bdf640bf82c082|                                                |
+~1098 32e6640db95750ae|                                                |
+~1099 6a57d05e5d9f36b1|                                                |
+~200 974255aab7a0bf49|                                                |
+~1101 5a1d167e26526e81|                                                |
+~1102 8d8aa1b871560797|                                                |
+~1103 dadcb2652dfc9d60|                                                |
++                                                DunStepTask(GAME_TASK_DEAD); // (root1 step 1)
++                                            } else {
+~1086 24e2842c2997c010|                                                |
+~1107 0ea721dac7da00b0|                                                    |
+~1108 6a7444a87f16e21f|                                                    |
+@@ -941,7 +1332,2
+- 6344b58fa7cba4b8
+- 2150cce2684d0f38
+- 3cc506c52948a35f
+- c24651c7ab84c11e
+- 672238278b302573
+- b50c2b0e92822337
+- 7234854edc2bbfda
+~1110 d86fb071bd3c50f4|                                                    |
+~1111 a60e656851892a5d|                                                        |
+@@ -949,2 +1335,1
+- 80edab056c8beb29
+- 4cd654dac74c232b
+~1113 0317dda45f9aeec3|                                                        |
+@@ -952,2 +1337,2
+- baf464b9203dd155
+- 220bd30fa90f7782
+~1115 2c978774c38173c3|                                                        |
+~1116 2be3f7378f376ed4|                                                            |
+@@ -955,17 +1340,2
+- 38307ede91ec4b56
+- 0885c32873265eba
+- e3b0c44298fc1c14
+- c7785302a117c0ec
+- e200b23f1d334b04
+- ebf8f16ed62d0b89
+- 9e61a2de5b4514df
+- d6aaa5b646bc2a11
+- 7b5ed8ada9c977a3
+- aac8e6ec45ba897f
+- 0dd555a04f9484c0
+- b27d927de2ffeb1a
+- e9cdead9dc237877
+- c8995e45d4e35115
+- e3b0c44298fc1c14
+- 5f357734e2081726
+- d174551baceae39b
+~1118 63edf8cd6fe65d2c|                                                            |
+~1119 92cb9938bbe701eb|                                                                |
+@@ -974,8 +1344,4
+- 9b97bf8921d23461
+- c7785302a117c0ec
+- bc071d6f2825da84
+- e9cdead9dc237877
+- c8995e45d4e35115
+- e3b0c44298fc1c14
+- 5f357734e2081726
+- d174551baceae39b
+~1122 7d03fea98eda5aca|                                                            |
++
+~1124 4cbe5b8cd6794d49|                                                            |
+~1119 92cb9938bbe701eb|                                                                |
+@@ -987,26 +1353,6
+- 50984fd031fe4fad
+- 65deb2fd9c112601
+- fe5550f1834894f1
+- e6cb24d16670ec88
+- 665b9aab084f8b0b
+- e3b0c44298fc1c14
+- f16f05889aef7aaa
+- e72de2aea27306bb
+- e3b0c44298fc1c14
+- 2f48335692fbbcb0
+- 2fbd61e99d93c5d6
+- 6924854707f1f33a
+- 676523c93d688c17
+- 9085be2ceb3752b4
+- 768120142ed89e5f
+- 96e66ef0956293d2
+- 1ec96574747b6d34
+- 7234854edc2bbfda
+- e3b0c44298fc1c14
+- b0cdb7d3de5bb7fb
+- d4f0564b5ba92ded
+- 0ae4dde9a671f363
+- cd6f698b6b32d49f
+- 5040775eb1b9780c
+- 7234854edc2bbfda
+- 4cd654dac74c232b
+~1131 41e0483fce356ca1|                                                |
+~1132 d2882134f9293dd9|                                                    |
+~1133 a227cf6053e418c7|                                                    |
+~1134 06cb9d0661f43d49|                                                    |
+~1135 e5f1e3570fd88fe4|                                                    |
++                                                }
+@@ -1014,3 +1360,2
+- 9bbeb26f9d97a9ed
+- ec628cdc41d0e7d2
+- a0c3f41437fae24b
+~1138 eee4f0406afc3140|                                                |
+~1139 559d405ab37467d9|                                                    |
+@@ -1018,1 +1363,4
+- 0eebc7f4505ff120
+~1141 a18537e91d62cf85|                                                    |
+~1142 192b88920085cf5c|                                                    |
+~1143 fe424fdc8dbd05d7|                                                    |
+~1144 ff6915d901782498|                                                    |
+@@ -1020,3 +1368,4
+- 663f90e71e406f10
+- 24d8ea4af26f96f3
+- 7234854edc2bbfda
+~1146 573d8b6f45058c62|                                                    |
+~1147 11d4d2e38024064f|                                                        |
++                                                    }
++                                                }
+@@ -1024,1 +1373,1
+- d0a41c2ccbcef108
+~1151 7cefdf1e8ea4f813|                                                |
+@@ -1026,2 +1375,7
+- e164d3982db1f56f
+- 0ec304fd64e67ee5
+~1153 bd1736ff510eac15|                                                |
+~1154 e205e120cafc63bc|                                                    |
+~1155 e983169d372ba2ee|                                                        |
+~1156 637deb33e42b827f|                                                        |
+~1157 480f9bf2a858c06b|                                                        |
+~1158 6a83bcdb24a51576|                                                        |
+~1159 8932643693791aa6|                                                        |
+@@ -1029,3 +1383,11
+- 44372856dc229f94
+- 54fd47a60e26f113
+- 0ccaed5d6d5182b7
+~1161 210681b50cebf23b|                                                        |
+~1162 57d6caf7718121c5|                                                        |
+~1163 8a181e2a861f87a8|                                                        |
+~1164 dacbcafdb923a6b8|                                                        |
+~1165 e19d19d9ea9e388c|                                                        |
+~1166 0107db7eb463e606|                                                        |
+~1167 2a0590db997b4656|                                                        |
+~1168 654e6c421d629d72|                                                        |
+~1169 cd4a03021575e5d9|                                                        |
+~1170 5f94d54751c5be9f|                                                        |
++                                                        int i = 0;
+@@ -1033,3 +1395,1
+- f7cbb89ee04886c2
+- 54fd47a60e26f113
+- 0ccaed5d6d5182b7
+~1173 f9ccf40fbb5f94fd|                                                        |
+@@ -1037,8 +1397,2
+- 17955f86146e59b9
+- 4a83c20dc1853f83
+- fcc284a0338dc7e0
+- 27f2a399d77fb550
+- 9afcf8bd3a69cbe0
+- 725e71837ee57e3c
+- e1e9da94ee284472
+- d8b1a1e67e5b901f
+~1175 a7f73e0f911fac67|                                                        |
+~1176 3dd001a7981b0f98|                                                            |
+@@ -1046,4 +1400,2
+- b77e26f0c6b8d63a
+- 7d9309d6fa22b1b1
+- 0ccaed5d6d5182b7
+- 7234854edc2bbfda
+~1178 1d2bf7d5d09e3b95|                                                            |
+~1179 b46528bb4aa80359|                                                                |
+@@ -1051,8 +1403,1
+- 209e2e760e1ede9a
+- 92614df3eac1cf41
+- 49644336f1a86a14
+- ad57c6b8a94b8306
+- 3cf3da9b4dceead0
+- 10cd3a0f3fe48d9b
+- 6011943b71999dda
+- 0ccaed5d6d5182b7
+~1181 4c6fbaf718e956b5|                                                                |
+@@ -1060,3 +1405,2
+- 28168c6d5b860ae6
+- b33a7b3495e1fdf9
+- 7234854edc2bbfda
+~1183 f318d4ea5d8e079d|                                                                |
+~1184 c4ad84cda480adbd|                                                                |
+@@ -1064,3 +1408,2
+- 099845ec81fe5dc2
+- 28168c6d5b860ae6
+- 7234854edc2bbfda
+~1186 89148af8889cd99d|                                                                |
+~1187 e077d45589ad6e1f|                                                                |
+@@ -1068,5 +1411,3
+- 6a92d485fd163bcb
+- 30dcf82b602392d5
+- 0bfd46b78463edbc
+- 5c5093affee02948
+- 7234854edc2bbfda
+~1189 3f7190e989b5a765|                                                                |
++                                                                    turn -= 3;
++                                                                }
+@@ -1074,1 +1415,3
+- fef11ea2d3e3db87
+~1193 979dc30893e4424e|                                                                |
++                                                                    turn = -1;
++                                                                }
+@@ -1076,2 +1419,1
+- 042f64205853c09d
+- 8dc11dc1c863eccc
+~1197 4e2f21d75275743b|                                                                |
+@@ -1079,4 +1421,3
+- 1db2aeaf92eaba5b
+- 19fb485fd917ab99
+- 84aa0498628c7c95
+- e0b0a9da8a8c83de
+~1199 28120599106a77f8|                                                                |
+~1200 226abbb4095b88b9|                                                                |
+~1201 d52598d7b5d75a75|                                                                |
+@@ -1086,2 +1427,3
+- 24e2842c2997c010
+- b245c6fbfcd01fa2
+~1205 65cafb9636b79e01|                                                        |
+~1206 316260ab7451c89b|                                                            |
+~1207 ba6fac591f15d155|                                                                |
+@@ -1089,4 +1431,2
+- 1db2aeaf92eaba5b
+- 19fb485fd917ab99
+- 84aa0498628c7c95
+- 7bf2ae9e36189fa5
+~1209 7486bb82ee844095|                                                                |
+~1201 d52598d7b5d75a75|                                                                |
+@@ -1096,78 +1436,4
+- f0fc0be1768bdc4c
+- 80bdf640bf82c082
+- 32e6640db95750ae
+- 6a57d05e5d9f36b1
+- 092fab5313668ea4
+- 5a1d167e26526e81
+- 8d8aa1b871560797
+- dadcb2652dfc9d60
+- 6d01ec9057ec6318
+- 672238278b302573
+- b989c03bc69b0eca
+- 0ea721dac7da00b0
+- 6a7444a87f16e21f
+- e3b0c44298fc1c14
+- d86fb071bd3c50f4
+- a60e656851892a5d
+- e3b0c44298fc1c14
+- 0317dda45f9aeec3
+- e3b0c44298fc1c14
+- 2c978774c38173c3
+- 2be3f7378f376ed4
+- e3b0c44298fc1c14
+- 63edf8cd6fe65d2c
+- 92cb9938bbe701eb
+- fce2be0dfd35fa7d
+- cdffae8485dec392
+- 7d03fea98eda5aca
+- e3b0c44298fc1c14
+- 4cbe5b8cd6794d49
+- 92cb9938bbe701eb
+- fce2be0dfd35fa7d
+- 0fbd69896b2a8e7d
+- d8b1a1e67e5b901f
+- 0ccaed5d6d5182b7
+- e3b0c44298fc1c14
+- 41e0483fce356ca1
+- d2882134f9293dd9
+- a227cf6053e418c7
+- 06cb9d0661f43d49
+- e5f1e3570fd88fe4
+- 0ccaed5d6d5182b7
+- e3b0c44298fc1c14
+- eee4f0406afc3140
+- 559d405ab37467d9
+- e3b0c44298fc1c14
+- a18537e91d62cf85
+- 192b88920085cf5c
+- fe424fdc8dbd05d7
+- ff6915d901782498
+- e3b0c44298fc1c14
+- 573d8b6f45058c62
+- 11d4d2e38024064f
+- d8b1a1e67e5b901f
+- 0ccaed5d6d5182b7
+- e3b0c44298fc1c14
+- 7cefdf1e8ea4f813
+- e3b0c44298fc1c14
+- bd1736ff510eac15
+- e205e120cafc63bc
+- e983169d372ba2ee
+- 637deb33e42b827f
+- 480f9bf2a858c06b
+- 6a83bcdb24a51576
+- 8932643693791aa6
+- e3b0c44298fc1c14
+- 210681b50cebf23b
+- 57d6caf7718121c5
+- 8a181e2a861f87a8
+- dacbcafdb923a6b8
+- e19d19d9ea9e388c
+- 0107db7eb463e606
+- 2a0590db997b4656
+- 654e6c421d629d72
+- cd4a03021575e5d9
+- 5f94d54751c5be9f
+- 3555f353fc5669e7
+- e3b0c44298fc1c14
+- f9ccf40fbb5f94fd
+~1214 f2dc6449d49b7be4|                                                        |
+~1215 e3325e40b53dab4a|                                                        |
+~1216 72da8a2eb65e43b3|                                                        |
++                                                        int mode = 1;
+@@ -1175,29 +1441,3
+- a7f73e0f911fac67
+- 3dd001a7981b0f98
+- e3b0c44298fc1c14
+- 1d2bf7d5d09e3b95
+- b46528bb4aa80359
+- e3b0c44298fc1c14
+- 4c6fbaf718e956b5
+- e3b0c44298fc1c14
+- f318d4ea5d8e079d
+- c4ad84cda480adbd
+- e3b0c44298fc1c14
+- 89148af8889cd99d
+- e077d45589ad6e1f
+- e3b0c44298fc1c14
+- 3f7190e989b5a765
+- fb73981b962d43a1
+- 3a341b9e7fb38da3
+- e3b0c44298fc1c14
+- 979dc30893e4424e
+- ecc2b702cd01641b
+- 3a341b9e7fb38da3
+- e3b0c44298fc1c14
+- 4e2f21d75275743b
+- e3b0c44298fc1c14
+- 28120599106a77f8
+- 226abbb4095b88b9
+- d52598d7b5d75a75
+- fce2be0dfd35fa7d
+- 0fbd69896b2a8e7d
+=1064 099845ec81fe5dc2
++                                                            mode = 8;
++                                                        }
+@@ -1205,3 +1445,2
+- 65cafb9636b79e01
+- 316260ab7451c89b
+- ba6fac591f15d155
++                                                        colPolyNum += CoopBodyWalls(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
+~1223 adbcc3a6102ba40c|                                                        |
+@@ -1209,4 +1448,3
+- 7486bb82ee844095
+- d52598d7b5d75a75
+- fce2be0dfd35fa7d
+- 0fbd69896b2a8e7d
+~1225 5a70b7a8fd14c345|                                                        |
+~1226 6cd68eeb9acb48dd|                                                            |
++                                                        }
+@@ -1214,4 +1452,3
+- f2dc6449d49b7be4
+- e3325e40b53dab4a
+- 72da8a2eb65e43b3
+- 8317248843326849
+~1229 a157bbaacc240649|                                                        |
+~1230 70bbadb66277bd64|                                                        |
+~1231 1d07cc7e1eb021ee|                                                        |
+@@ -1219,3 +1456,3
+- 24106f8a492b5af7
+- b676460d7b137050
+- 0fbd69896b2a8e7d
+~1233 062536b4f2c66c82|                                                        |
+~1234 b7de6a61b646b232|                                                            |
++                                                        }
+@@ -1223,1 +1460,1
+- adbcc3a6102ba40c
+~1237 9b184343c1adeafa|                                                        |
+@@ -1225,3 +1462,6
+- 5a70b7a8fd14c345
+- 6cd68eeb9acb48dd
+- 0fbd69896b2a8e7d
+~1239 8213317035b8cca7|                                                        |
+=1070 0bfd46b78463edbc
+~1241 be054eb9952988cb|                                                            |
+~1242 789d050a3b686079|                                                            |
+~1243 05a71605fb5bd836|                                                            |
++                                                        }
+@@ -1229,3 +1469,32
+- a157bbaacc240649
+- 70bbadb66277bd64
+- 1d07cc7e1eb021ee
+~1246 f22d39194b6c5ced|                                                        |
+~1247 41ff571a469055ba|                                                            |
++                                                        }
++                                                    } else {
+~1155 e983169d372ba2ee|                                                        |
+~1156 637deb33e42b827f|                                                        |
+~1158 6a83bcdb24a51576|                                                        |
+~1159 8932643693791aa6|                                                        |
+~1254 f6d53a79dfddbd02|                                                        |
++
+~1161 210681b50cebf23b|                                                        |
+~1162 57d6caf7718121c5|                                                        |
+~1163 8a181e2a861f87a8|                                                        |
+~1164 dacbcafdb923a6b8|                                                        |
+~1165 e19d19d9ea9e388c|                                                        |
+~1166 0107db7eb463e606|                                                        |
+~1167 2a0590db997b4656|                                                        |
+~1168 654e6c421d629d72|                                                        |
+~1173 f9ccf40fbb5f94fd|                                                        |
++
+~1266 49a18bbb97e78fad|                                                        |
+~1267 d6fd29a8873abedd|                                                            |
+~1268 9de1be8eb1ec922a|                                                                |
+~1269 fe1296a3fb37a9a9|                                                                |
++                                                                                            .parts_no;
++
+~1272 38147791b48a2aeb|                                                                |
+~1273 cea40e636a85d820|                                                                |
++
++                                                                if (DunStepOwnsFrame() && selectMapNo == DUNGEON_GALLERY_OF_TIME && parts_no >= 0x28 && parts_no < 0x2C) { // (root1 step 3: the map's, once a tick)
+~1276 41b9cced654c1d1a|                                                                    |
++                                                                }
+@@ -1233,3 +1502,6
+- 062536b4f2c66c82
+- b7de6a61b646b232
+- 0fbd69896b2a8e7d
++                                                                // coop-wave3: the cells near him (his collision's own place, as player 2's pass picks
++                                                                // hers), not near the camera this copy draws: each player's camera is its own.
++                                                                if (collision != nullptr && coop::CollisionCellNear(x, z, pos, cell->camera_dist,
++                                                                                                                    selectMapNo == DUNGEON_GALLERY_OF_TIME && parts_no >= 0x28 && parts_no < 0x2C)) {
+~1280 5693639563545d45|                                                                    |
+~1281 999142fe0d6b1ac4|                                                                    |
+@@ -1237,1 +1509,2
+- 9b184343c1adeafa
+~1283 22624711d743bfbf|                                                                    |
++                                                                    turn += base;
+@@ -1239,5 +1512,2
+- 8213317035b8cca7
+- 0019dba2b0687f48
+- be054eb9952988cb
+- 789d050a3b686079
+- 05a71605fb5bd836
+~1189 3f7190e989b5a765|                                                                    |
++                                                                        turn -= 3;
+@@ -1246,56 +1516,2
+- f22d39194b6c5ced
+- 41ff571a469055ba
+- 0fbd69896b2a8e7d
+- 139705e7dc6978fe
+- e983169d372ba2ee
+- 637deb33e42b827f
+- 6a83bcdb24a51576
+- 8932643693791aa6
+- f6d53a79dfddbd02
+- e3b0c44298fc1c14
+- 210681b50cebf23b
+- 57d6caf7718121c5
+- 8a181e2a861f87a8
+- dacbcafdb923a6b8
+- e19d19d9ea9e388c
+- 0107db7eb463e606
+- 2a0590db997b4656
+- 654e6c421d629d72
+- f9ccf40fbb5f94fd
+- e3b0c44298fc1c14
+- 49a18bbb97e78fad
+- d6fd29a8873abedd
+- 9de1be8eb1ec922a
+- fe1296a3fb37a9a9
+- 3f8a1f8fc52646fc
+- e3b0c44298fc1c14
+- 38147791b48a2aeb
+- cea40e636a85d820
+- e3b0c44298fc1c14
+- a3ac51050146222f
+- 41b9cced654c1d1a
+- 3a341b9e7fb38da3
+- e3b0c44298fc1c14
+- 1cdcc6cf4b15e2f7
+- 5693639563545d45
+- 999142fe0d6b1ac4
+- e3b0c44298fc1c14
+- 22624711d743bfbf
+- 0668d0fa6e577dcb
+- e3b0c44298fc1c14
+- 508fbea37c394db8
+- 0e875e0bc038da71
+- 5a036f9e0c21d880
+- e3b0c44298fc1c14
+- a881ee85a96c4129
+- e6338079c7638c21
+- 5a036f9e0c21d880
+- e3b0c44298fc1c14
+- 343b897c2af71ba4
+- e3b0c44298fc1c14
+- a45553f520bd6135
+- 94384ace94d50f54
+- 84102853299fd8cf
+- 307ec28543c740d8
+- 3a341b9e7fb38da3
+- fce2be0dfd35fa7d
+~1193 979dc30893e4424e|                                                                    |
++                                                                        turn = -1;
+@@ -1304,3 +1520,1
+- 6af1bc19273cf6b2
+- df779effd8d4f380
+- ba6fac591f15d155
+~1197 4e2f21d75275743b|                                                                    |
+@@ -1308,8 +1522,7
+- 4106cd8a5e727d59
+- d52598d7b5d75a75
+- fce2be0dfd35fa7d
+- 0fbd69896b2a8e7d
+- e3b0c44298fc1c14
+- f2dc6449d49b7be4
+- 72da8a2eb65e43b3
+- 8317248843326849
+~1199 28120599106a77f8|                                                                    |
+~1297 94384ace94d50f54|                                                                    |
+~1298 84102853299fd8cf|                                                                    |
+~1299 307ec28543c740d8|                                                                                      |
++                                                                }
++                                                            }
++                                                        }
+@@ -1317,3 +1530,3
+- 24106f8a492b5af7
+- b676460d7b137050
+- 0fbd69896b2a8e7d
+~1304 6af1bc19273cf6b2|                                                        |
+~1305 df779effd8d4f380|                                                            |
+~1207 ba6fac591f15d155|                                                                |
+@@ -1321,1 +1534,4
+- adbcc3a6102ba40c
+~1308 4106cd8a5e727d59|                                                                |
+~1201 d52598d7b5d75a75|                                                                |
++                                                            }
++                                                        }
+@@ -1323,3 +1539,3
+- 5a70b7a8fd14c345
+- 6cd68eeb9acb48dd
+- 0fbd69896b2a8e7d
+~1214 f2dc6449d49b7be4|                                                        |
+~1216 72da8a2eb65e43b3|                                                        |
++                                                        int mode = 1;
+@@ -1327,3 +1543,3
+- a157bbaacc240649
+- 70bbadb66277bd64
+- 1d07cc7e1eb021ee
+=1064 099845ec81fe5dc2
++                                                            mode = 8;
++                                                        }
+@@ -1331,3 +1547,2
+- 062536b4f2c66c82
+- b7de6a61b646b232
+- 0fbd69896b2a8e7d
++                                                        colPolyNum += CoopBodyWalls(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
+~1223 adbcc3a6102ba40c|                                                        |
+@@ -1335,1 +1550,3
+- 9b184343c1adeafa
+~1225 5a70b7a8fd14c345|                                                        |
+~1226 6cd68eeb9acb48dd|                                                            |
++                                                        }
+@@ -1337,6 +1554,3
+- 8213317035b8cca7
+- 0019dba2b0687f48
+- be054eb9952988cb
+- 789d050a3b686079
+- 05a71605fb5bd836
+- 0fbd69896b2a8e7d
+~1229 a157bbaacc240649|                                                        |
+~1230 70bbadb66277bd64|                                                        |
+~1231 1d07cc7e1eb021ee|                                                        |
+@@ -1344,9 +1558,3
+- f22d39194b6c5ced
+- 41ff571a469055ba
+- 0fbd69896b2a8e7d
+- d8b1a1e67e5b901f
+- 84aa0498628c7c95
+- fcdfb1930de9f74c
+- 9494569aceb2bbfb
+- 854b817550906fb3
+- 0ccaed5d6d5182b7
+~1233 062536b4f2c66c82|                                                        |
+~1234 b7de6a61b646b232|                                                            |
++                                                        }
+@@ -1354,7 +1562,1
+- 5b91419b8a7c2733
+- 024eccf19e0a75f0
+- 3c2c33e0e38feebc
+- 03cbda2280fbc4a3
+- 84aa0498628c7c95
+- 2015d7b426454af2
+- 745d74488000d0b6
+~1237 9b184343c1adeafa|                                                        |
+@@ -1362,1 +1564,6
+- 82257a3db4d5348b
+~1239 8213317035b8cca7|                                                        |
+=1070 0bfd46b78463edbc
+~1241 be054eb9952988cb|                                                            |
+~1242 789d050a3b686079|                                                            |
+~1243 05a71605fb5bd836|                                                            |
++                                                        }
+@@ -1364,4 +1571,9
+- 8581ea8d776310d0
+- b214524ff18f79e2
+- fa2c0a24c377bd60
+- dffe061cc55bfbe9
+~1246 f22d39194b6c5ced|                                                        |
+~1247 41ff571a469055ba|                                                            |
++                                                        }
++                                                    }
++                                                } else {
+~1349 fcdfb1930de9f74c|                                                    |
+~1350 9494569aceb2bbfb|                                                    |
+~1351 854b817550906fb3|                                                    |
++                                                }
+@@ -1369,5 +1581,10
+- 92dc3a328eac3ac2
+- 4937abba34621847
+- 0fbd69896b2a8e7d
+- d8b1a1e67e5b901f
+- 0ccaed5d6d5182b7
++                                                if (!DunStepRuns(DUN_STEP_FEEDBACK)) {
++                                                    // (root1 step 3: a body's footsteps and hum are co-op's voices)
++                                                } else if (UserStatus->cur_chara != CHARA_OSMOND) {
+~1355 024eccf19e0a75f0|                                                    |
+~1356 3c2c33e0e38feebc|                                                    |
+~1357 03cbda2280fbc4a3|                                                    |
++                                                } else {
++                                                    // (pt4-osmondsound, Jep's playtest 4 #10: the hum went on alone over the held world; coop-wr-hold:
++                                                    // this step stands under the hold as retail's pause stands it, the hum's count with it, above.)
++                                                    DunStepHumCount++;
+@@ -1375,11 +1592,4
+- 849accd3821d4e5d
+- 3efb3cbccd4c1826
+- 59057785654b1b5b
+- ea37439e8ceab34f
+- c9689d748224aa62
+- f42b5cf86b87b376
+- 735425b31fb69988
+- bda414227cc6c0b6
+- 84aa0498628c7c95
+- 8766eaf218d587cb
+- 738da13312db5c02
++                                                    if (DunStepHumCount >= 5) {
++                                                        SndSeSeqPlayStop(0x1CC, 5, DunStepHumId);
++                                                        DunStepHumCount = 0;
++                                                        DunStepHumId++;
+@@ -1387,3 +1597,5
+- f6614e705db94fdd
+- 26f864f563a191e4
+- d8b1a1e67e5b901f
++                                                        if (DunStepHumId >= 0xA) {
++                                                            DunStepHumId = 0;
++                                                        }
++                                                    }
++                                                }
+@@ -1391,2 +1603,13
+- 6389136a732b6693
+- 9e64a240775db055
++                                                if (DunStepRuns(DUN_STEP_EVENTS) && pos[1] <= -30.0f && selectMapNo == DUNGEON_DIVINE_BEAST_CAVE) { // (root1 step 3: a body's script restart: later)
+~1376 3efb3cbccd4c1826|                                                    |
+~1377 59057785654b1b5b|                                                    |
++                                                    if (DunStepAsks(GAME_TASK_SCRIPT_RESTART)) { // (root1 step 1)
+~534 d9f1e3e4bb82b4c0|                                                        |
+~1379 c9689d748224aa62|                                                        |
+~542 a91f94934f3232c8|                                                        |
+~537 71cb5e1c16198a16|                                                        |
+~664 4ee9f5991d738037|                                                        |
++                                                    }
++                                                } else {
++                                                    if (DunStepRuns(DUN_STEP_FEEDBACK) && CharaMain.motion_type.state.time >= static_cast<float>(0x12F) && CharaMain.motion_type.state.time <= 318.0f) {
+~1385 738da13312db5c02|                                                        |
+@@ -1394,1 +1617,3
+- df2fe12f3eec39f2
+~1387 f6614e705db94fdd|                                                        |
+~1388 26f864f563a191e4|                                                        |
++                                                    }
+@@ -1396,3 +1621,2
+- 947fe432dfdd8f1e
+- 9450a84c38721463
+- 0fbd69896b2a8e7d
++                                                    if (DunStepRuns(DUN_STEP_FEEDBACK) && BtActStatus.movement_locked == 0) { // (root1 step 3: the dust pool is 8 puffs)
++                                                        int dust = 0;
+@@ -1400,3 +1624,1
+- a051bdf16dce9c37
+- 9450a84c38721463
+- 0fbd69896b2a8e7d
+~1394 df2fe12f3eec39f2|                                                        |
+@@ -1404,3 +1626,3
+- 8723dacd3717d1cb
+- 9450a84c38721463
+- 0fbd69896b2a8e7d
+~1396 947fe432dfdd8f1e|                                                        |
++                                                            dust = 1;
++                                                        }
+@@ -1408,3 +1630,3
+- 0b2e28daa096ec2b
+- 9450a84c38721463
+- 0fbd69896b2a8e7d
+~1400 a051bdf16dce9c37|                                                        |
++                                                            dust = 1;
++                                                        }
+@@ -1412,13 +1634,3
+- d940cc1ad0200eab
+- e160202319e6720f
+- 2c4f47ddfcbe48cb
+- ab924db5cf3d16e4
+- 3a341b9e7fb38da3
+- e3b0c44298fc1c14
+- a2abac679737efbf
+- ab924db5cf3d16e4
+- 3a341b9e7fb38da3
+- fe4b20e0aff4de01
+- e4942c4a53f1fbf3
+- fce2be0dfd35fa7d
+- 0fbd69896b2a8e7d
+~1404 8723dacd3717d1cb|                                                        |
++                                                            dust = 1;
++                                                        }
+@@ -1426,2 +1638,3
+- 3d6f920ffe5145e2
+- c79063b898e1cebd
+~1408 0b2e28daa096ec2b|                                                        |
++                                                            dust = 1;
++                                                        }
+@@ -1429,1 +1642,5
+- 95546f185b929c31
+~1412 d940cc1ad0200eab|                                                        |
+~1413 e160202319e6720f|                                                            |
+~1414 2c4f47ddfcbe48cb|                                                                |
++                                                                    dust = 1;
++                                                                }
+@@ -1431,4 +1648,2
+- d0646d5fa519fecb
+- fdc46b4390c7bcd6
+- fce2be0dfd35fa7d
+- 0fbd69896b2a8e7d
+~1418 a2abac679737efbf|                                                                |
++                                                                    dust = 1;
+@@ -1435,0 +1651,4
++                                                            } else {
++                                                                dust = 0;
++                                                            }
++                                                        }
+@@ -1437,2 +1656,2
+- 3c8c99b86effcc55
+- 526fab18af1fd9c9
+~1426 3d6f920ffe5145e2|                                                        |
+~1427 c79063b898e1cebd|                                                            |
+@@ -1440,1 +1659,1
+- 020899c1ac1c5d05
+~1429 95546f185b929c31|                                                            |
+@@ -1442,3 +1661,5
+- 62225c08f780adb0
+- 98f821e497b794d4
+- d8b1a1e67e5b901f
+=1354 5b91419b8a7c2733
+~1432 fdc46b4390c7bcd6|                                                                |
++                                                            }
++                                                        }
++                                                    }
+@@ -1446,1 +1667,6
+- 4b5f63099898e797
++                                                    if (DunStepRuns(DUN_STEP_HITS)) { // (root1 step 3: a body's spring is co-op's)
+~1437 3c8c99b86effcc55|                                                        |
++                                                    }
++                                                    if (DunStepOwnsFrame()) { // (root1 step 1: the camera is the frame's)
++                                                        // coop-wave3 part 2: his camera turns by his own controller as read now on his copy (coop::CameraRX ...), the agreed pad elsewhere
++                                                        float turn = MouseLookTurn(NowCamera__3, 0.04f, coop::CameraRX(0, GamePad.GetRXf()));
+@@ -1448,4 +1674,1
+- 37f89a82ff192dea
+- 413a0b0ad817b0f1
+- 1bb707c722b48e11
+- 0fbd69896b2a8e7d
++                                                        NowCamera__3->AddHeight(-MouseLookRise(NowCamera__3, coop::CameraRY(0, GamePad.GetRYf()), 30.0f));
+@@ -1453,4 +1676,3
+- 7ad0150522de2370
+- 2dc7659dc11ecf6f
+- 0fbd69896b2a8e7d
+- d8b1a1e67e5b901f
+~1442 62225c08f780adb0|                                                        |
+~1443 98f821e497b794d4|                                                            |
++                                                        }
+@@ -1458,2 +1680,1
+- 0ea3828c8853c9f3
+- 33b1634db2babe8c
+~1446 4b5f63099898e797|                                                        |
+@@ -1461,3 +1682,4
+- 8efe4f8bb7e2c0eb
+- ab78d9659596aca4
+- d8b1a1e67e5b901f
+=955 38307ede91ec4b56
++                                                            if (coop::CameraOn(0, GamePad.On(PAD_R1), coop::kCameraR1) != 0) {
+~1450 1bb707c722b48e11|                                                                |
++                                                            }
+@@ -1465,7 +1687,4
+- 469821868ce49c58
+- 2c45564b7f15e2cf
+- 8dc140f89e17584d
+- 7e6fe96406e618a4
+- d5f8fb3c72a48dc2
+- 7cc5847d830d6704
+- 7997860b1385e05f
++                                                            if (coop::CameraOn(0, GamePad.On(PAD_L1), coop::kCameraL1) != 0) {
+~1454 2dc7659dc11ecf6f|                                                                |
++                                                            }
++                                                        }
+@@ -1473,3 +1692,2
+- 3662611f0dfe4dc9
+- ba8dd6aa58ce9da8
+- 0fbd69896b2a8e7d
++                                                        if (coop::CameraOn(0, GamePad.On(PAD_L2), coop::kCameraL2) != 0) {
+~388 88264f8b565323e9|                                                            |
+@@ -1477,6 +1695,4
+- 602da909e33960e9
+- 5e3529e2d4564b02
+- 0af62a81a5094480
+- 88e16dc88a1918c4
+- 0fc3dcfab27df13d
+- dfa8eda2853c1a7f
+~390 06aa1e973a606082|                                                            |
+~391 22fcc5cfa6992a23|                                                            |
++                                                        }
++                                                    }
+@@ -1484,4 +1700,17
+- cf87d71b84f7e011
+- 13a1e880925e9195
+- 3aa6343cfd92078a
+- 0fbd69896b2a8e7d
++                                                    // coop-fpsound (the developer's rc5b playtest, 11-19): a player lying down (the co-op down) has no first-person
++                                                    // view, as hers (PartnerFirstPerson) and as retail's dead player (GAME_TASK_DEAD never reads R2). In
++                                                    // it his down was not stepped: his body stood up, turned with his look on the way out, and his lock
++                                                    // held player 2's step. DC_COOP_MUTATE=down_eye (twin): his R2 opens it, as before.
++                                                    if (DunStepRuns(DUN_STEP_EVENTS) && GamePad.Down(PAD_R2) != 0 && BtActStatus.recoil_frames == 0 && BtActStatus.action_busy == 0 &&
++                                                        (!coop::PlayerLiesDown() || coop::Mutated("down_eye"))) {
++                                                        if (DunStepAsks(CoopEyeTask())) { // (root1 step 1: a body's first-person view is its ask)
+~1466 2c45564b7f15e2cf|                                                            |
+~1467 8dc140f89e17584d|                                                            |
+~1468 7e6fe96406e618a4|                                                            |
+~1469 d5f8fb3c72a48dc2|                                                            |
+~1470 7cc5847d830d6704|                                                            |
+~1471 7997860b1385e05f|                                                            |
++
+~1473 3662611f0dfe4dc9|                                                            |
+~1474 ba8dd6aa58ce9da8|                                                                |
++                                                            }
+@@ -1489,3 +1718,6
+- 76b316f2431ea108
+- 139705e7dc6978fe
+- 23e8fe99c00da230
+~681 c2073e2eb01f6447|                                                            |
+=730 102fdf59273fd960
+~493 15e12e22b5b3bd75|                                                            |
+~685 964808cd605c8bb6|                                                            |
+=1103 dadcb2652dfc9d60
+~688 ee6f8a6aca111b69|                                                            |
+@@ -1493,3 +1725,4
+- d3fc4c0ced49623d
+- be7dd1ec94434e1b
+- 0fbd69896b2a8e7d
+~1484 cf87d71b84f7e011|                                                            |
+~1485 13a1e880925e9195|                                                                |
+~1486 3aa6343cfd92078a|                                                                |
++                                                            }
+@@ -1497,29 +1730,8
+- 400c3d819aaf10d3
+- c6c9f472378acb9d
+- 55e7a94de942e77c
+- d86ef0bec353b387
+- a45232d3f005021e
+- 904e5cd357055b15
+- e3b0c44298fc1c14
+- 1b35d64b4d73cb88
+- 3e3688b42cb4275d
+- 8813d5d5f995dfbc
+- ef30da9b924374a7
+- a23dd7c2954d6ca1
+- e3b0c44298fc1c14
+- 7c62a09f2fc6d897
+- 65fedec849adb02f
+- 9267afaf1943d5fd
+- 76e0361810987091
+- ad365d73fd9bc612
+- 8cd43a6df6ffa009
+- e3b0c44298fc1c14
+- c065afb819bb87db
+- a2c807dc141386fa
+- fce2be0dfd35fa7d
+- e3b0c44298fc1c14
+- 0c536405e9740d63
+- 3f8fdd06b954b224
+- 4e53760888e0ae37
+- 4ca52d668c14e8ee
+- 0fbd69896b2a8e7d
++                                                            gameTask = CoopEyeTask(); // coop-wave1a: his view is his row (viewMode__2)
++                                                        }
++                                                    } else {
+~1491 23e8fe99c00da230|                                                        |
++
+~1493 d3fc4c0ced49623d|                                                        |
+~1494 be7dd1ec94434e1b|                                                            |
++                                                        }
+@@ -1527,6 +1739,23
+- 2b485324b8814cf4
+- bf9b7986bbcc80bb
+- 69963d0c2a689826
+- 56446783ffa09350
+- 79ce6f74b82c4f76
+- b64a2ccf836ddaef
+~1497 400c3d819aaf10d3|                                                        |
++                                                        if (DunStepOwnsFrame()) { // (root1 step 1: the camera's follow is the frame's)
+~1498 c6c9f472378acb9d|                                                            |
+~1499 55e7a94de942e77c|                                                            |
+~1500 d86ef0bec353b387|                                                            |
+~1501 a45232d3f005021e|                                                            |
+~1502 904e5cd357055b15|                                                            |
++
+~219 76ab04dde6b74077|                                                            |
+~1505 3e3688b42cb4275d|                                                                |
+~1506 8813d5d5f995dfbc|                                                                                            |
+~1507 ef30da9b924374a7|                                                                |
+~421 01cef98dc039b99b|                                                                |
++
+~423 422300ec579080e8|                                                                |
+~1511 65fedec849adb02f|                                                                |
+~1512 9267afaf1943d5fd|                                                                |
+~1513 76e0361810987091|                                                                |
+~1514 ad365d73fd9bc612|                                                                |
+~1515 8cd43a6df6ffa009|                                                                |
++
+~1517 c065afb819bb87db|                                                                |
++                                                                    dist = 20.0f;
+@@ -1533,0 +1763,5
++
+~1521 0c536405e9740d63|                                                                |
+~1522 3f8fdd06b954b224|                                                                |
+~1523 4e53760888e0ae37|                                                                |
+~1524 4ca52d668c14e8ee|                                                                |
+@@ -1534,0 +1769,7
++
+~1527 2b485324b8814cf4|                                                            |
+~1528 bf9b7986bbcc80bb|                                                            |
+~1529 69963d0c2a689826|                                                            |
+~346 f3737c81b5fd8cd9|                                                            |
+~1531 79ce6f74b82c4f76|                                                            |
+~1532 b64a2ccf836ddaef|                                                            |
+@@ -1546,0 +1788,229
++        }
++    }
++}
++
++// root1 step 3 (v0.4 root 1: every body through retail's player step): a body's move by the game's player's own step. Co-op's walk
++// (coop_core.cpp Walk) calls it with the body swapped in (coop::ActorSwap: CharaMain, CharaFrame, GamePad, the member and the step's
++// state are the body's), and DunPlayerStep runs the areas given alone (DUN_STEP_MOVE now): retail's stick, goo, freeze, run, turn,
++// walk motion, walls, floor and fall, for every player. What co-op's body code still does itself goes in as retail's own state: the
++// lock (the strafe's pace, the monsters' check), the swing (its step held as a swing holds it), the blow (blowVelo) and the leap
++// (the jump's speed); its place, velocity and stick in, its place, velocity, motion and the rest out.
++// root1 step 5a: the guard (DUN_STEP_GUARD: retail's R1 lines, by the body's own pad and lock) is the body's own state between
++// ticks, its BtActStatus action_on 6 (the swap set): it goes in as it stood (a swing or a blow drops it), out as the step left it
++// (move.guard: its stage, action_no 8 up, 9 held, 10 down), with the motion change's blend as motionDrive takes it (move.cut:
++// driveNoInterpolate, spent here as motionDrive spends the game's player's).
++// root1 step 7b: the hits (DUN_STEP_HITS: BtCheckDamageProc, the hurt's end, the recoil and invincible counts) too: its hurt (action_on
++// 5 the flinch, 4 the knockdown) is its own state between ticks as the guard is, in as it stood, out as the step left it (move.hurt);
++// a hit taken (move.struck) ends co-op's swing, charge and aim, and its lock when the hit let go of it (move.unlocked). Its fall is
++// co-op's (the step's two fall lines are the frame's alone).
++void DunBodyStep(DunBodyMove &move) {
++    sceVu0FVECTOR reference = {0.0f, 7.5f, 0.0f, 0.0f};
++    sceVu0FVECTOR pos = {move.pos[0], move.pos[1], move.pos[2], 1.0f};
++    float         move_z = 0.0f;
++    float         move_x = 0.0f;
++    float         ly = move.ly;
++    float         lx = move.lx;
++    float         angle = move.angle;
++    float         rx = GamePad.GetRXf();
++    float         ry = GamePad.GetRYf();
+~1254 f6d53a79dfddbd02|    |
++    int           entry_no = 0;
++    const auto    action_on = BtActStatus.action_on;
++    const auto    can_act = BtActStatus.can_act;
++    const auto    jumping = BtActStatus.jumping;
++    const auto    locked = lockOnTargetFlag;
++
+~1497 400c3d819aaf10d3|    |
+=160 f99ec65a1e3cb0b8
+=161 7d6f49722b32ab00
+=162 89f7ddad7f4c1a77
+=163 0187a497670c727d
++    velo__2[1] = move.velocity[1];
++    const bool    guarding = action_on == 6;
++    const bool    hurting = action_on == 4 || action_on == 5;
++    const bool    own = (move.areas & DUN_STEP_MELEE) != 0; // root1 step 5: its swing, charge and leap its own (retail's key routines)
++    const bool    own_act = own || (move.areas & DUN_STEP_ITEMS) != 0; // root1 step 9: and its throw and drink (action 2, 3)
++    int           taken = 0;
++
++    BtActStatus.action_on = hurting || own_act ? action_on : move.swinging ? 1 : guarding ? 6 : 0;
++    BtActStatus.can_act = own_act ? can_act : 1;
++    blowVelo[0] = move.blow[0];
++    blowVelo[1] = 0.0f;
++    blowVelo[2] = move.blow[1];
++    if (!own) {
++        BtActStatus.jumping = move.leaping ? 1 : 0;
++        BtActStatus.jump_velocity_x = 0.0f;
++        BtActStatus.jump_velocity_y = move.leap_vy;
++        BtActStatus.jump_velocity_z = 0.0f;
++    }
++    BtActStatus.motion_no = move.motion;
++
++    // root1 step 8: its lock-on is its own (lockOnTargetFlag / No in its step state). Unlocked, the monster its Circle would lock is made
++    // ready as setTargetCursor makes the game's player's each frame (SetNearLockOnTarget(0, 1); the marker and name are the frame's), and
++    // a Circle with none ready asks for its camera behind it (the frame's own turns the game's player's camera).
++    if ((move.areas & DUN_STEP_LOCKON) != 0) {
+~492 6a9a943b9189e0ac|        |
++            targetCursorShiftRot = SetNearLockOnTarget(0, 1);
++        }
++        move.behind = GamePad.Down(PadInput_NO) != 0 && lockOnTargetNo == -1;
++    }
++    DunStepBodyRuns = move.areas;
++    DunPlayerStep(pos, move_z, move_x, ly, lx, angle, rx, ry, collision, entry_no, reference, taken);
++    DunStepBodyRuns = 0;
++
++    move.pos[0] = pos[0];
++    move.pos[1] = pos[1];
++    move.pos[2] = pos[2];
++    move.velocity[0] = velo__2[0];
++    move.velocity[1] = velo__2[1];
++    move.velocity[2] = velo__2[2];
++    move.move_x = move_x;
++    move.move_z = move_z;
++    move.blow[0] = blowVelo[0];
++    move.blow[1] = blowVelo[2];
++    move.leap_vy = BtActStatus.jump_velocity_y;
++    move.motion = BtActStatus.motion_no;
++    move.ground_height = BtActStatus.ground_height;
++    move.landed = velo__2[1] == 0.0f; // (the floor's landing zeroes it; a step in the air lost 0.1)
++    move.foot_sound = BtActStatus.foot_sound;
++    move.run = run_speed;
++    const auto now = BtActStatus.action_on;
++    const bool kept = now == 6 || now == 4 || now == 5;
++
++    move.guard = now == 6 ? BtActStatus.action_no : 0;
++    move.hurt = now == 4 || now == 5;
++    move.struck = taken != 0;
++    move.hit_kind = taken >> 1 & 7;
++    move.blocked = (taken >> 4 & 1) != 0;
++    move.unlocked = locked != 0 && lockOnTargetFlag == 0;
++    move.cut = driveNoInterpolate != 0;
++    driveNoInterpolate = 0;
++    move.item = now == 2 || now == 3;
++    if (own) { // (its action state stays as the step left it: the body's own BtActStatus)
++        move.swinging = now == 1;
++        move.leaping = BtActStatus.jumping != 0;
++    } else if (own_act) {
++        BtActStatus.jumping = jumping;
++    } else {
++        BtActStatus.action_on = kept ? now : guarding || hurting || taken != 0 ? 0 : action_on;
++        BtActStatus.can_act = can_act;
++        BtActStatus.jumping = jumping;
++    }
++}
++
+=115 984f17cef79e26ba
+=116 740d027666f70bc7
+=117 a188233c8bd98d7c
+=118 0c4bbcb63b4861ec
+=119 5dd1096abdc0af56
+=120 a361a92b99c199f2
+=121 8f98601e674f101e
+=122 e6819ddec2beb3d9
+=123 42eff52fd10a704b
+=124 45cdc4a3659a3bdb
+=125 2f631c9cda05daed
+=126 05a9048740014075
+=127 8c7336ec8d91eaf6
++
+=129 71e64b9a0754a7c5
+=130 17e49faa671c6ac2
+=131 1dd0e4b2b7996215
+=132 76eb55f69c8c38fb
++    } else {
+=134 423c5112dfb7fd15
++    }
++
+=137 a854ad20e1eed959
++    // coop-wave3: the steer row: linked, the yaw his own copy's camera had as the game's pad was read (each copy's camera is its own)
++    angle = coop::SteerAngle(0, NowCamera__3->GetAngleH());
+=139 f5cb99d396f2a172
+=140 a56993dd7f9118dc
+=141 df966e8d3f6c37ee
+=143 f16ccc7af966fe81
++    CoopP1WalkIntoForTest(pos, angle, &lx, &ly); // coop-nopush test hook
++    inputH1 = lx;
+=144 da75bfd60307499f
+=145 4442c21e087265a9
++    {
+=147 34a99024e951ce8a
+=148 d84e466c9593d6a4
+=149 77bb1a6764fea06a
+=150 7aee26ab4264b9e2
++
+=152 4101514fae5a8e8d
+=153 10c1602b34a25f0b
+=154 e6cc1ef5ded45225
+=155 48396981f447cffe
+=156 af2459882231bbd0
++    }
+=158 c382e5708cf509b2
+=159 58ab807605041115
+=160 f99ec65a1e3cb0b8
+=161 7d6f49722b32ab00
+=162 89f7ddad7f4c1a77
+=163 0187a497670c727d
++
+=165 21396254bfb841ba
+=166 d8a16cb0bc9f807b
++    }
++
+=169 afecb06ddf456973
+=170 06503dafb17b526d
+=171 18e63357e9512220
++    }
++
+=174 08ff1049411fb396
++
++    if (viewMode__2 != 0 && gameTask != GAME_TASK_PLAY && gameTask != GAME_TASK_EYE_CAMERA && gameTask != GAME_TASK_PAUSE &&
++        !(gameTask >= GAME_TASK_MENU_OPEN && gameTask <= GAME_TASK_MENU_CLOSE)) {
++        CoopEyeViewLeave(); // coop-wave1a
++    }
++
+=176 5a9432b777a118a5
+=177 68234d7c1303fb9f
+~1965 dd404460b517939f|            |
++                goto eye_view; // coop-wave1a: his first-person view, his own row under the world's play
++            }
++
++            // coop-opt7: player 1 in a chest of his own: the world half's pose on every copy, his free play skipped as retail's
++            // presentation task skips it, and on his copy alone the presentation's engine.
++            if (coop::PresentPlayTick()) {
++                break;
++            }
++
++            // Jep (co-op, coop-wr-hold): the co-op world's hold (coop::PauseWorldHolds: every player of the floor paused, in a menu, a
++            // question, a prompt or a presentation) is retail's pause, so this play step stands as GAME_TASK_PAUSE stands it: nothing
++            // of it runs (its counts, a knock-back's push, a jump, Osmond's hum, the camera's follow) till the world runs again. The
++            // hold sets retail's pause flags with the task left at play (its pauses are each player's own, read in coop_pause), and
++            // three of the step's counts were stood one by one (coop-recoilhold, pt4-osmondsound) while the rest ran on.
++            // DC_COOP_MUTATE=held_play_step (twin): the step runs under the hold, as before (none of its counts stood).
++            if (coop::PauseWorldHolds() && !coop::Mutated("held_play_step")) {
++                break;
++            }
++
+=178 ce042ca0dff0679d
++                tryalExit = 1;
++            } else if (coop::MenuOpensGameMenu()) {
++                // coop-menus: Triangle opens the game's menu standing or not, as Triangle does below standing.
+~261 6c8c0a0ceb2b165b|                |
+~262 092c24a8ce80a38c|                |
+~263 9fe1c765a19910cf|                |
+=183 7d14100ea9e88e54
+~265 4de287af823eaac6|                |
+~266 7045e985d714bef8|                |
+=2841 ff00683a91b6c00a
+=187 cdf2f4847c1c3de6
+=180 264e4a0e029cfe21
+=181 3e89bae8212ab166
+=182 88d45d1557e744d5
+=183 7d14100ea9e88e54
+=184 8642917de5dd0f5b
+=185 1f2124c3e84f8af3
+=186 cf779f2537d5322b
+=187 cdf2f4847c1c3de6
+=188 f2ad6ca10d25656c
++            } else {
++                int taken = 0;
++
++                DunPlayerStep(pos, move_z, move_x, ly, lx, angle, rx, ry, collision, entry_no, reference, taken); // root1 step 1: the player's free play
++            }
+@@ -1570,0 +2041,8
++            // coop-worlds: the door vote: a floor's exit gate asks the other player first.
++            // coop-worlds: join on the next floor: an apart copy's exit gate waits while the other player comes to the entrance.
++            // pt1111c: and a story event never starts on a stand-in's body (any start the marker check below did not hold).
++            if (CoopWorldsGateVote(BtEventInfo.script_no) || CoopWorldsHoldFloorChange(BtEventInfo.script_no) ||
++                CoopWorldsHoldStandInStory(BtEventInfo.script_no, false)) {
++                break;
++            }
++
+@@ -1621,0 +2100,1
++                CoopPlayCameraBack(); // coop-floorcam
+@@ -1629,1 +2108,2
+- 95504591c2b47710
++            // coop-cutscenejoin: the floor's script stands still while its "go dungeon" is held (below).
++            if (!(BtEventInfo.request == BT_REQUEST_GO_DUNGEON && CoopWorldsFloorStartHeld()) && EdEventMode(NowCamera__3, 0) > 0) {
+@@ -1630,0 +2111,1
++                CoopPlayCameraBack(); // coop-floorcam
+@@ -1647,1 +2128,8
+- 3e23decd7a32a96e
++                    // coop-worlds: player 2's copy stays on the floor (a floor change or a way out by script).
++                    if (CoopWorldsTakeExit(NextMapNo)) {
++                        existFlag = 1;
++                    } else {
++                        NextMapNo = -1;
++                        EdFadeIn(30, 0.0f, 0.0f, 0.0f);
++                        CoopWorldsStayOnFloor();
++                    }
+@@ -1655,0 +2144,7
++
++                    // coop-keypick: her pick, made beside the running game, answers the window; it never opens.
++                    if (coop::KeyPickAnswer()) {
+~1724 70a350534c0792f5|                        |
++                        break;
++                    }
++
+@@ -1665,1 +2160,5
+- 4d725895c099ec74
++                    {
++                        const int resume_floor = app::GameTakeResumeFloor();
++                        const int jump_floor = dc::app::GameTakeJumpFloor(); // debug start: a dungeon:<n>:<floor> jump's floor
++                        InitDunEnterMenu(0x17, selectMapNo, jump_floor >= 0 ? jump_floor : resume_floor);
++                    }
+@@ -1673,0 +2173,5
++                    // coop-cutscenejoin: arriving on a floor whose opening scene the other copy plays: held until it is over.
++                    if (CoopWorldsHoldFloorStart()) {
+~1724 70a350534c0792f5|                        |
++                        break;
++                    }
+@@ -1675,0 +2180,1
++                    CoopPlayCameraBack(); // coop-floorcam: the floor's first frame of play already in front of the wall
+@@ -1709,0 +2215,1
++                    NetplayFloorStarted(); // coop-snapshot: the floor-start checkpoint
+@@ -1966,1 +2472,1
+- 31147ccd16d326f3
++                    gameTask = CoopEyeTask(); // coop-wave1a: his view is his row (viewMode__2)
+@@ -1975,1 +2481,1
+- cf3d3f37538b98e1
++            DispFade__3.FadeOutStart(CoopTransitionFadeSpeed(8.0f)); // Jep (co-op, coop-transitions): Fast: its shortest
+@@ -1988,0 +2495,9
++            // coop-worlds: an Escape is player 1's way out, so the pair splits as it starts: player 2's copy, which
++            // stays on the floor, never plays the Escape's effect and fade (Jep, 2026-10-20: a black flash on player
++            // 2's screen). DC_WORLDS_MUTATE=late_escape_split splits at the fade's end, as before (twin).
++            if (!CoopWorldsMutated("late_escape_split") && !CoopWorldsTakeExit(DungeonExitMap())) {
+=1622 a53c874c422eb72a
++                CoopWorldsStayOnFloor();
++                break;
++            }
++
+@@ -2001,1 +2516,1
+- cf3d3f37538b98e1
++            DispFade__3.FadeOutStart(CoopTransitionFadeSpeed(8.0f)); // Jep (co-op, coop-transitions): Fast: its shortest
+@@ -2009,1 +2524,1
+- 37bb279e17bcf9d7
++                int map_no = DungeonExitMap();
+@@ -2011,25 +2526,26
+- bdb08d67a0975566
+- 888eabc798067015
+- 8dbbb6ba0249c3a7
+- a0b9ed8d21b4c94b
+- 5bd00a61eb9097fc
+- 612c50d5eb066642
+- a0b9ed8d21b4c94b
+- 36ae050618a916de
+- 03b991cd74cb966a
+- a0b9ed8d21b4c94b
+- f7bbce4f332a9338
+- 20fbd71143ce8e07
+- a0b9ed8d21b4c94b
+- 8482459e317e1693
+- ded930d05c74d1c6
+- a0b9ed8d21b4c94b
+- 826bd6c3ae6164cd
+- bb2a4351d6a73e23
+- a0b9ed8d21b4c94b
+- e743d08c13ad9570
+- 0218d24fe361dd9f
+- a0b9ed8d21b4c94b
+- 784066da4f44bf56
+- a0b9ed8d21b4c94b
+- 0bf0a088a649c22d
++                // coop-worlds: linked and apart from here, player 2's copy stays on the floor.
++                if (CoopWorldsTakeExit(map_no)) {
+~2037 cc5a8941dee79452|                    |
++                    existFlag = 2;
++                } else {
++                    DispFade__3.FadeInStart(CoopTransitionFadeSpeed(8.0f)); // Jep (co-op, coop-transitions): Fast: its shortest
+=1707 60064f38b6fd9a0b
++
++                    // An Escape (GAME_TASK_ESCAPE_INIT/LOOP) that player 1 took: the copy that stays undoes what
++                    // BtEscape_Init and BtEscape_Loop set for the way out, which the map jump would have cleared.
++                    // Its effect lives in the load buffer, which the next load reuses: stepped on, it crashed
++                    // player 2's copy at its next menu (Jep, 2026-10-20). DC_WORLDS_MUTATE=keep_escape (twin).
++                    if (EscapeFlag != 0 && !CoopWorldsMutated("keep_escape")) {
++                        EscapeFlag = 0;
+~2617 851f6964a46c4a91|                        |
+~1814 8238777f33e24d48|                        |
+~2047 d063b3e19705df6b|                        |
+~1815 3c4320341f2178da|                        |
+~2049 eeb3ef824cacd4d3|                        |
++                        BtActStatus.in_presentation = 0;
+=2547 77dbd7aed9710cfb
++                        SetMIniMapStatus(1);
++                        EdFadeIn(30, 0.0f, 0.0f, 0.0f);
++                        std::fprintf(stderr, "worlds: staying: player 1's Escape undone on this copy\n");
++                        std::fflush(stderr);
++                    }
+@@ -2037,2 +2553,2
+- cc5a8941dee79452
+- 153902f4481629fe
++                    CoopWorldsStayOnFloor();
++                }
+@@ -2068,0 +2585,1
++        eye_view:
+@@ -2240,1 +2757,5
+- 4ecd1fbaadb0abaa
++                    // coop-soakmenu: linked, his Triangle in the first-person view opens his local menu as it does in play
++                    // (coop::MenuEyeOpensLocal); the view stays on under it and the close command runs retail's close.
++                    if (ok != 0 && coop::MenuEyeOpensLocal()) {
+=2247 9d61dfdeb6be28f5
++                    } else if (ok != 0) {
+@@ -2252,1 +2773,1
+- bc44a4187104d6dd
++                    CDungeonEventData *state = coop::SearchDataSlotPosAny(pos); // Jep (co-op), G15: retail's, then the option's switch rule
+@@ -2324,1 +2845,5
+- 52aa2e197b91439b
++                    if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 &&
++                        coop::PlayerGoesDown()) { // coop: combat (the player lies down, P2 plays on)
++                        next_task = GAME_TASK_PLAY;
++                        leaving = 1;
++                    } else if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0) {
+@@ -2417,0 +2943,1
++            coop::FullMenuBegin(); // coop-fullmenu: the menu beside the running world
+@@ -2485,1 +3011,1
+- 2e97ea7256d26959
++                        gameTask = CoopEyeTask(); // coop-wave1a: his view is his row (viewMode__2)
+@@ -2522,12 +3048,1
+- c212cb5b6363c312
+- c6bda88f64c7c4b0
+- e3b0c44298fc1c14
+- ab4568604e71a649
+- 8193a9ce48e202b3
+- 465c5fe3297f612a
+- 892727d94ad4f27a
+- 31769d34ddb63368
+- b8d1918176757f79
+- e3b0c44298fc1c14
+- 42e705327816dc03
+- 0bf0a088a649c22d
++                QuickChangeLockOnBack(); // coop-p2controls: split out
+@@ -2570,0 +3086,4
++            if (coop::FullMenuLoading()) { // coop-dungeonsuite: the other's menu still reads its pack
++                break;
++            }
++
+@@ -2580,0 +3100,4
++            if (coop::FullMenuLoading()) { // coop-dungeonsuite: the other's menu still reads its pack
++                break;
++            }
++
+@@ -2590,0 +3114,4
++            if (coop::FullMenuLoading()) { // coop-dungeonsuite: the other's menu still reads its pack
++                break;
++            }
++
+@@ -2652,1 +3179,1
+- 6e44270ca4485483
++                    activeItem.models->DeleteModel(activeItem.model[8]); // (root1 step 9: its own hand's: every player's is a model)
+@@ -2686,1 +3213,1
+- 78a48beea8aac03c
++                        activeItem.models->DeleteModel(activeItem.model[8]); // (root1 step 9: its own hand's)
+@@ -2690,1 +3217,2
+- 74eb17ce4494faa0
++                    // coop: combat (every player down: the game over, not another member)
++                    if (static_cast<CDngStatusData *>(UserStatus)->GetLiveUnit() != 0 && UserStatus->party_size > 1 && !coop::BothDown()) {
+@@ -2747,0 +3276,11
++            // coop-kojoin: P2 came to the floor of a knocked-out P1: no member change, he lies down (CoopKnockoutEndsForPartner).
++            if (CoopKnockoutEndsForPartner()) {
+=2044 37c27059bf1a3091
+=2617 851f6964a46c4a91
+=2657 fd3ad142032c4bb8
+=1642 3051f0f780f981fb
+=1622 a53c874c422eb72a
+=2442 48b16a25d6f03958
++                break;
++            }
++
+@@ -2853,0 +3393,20
++    coop::CombatTestTick(); // coop: combat (test bot, DC_COOP_TEST only)
++
++    // coop: combat (the player down while P2 plays on; both down, the game's death)
++    int player_down = CoopPlainPlay() ? coop::PlayerDownStep() : 0;
++
++    // coop: combat: a player lying down is on the fall (the death motion, 0x17), as the game's death has it;
++    // motionDrive lets it play on (coop::PlayerLiesDown).
++    if (player_down == 1) {
+~308 07ac756211ab1f4b|        |
++    }
++
++    if (player_down == 2) {
+~1097 80bdf640bf82c082|        |
+~1098 32e6640db95750ae|        |
+~1099 6a57d05e5d9f36b1|        |
+~1103 dadcb2652dfc9d60|        |
+~1104 6d01ec9057ec6318|        |
++    }
++
++    CoopBeforeMotion();
+@@ -2854,0 +3414,12
++    static bool eye_logged = false; // coop: for the first-person test (k-first-person)
++    if (CoopEyePlay() != eye_logged) { // coop-wave1a: his row
++        eye_logged = !eye_logged;
++        std::printf("coop: first-person view %s\n", eye_logged ? "on" : "off");
++    }
++    // coop: the player's first-person view (GAME_TASK_EYE_CAMERA) stops only the player: the partner plays on.
++    // DC_COOP_MUTATE=eyefreeze stops the partner too, as before (the twin).
++    // coop-fpsound: his own lock (BtActStatus.movement_locked: his freeze ailment, his co-op down) holds him alone, never player 2's
++    // step (her walk, her swings, her worn weapon's beep): she plays on as while he stands. DC_COOP_MUTATE=p1lock_holds_her (twin):
++    // his lock held her too, but for his down in plain play, as before.
++    const bool his_lock_holds_her = coop::Mutated("p1lock_holds_her") && BtActStatus.movement_locked != 0 && player_down != 1;
++    CoopStep((CoopPlainPlay() || (CoopEyePlay() && !coop::Mutated("eyefreeze")) || coop::PartnerPlaysThrough(gameTask)) && driveStepHold == 0 && !his_lock_holds_her); // coop: combat

@@ -43,7 +43,7 @@ InputPadState Pad(int player) {
     InputPadState linked;
 
     // (coop-onepath S5: a joiner's pad by its player, NetplayJoinerPad (port p is player p + 1, as the routing had it); port 0 the game's)
-    if (player == 0 ? NetplayPad(0, linked) : NetplayJoinerPad(coop::PlayerFromWire(player + 1), linked)) {
+    if (player == 0 ? NetplayPad(0, linked) : NetplayJoinerPad(coop::PlayerAtSlot(player), linked)) {
         return linked;
     }
 
@@ -82,7 +82,7 @@ void CoopGeoramaTick() {
         g_turn.holder = 0;
         g_turn.held = 0;
     } else if (GameMode == ED_MODE_GEORAMA && pass[g_turn.holder] && !g_turn.pass_held[g_turn.holder] &&
-               pads[1 - g_turn.holder].connected && (coop::LinkPlayer().none() || coop::Mutated("townpause_shared"))) {
+               pads[1 - g_turn.holder].connected && coop::LinkPlayer().none()) {
         // Linked, player 1's Georama is his own (player 2 walks on and never sees it), so R3 passes it only on one
         // screen (coop-town, CoopTownDrawnMode).
         // Only at the cursor, not in a menu: the menu the holder opened is theirs to close.
@@ -138,7 +138,7 @@ void CoopGeoramaDraw() {
     }
 
     // coop-town: her own Georama has no turns to show, and linked R3 passes nothing.
-    if (!Building() || CoopP2Building() || (coop::LinkPlayer().has() && !coop::Mutated("townpause_shared"))) {
+    if (!Building() || CoopP2Building() || coop::LinkPlayer().has()) {
         return;
     }
 
@@ -148,9 +148,8 @@ void CoopGeoramaDraw() {
     // so it told the builder to hand over a Georama nobody hands over: on player 1's own Georama, and on her copy's before
     // its link or after a drop (playing as player 1 then, so her screen read "1P building - R3: pass to 2P"). R3 still
     // passes the editor where it ever did (two pads on one unlinked copy); only the line is gone.
-    // DC_COOP_MUTATE=georama_handover_caption draws it as before (t-georama-text's twin). DC_COOP_DEBUG: each run of frames
+    // DC_COOP_DEBUG: each run of frames
     // the line is left out or drawn, for that test.
-    const bool draw = coop::Mutated("georama_handover_caption");
 
     if (debug) {
         COOP_LOCAL_FN(log) static std::chrono::steady_clock::time_point last{};
@@ -158,35 +157,12 @@ void CoopGeoramaDraw() {
 
         if (now - last > std::chrono::milliseconds(250)) {
             std::fprintf(stderr, "coop-debug: p%d georama hand-over caption %s (holder %d)\n", coop::LinkPlayer().n(),
-                         draw ? "drawn" : "left out", g_turn.holder + 1);
+                         "left out", g_turn.holder + 1);
         }
         last = now;
     }
 
-    if (!draw) {
-        return;
-    }
-
-    COOP_LOCAL_FN(log) static bool said = false;
-
-    if (debug && !said && coop::LinkPlayer().has()) {
-        said = true;
-        std::fprintf(stderr, "coop-debug: georama caption drawn while linked\n");
-    }
-
-    dc::text::caption::LineStyle style;
-
-    style.status_font = true;
-    style.edge_width = 1.5f;
-
-    if (g_turn.holder != 0) {
-        style.fill[0] = 120;
-        style.fill[1] = 200;
-    }
-
-    const char *line = g_turn.holder == 0 ? "1P building  -  R3: pass to 2P" : "2P building  -  R3: pass to 1P";
-
-    dc::text::caption::DrawLine(line, 320.0f, 30.0f, 9.0f, 1.0f, 260.0f, style, 1.0f, 1.0f, nullptr);
+    return;
 }
 
 // coop-party: session reset. A resync starts both copies from the host's save; whoever held the

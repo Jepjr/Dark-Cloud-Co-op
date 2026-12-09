@@ -90,13 +90,22 @@ struct Sender {
 } g_out;
 COOP_LOCAL(g_out, "this copy's partner log files");
 
+// v0.4 (12-05 04:51, design-for-six): one receiver a player. There was one for every partner: with players 2 and 3 both sending to the
+// host, each piece from the other one read as "a new run" (its run number differed), held went back to 0 and a fresh 'first heard'
+// section began at every switch. Now each player's run, held bytes and unfinished line are its own; its lines go to the file whole, and
+// a switch to another player's lines says whose they are. DC_NETPLAY_MUTATE=partnerlog_one_receiver (twin): one for all, as before.
 struct Receiver {
     bool          any = false;
     std::uint32_t run = 0;
     std::uint64_t held = 0;
-    std::uint64_t written = 0; // coop-catchupdrop: bytes of the other copy's log written in this game, all runs (the give-up hook's)
-} g_in;
+    std::string   line; // its last line not yet ended (written once it is)
+};
+Receiver g_in[coop::kPlayerNoMax];
 COOP_LOCAL(g_in, "this copy's partner log files");
+std::uint64_t g_in_written = 0; // coop-catchupdrop: bytes of the other copies' logs written in this game, all runs (the give-up hook's)
+COOP_LOCAL(g_in_written, "this copy's partner log files");
+int g_in_last = 0; // the player whose lines were written last
+COOP_LOCAL(g_in_last, "this copy's partner log files");
 
 #if defined(_WIN32)
 std::string Narrow(const wchar_t *text) {
@@ -234,13 +243,13 @@ void ReadNew() {
     }
 }
 
-void SendAck(std::uint32_t run) {
+void SendAck(std::uint32_t run, std::uint64_t held) {
     Ack ack{};
 
     ack.magic = kAckMagic;
-    ack.player = (std::uint32_t) coop::LinkedAs().n();
+    ack.player = (std::uint32_t) coop::PlayerToWire(coop::LinkedAs());
     ack.run = run;
-    ack.held = g_in.held;
+    ack.held = held;
     NetSocketSend(&ack, sizeof ack);
 }
 
@@ -309,7 +318,7 @@ bool Inline() {
 }
 
 void Write(const char *text, std::size_t size) {
-    g_in.written += size;
+    g_in_written += size;
     if (Inline()) {
         WriteNow(text, size);
         return;
@@ -326,15 +335,21 @@ void Write(const char *text, std::size_t size) {
     g_writer.wake.notify_one();
 }
 
-void TakeData(const Data &data) {
+// coop-v04-roster (design A, the Sender rule): from, the sender by its link (netplay_wire.cpp's receive), whose receiver it goes to; the piece's
+// own player field is its sender's there (the wire's one test), read here only for the log's text.
+void TakeData(coop::PlayerNum from, const Data &data) {
     if (data.length > kPieceBytes) {
         return;
     }
-    if (!g_in.any || data.run != g_in.run) {
-        // A new run of the other copy's game (or the first heard): its own section from its byte 0.
-        g_in.any = true;
-        g_in.run = data.run;
-        g_in.held = 0;
+    static const bool one = NetplayMutated("partnerlog_one_receiver");
+    Receiver         &in = g_in[one ? 0 : from.slot()];
+
+    if (!in.any || data.run != in.run) {
+        // A new run of that copy's game (or the first heard): its own section from its byte 0.
+        in.any = true;
+        in.run = data.run;
+        in.held = 0;
+        in.line.clear();
 
         char        line[256];
         std::time_t now = std::time(nullptr);
@@ -344,24 +359,39 @@ void TakeData(const Data &data) {
         const int n = std::snprintf(line, sizeof line, "==== player %u's log (run %08x), first heard %s ====\n", data.player, data.run, when);
 
         Write(line, (std::size_t) n);
+        g_in_last = (int) data.player;
         std::fprintf(stderr, "partnerlog: player %u's log (run %08x) to %s\n", data.player, data.run,
                      (PathsSaveRoot() / "partner-log.txt").string().c_str());
     }
-    if (g_in.held < data.base) {
+    if (in.held < data.base) {
         char      line[128];
         const int n = std::snprintf(line, sizeof line, "[partner log: %llu bytes the other copy did not keep]\n",
-                                    (unsigned long long) (data.base - g_in.held));
+                                    (unsigned long long) (data.base - in.held));
 
-        Write(line, (std::size_t) n);
-        g_in.held = data.base;
+        in.line.append(line, (std::size_t) n);
+        in.held = data.base;
     }
-    if (data.offset <= g_in.held && data.offset + data.length > g_in.held) {
-        const std::uint64_t skip = g_in.held - data.offset;
+    if (data.offset <= in.held && data.offset + data.length > in.held) {
+        const std::uint64_t skip = in.held - data.offset;
 
-        Write(reinterpret_cast<const char *>(data.bytes) + skip, (std::size_t) (data.length - skip));
-        g_in.held = data.offset + data.length;
+        in.line.append(reinterpret_cast<const char *>(data.bytes) + skip, (std::size_t) (data.length - skip));
+        in.held = data.offset + data.length;
     }
-    SendAck(data.run);
+    // (its whole lines; the twin's one receiver writes every byte as it comes, as before)
+    const std::size_t end = one ? in.line.size() : in.line.rfind('\n') + 1; // (npos + 1: none ended)
+
+    if (end > 0) {
+        if (g_in_last != (int) data.player && !one) {
+            char      line[96];
+            const int n = std::snprintf(line, sizeof line, "---- player %u's log, on ----\n", data.player);
+
+            Write(line, (std::size_t) n);
+        }
+        g_in_last = (int) data.player;
+        Write(in.line.data(), end);
+        in.line.erase(0, end);
+    }
+    SendAck(data.run, in.held);
 }
 
 void TakeAck(const Ack &ack) {
@@ -448,7 +478,7 @@ void PartnerLogTick() {
             break;
         }
         data.magic = kDataMagic;
-        data.player = (std::uint32_t) coop::LinkedAs().n();
+        data.player = (std::uint32_t) coop::PlayerToWire(coop::LinkedAs());
         data.run = g_out.run;
         data.offset = g_out.next;
         data.base = g_out.base;
@@ -517,16 +547,16 @@ bool PartnerLogStop() {
 }
 
 std::uint64_t PartnerLogTakenBytes() {
-    return g_in.written;
+    return g_in_written;
 }
 
-bool PartnerLogReceive(std::uint32_t magic, const void *data, int size) {
+bool PartnerLogReceive(coop::MaybePlayer from, std::uint32_t magic, const void *data, int size) {
     if (magic == kDataMagic) {
-        if (size == (int) sizeof(Data)) {
+        if (size == (int) sizeof(Data) && from.has()) {
             Data piece;
 
             std::memcpy(&piece, data, sizeof piece);
-            TakeData(piece);
+            TakeData(from.get(), piece);
         }
         return true;
     }

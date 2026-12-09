@@ -12,6 +12,7 @@
 #include "coop/coop_interact.hpp" // coop-atlafly (AtlaFlyToOpener)
 #include "coop/coop_opener.hpp" // coop-atlafly (PresentLitPlayer)
 #include "coop/coop_audio.hpp" // coop-farcull: MonsterSounds
+#include "coop/coop_actor.hpp" // root1 step 5: StepBodyWeaponFx
 #include <libvu0.h>
 #include <cmath>
 #include <optional> // coop-tripwires3
@@ -175,6 +176,142 @@ inline float CharaHeight(CUserStatus *status) {
 }
 
 } // namespace
+
+namespace dc::game {
+// root1 step 4 (v0.4 root 1: players 2-6 on the game's own routines): motionDrive's player half, its lines as they were: (step 7a) the
+// freeze's and stamina's clock, then the special's cooldown and the action gauge's refill (the weapon's speed / 30 a tick, at least 1,
+// goo halving and stamina doubling it, Toan's and Ungaga's a quarter and none on a swing's tick, Osmond's only once his gun ran it dry,
+// Xiao's and Ruby's half again) and its flash, then (step 7a) the frames since the last attack, the ailments' step (poison's bite every 180 ticks on its clock poison_counter) unless the
+// game's events hold the player (step_disable) or the player's own presentation does (held: a body's, co-op's opener rule), and a
+// healing weapon's point of life every 240 ticks (MotionDriveHealCounter). No rand(): its place in motionDrive changes no draw of it.
+// The game's player runs it from motionDrive; every body (players 2-6) runs it with its actor swapped in (coop_core.cpp Walk), so each
+// player's gauge is its own BtActStatus.action_gauge (the swap set) and a mod's change to the refill is every player's.
+// It writes BtActStatus alone (debug\build\steplint.py lints it as it does DunPlayerStep).
+void DunPlayerDrive(bool held) {
+    if (StatusErrCheck(AILMENT_FREEZE) != 0 || StatusErrCheck(AILMENT_STAMINA) != 0) {
+        CUserStatus *status = UserStatus;
+        s8           owner = status->cur_chara;
+        s16         *left = status->ailment_frames;
+
+        if (left[status->cur_chara] > 0) {
+            left[owner]--;
+
+            CUserStatus *now = UserStatus;
+            s8           who = now->cur_chara;
+
+            if (now->ailment_frames[now->cur_chara] == 0) {
+                now->ailments[who] = 0;
+                BtActStatus.movement_locked = 0;
+            }
+        }
+    }
+
+    if (BtActStatus.special_cooldown > 0) {
+        BtActStatus.special_cooldown--;
+    }
+
+    // The action gauge fills back up at a rate the weapon sets.
+    if ((int) BtActStatus.action_gauge < 100) {
+        if (BtActStatus.refill_frames < 10) {
+            BtActStatus.refill_frames++;
+        }
+
+        float gain = (float) NowWeaponHave->speed / 30.0f;
+
+        if (StatusErrCheck(AILMENT_GOO) != 0) {
+            gain /= 2.0f;
+        }
+
+        if (StatusErrCheck(AILMENT_STAMINA) != 0) {
+            gain *= 2.0f;
+        }
+
+        if (gain < 1.0f) {
+            gain = 1.0f;
+        }
+
+        CUserStatus *status = UserStatus;
+        s8          *who_ref = &status->cur_chara;
+
+        if (status->cur_chara == CHARA_TOAN) {
+            if (BtActStatus.swinging == 0) {
+                gain *= 0.25f;
+            } else {
+                gain = 0.0f;
+            }
+
+            BtActStatus.swinging = 0;
+        }
+
+        if (*who_ref == CHARA_UNGAGA) {
+            if (BtActStatus.swinging == 0) {
+                gain *= 0.25f;
+            } else {
+                gain = 0.0f;
+            }
+
+            BtActStatus.swinging = 0;
+        }
+
+        s8 who = *who_ref;
+        s8 who_copy = *who_ref;
+
+        if (*who_ref == CHARA_OSMOND) {
+            if (BtActStatus.gun_type != 1) {
+                if (BtActStatus.gauge_exhausted == 0) {
+                    gain = 0.0f;
+                } else {
+                    gain *= 0.5f;
+                }
+            } else {
+                gain *= 1.5f;
+            }
+        }
+
+        if (who == CHARA_XIAO) {
+            gain *= 1.5f;
+        }
+
+        if (who_copy == CHARA_RUBY) {
+            gain *= 1.5f;
+        }
+
+        BtActStatus.action_gauge += gain;
+
+        if (!((int) BtActStatus.action_gauge < 100)) {
+            BtActStatus.action_gauge = 100.0f;
+            BtActStatus.gauge_flash = 10;
+            BtActStatus.gauge_exhausted = 0;
+        }
+    } else if (BtActStatus.gauge_flash > 0) {
+        BtActStatus.gauge_flash--;
+    }
+
+    BtActStatus.frames_since_attack++;
+
+    if (!(BtActStatus.frames_since_attack < 3600)) {
+        BtActStatus.frames_since_attack = 3600;
+    }
+
+    if (UserStatus->step_disable == 0 && !held) {
+        BtStatusErrStep();
+    }
+
+    CUserStatus *status = UserStatus;
+    s8          *healed_ref = &status->cur_chara;
+    int         &heal_counter = MotionDriveHealCounter; // coop-p2absent (root1 step 7a: each player's own, the swap set)
+
+    heal_counter++;
+
+    if (!(heal_counter < 240)) {
+        if ((NowWeaponHave->flags & 0x800) && status->hp[*healed_ref] > 0) {
+            status->AddNowLife((s8) *healed_ref, 1, 255.0f);
+        }
+
+        heal_counter = 0;
+    }
+}
+} // namespace dc::game
 
 namespace dc::game { // repin: was PORT_OVERRIDE; a recipe removes the game's own definition
 void motionDrive() {
@@ -478,135 +615,17 @@ void motionDrive() {
         }
     }
 
-    if (StatusErrCheck(AILMENT_FREEZE) != 0 || StatusErrCheck(AILMENT_STAMINA) != 0) {
-        CUserStatus *status = UserStatus;
-        s8           owner = status->cur_chara;
-        s16         *left = status->ailment_frames;
-
-        if (left[status->cur_chara] > 0) {
-            left[owner]--;
-
-            CUserStatus *now = UserStatus;
-            s8           who = now->cur_chara;
-
-            if (now->ailment_frames[now->cur_chara] == 0) {
-                now->ailments[who] = 0;
-                BtActStatus.movement_locked = 0;
-            }
-        }
-    }
-
-    if (BtActStatus.special_cooldown > 0) {
-        BtActStatus.special_cooldown--;
-    }
-
-    // The action gauge fills back up at a rate the weapon sets.
-    if ((int) BtActStatus.action_gauge < 100) {
-        if (BtActStatus.refill_frames < 10) {
-            BtActStatus.refill_frames++;
-        }
-
-        float gain = (float) NowWeaponHave->speed / 30.0f;
-
-        if (StatusErrCheck(AILMENT_GOO) != 0) {
-            gain /= 2.0f;
-        }
-
-        if (StatusErrCheck(AILMENT_STAMINA) != 0) {
-            gain *= 2.0f;
-        }
-
-        if (gain < 1.0f) {
-            gain = 1.0f;
-        }
-
-        CUserStatus *status = UserStatus;
-        s8          *who_ref = &status->cur_chara;
-
-        if (status->cur_chara == CHARA_TOAN) {
-            if (BtActStatus.swinging == 0) {
-                gain *= 0.25f;
-            } else {
-                gain = 0.0f;
-            }
-
-            BtActStatus.swinging = 0;
-        }
-
-        if (*who_ref == CHARA_UNGAGA) {
-            if (BtActStatus.swinging == 0) {
-                gain *= 0.25f;
-            } else {
-                gain = 0.0f;
-            }
-
-            BtActStatus.swinging = 0;
-        }
-
-        s8 who = *who_ref;
-        s8 who_copy = *who_ref;
-
-        if (*who_ref == CHARA_OSMOND) {
-            if (BtActStatus.gun_type != 1) {
-                if (BtActStatus.gauge_exhausted == 0) {
-                    gain = 0.0f;
-                } else {
-                    gain *= 0.5f;
-                }
-            } else {
-                gain *= 1.5f;
-            }
-        }
-
-        if (who == CHARA_XIAO) {
-            gain *= 1.5f;
-        }
-
-        if (who_copy == CHARA_RUBY) {
-            gain *= 1.5f;
-        }
-
-        BtActStatus.action_gauge += gain;
-
-        if (!((int) BtActStatus.action_gauge < 100)) {
-            BtActStatus.action_gauge = 100.0f;
-            BtActStatus.gauge_flash = 10;
-            BtActStatus.gauge_exhausted = 0;
-        }
-    } else if (BtActStatus.gauge_flash > 0) {
-        BtActStatus.gauge_flash--;
-    }
+    DunPlayerDrive(false); // root1 steps 4, 7a: the player's own half (its ailments' clock and bite, its gauge, its weapon's heal)
 
     if (BtActStatus.hud_shake_frames > 0) {
         BtActStatus.hud_shake_y = (int) (16.0f * (float) rand() / 2147483648.0f) - 8;
         BtActStatus.hud_shake_frames--;
     }
 
-    BtActStatus.frames_since_attack++;
-
-    if (!(BtActStatus.frames_since_attack < 3600)) {
-        BtActStatus.frames_since_attack = 3600;
-    }
-
-    if (UserStatus->step_disable == 0) {
-        BtStatusErrStep();
-    }
-
     CUserStatus *status = UserStatus;
     s8          *healed_ref = &status->cur_chara;
     float        water_max = status->water_max[*healed_ref];
     float        water_now = status->water_now[*healed_ref];
-    int         &heal_counter = MotionDriveHealCounter; // coop-p2absent
-
-    heal_counter++;
-
-    if (!(heal_counter < 240)) {
-        if ((NowWeaponHave->flags & 0x800) && status->hp[*healed_ref] > 0) {
-            status->AddNowLife((s8) *healed_ref, 1, 255.0f);
-        }
-
-        heal_counter = 0;
-    }
 
     UserStatus->Step(0);
     float dry = UserStatus->water_now[UserStatus->cur_chara];
@@ -623,6 +642,7 @@ void motionDrive() {
     map->fire.FireStep();
     map->fire.RasterStep();
     CWeaponFx.Step();
+    coop::StepBodyWeaponFx(); // root1 step 5: the bodies' trails, as the game's player's
 
     for (int i = 0; i < 4; i++) {
         CWeaponElFx[i].Step();
@@ -723,6 +743,7 @@ void motionDrive() {
     OzumondShotEffect.Step();
     NowMainEffect->Step();
     NowShotData->step();
+    coop::StepBodyShots(); // root1 step 6: each body's pools, its own weapon in hand
     HealEffect.Step();
 }
 } // namespace dc::game

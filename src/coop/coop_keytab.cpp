@@ -93,9 +93,8 @@ int KeyAt(const ITEM_PACK &ring, int cell) {
 
 // The fourth tab's key: the Silver Key's icon (DC_COOP_KEYTAB_ICON=<item> for a capture of another).
 int TabIcon() {
-    static const char *pick = TestEnv("DC_COOP_KEYTAB_ICON");
 
-    return pick != nullptr ? std::atoi(pick) : ITEM_SILVER_KEY;
+    return ITEM_SILVER_KEY;
 }
 
 // The fourth tab at its foot's x (left) and the strip's top (top): the Attachments tab's slice, all of its rows (rows,
@@ -138,12 +137,8 @@ void DrawKeysLabel(int x, int y, CTexture *texture, int alpha) {
     label.SetDropShadow(false);
     label.SetCustomRgb(24, 20, 12);
     // DC_COOP_KEYTAB_FONT=scale,xscale,weight (0 thin, 1 normal, 2 bold): a capture's trial of another look
-    static const char *font = TestEnv("DC_COOP_KEYTAB_FONT");
     float scale = 1.1f, xscale = 0.6f;
     int   weight = 0;
-    if (font != nullptr) {
-        std::sscanf(font, "%f,%f,%d", &scale, &xscale, &weight);
-    }
     label.SetScale(scale);
     label.SetXScale(xscale);
     label.SetWeight(static_cast<dc::ui::FontWeight>(weight));
@@ -165,9 +160,8 @@ void DrawKeysLabel(int x, int y, CTexture *texture, int alpha) {
 // highlighting like the other tabs"): the weapon menu's Attach board draws the item board's tabs as retail does, the ones
 // behind dimmed (PersonalBoardTagDraw's 0x40), so with the Keys tab on the item board it shows there too, dimmed, the
 // Attachments tab in front. Only the look: the board has no Keys page (no paging, cells or pointer tab).
-// DC_COOP_MUTATE=keytab_weaponboard: retail's three tabs there (twin).
 bool WeaponBoardTabs() {
-    return Enabled() && !Mutated("keytab") && !Mutated("keytab_weaponboard") && PerBoardPt == &WepMenu.board &&
+    return Enabled() && !Mutated("keytab") && PerBoardPt == &WepMenu.board &&
            PerBoardPt->menu_kind == PERSONAL_BOARD_WEAPON_ATTACH;
 }
 

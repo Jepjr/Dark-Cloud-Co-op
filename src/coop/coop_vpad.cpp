@@ -68,12 +68,6 @@ void Attach(int count, const char *spec) {
         desc.vendor_id = 0x1209; // pid.codes' test VID: not a real pad's
         desc.product_id = (Uint16) (0x7000 + i);
         desc.name = "coop test pad";
-        // coop-padpick (DC_TEST_VPAD_XINPUT=N): pad N stands in for Jep's Azeron keypad (an XInput controller that opens
-        // before his Xbox pads), named as XInput pads are, under a test id (1209:7010) so a real keypad stays out of tests.
-        if (i + 1 == TestEnvInt("DC_TEST_VPAD_XINPUT", 0)) {
-            desc.product_id = 0x7010;
-            desc.name = "Controller (Test Keypad - XInput)";
-        }
         // coop-padart (DC_TEST_VPAD_KINDS=ps5,xbox,...): pad i's make, as its USB ids tell it (Sony's DualSense, Microsoft's Xbox
         // One pad: the two of Jep's 12-01 playtest), so a test sees which make's button art each player gets.
         if (const char *kinds = TestEnv("DC_TEST_VPAD_KINDS")) {
@@ -121,20 +115,7 @@ void VpadTick() {
     if (g_vpad.pads.empty()) {
         return;
     }
-    // coop-fx51d: DC_TEST_VPAD_FROM=press: the steps' ticks count from the tick the menu presses' clock starts (after a
-    // fixture's load or a join's catch-up, NetplayTestPressClock), then on with this copy's own count, apart too (where
-    // that clock stands still): a row on a fixture times its pads on the game, not on its boot (q-p2-quickslot -Fixture).
-    static const bool from_press = TestEnvIs("DC_TEST_VPAD_FROM", "press");
 
-    if (from_press && g_vpad.ticks == 0 && NetplayTestPressClock() < 0) {
-        return;
-    }
-    // coop-padpick: DC_TEST_VPAD_FROM=options: the steps' ticks count from the Options screen's opening (p-lone-pads).
-    static const bool from_options = TestEnvIs("DC_TEST_VPAD_FROM", "options");
-
-    if (from_options && g_vpad.ticks == 0 && !dc::options::g_screen.open) {
-        return;
-    }
     g_vpad.ticks++;
     // coop-padpick: the Options screen's selected row as the pads move it (Chronicle's screen reads pad 0 alone; a lone
     // player's pad 0 is every controller): one line a change, on stderr (p-lone-pads).
@@ -150,10 +131,6 @@ void VpadTick() {
             continue;
         }
         SDL_Joystick *joystick = g_vpad.pads[step.pad - 1];
-        if (from_options) {
-            // coop-padpick: each step said (stderr), for a script's @event and a row's end (p-lone-pads).
-            std::fprintf(stderr, "coop-vpad: step %ld pad %d %s %d\n", step.tick, step.pad, step.what, step.value);
-        }
         if (Axis(step.what) >= 0) {
             SDL_SetJoystickVirtualAxis(joystick, Axis(step.what), (Sint16) step.value);
         } else if (Button(step.what) >= 0) {

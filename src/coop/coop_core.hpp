@@ -7,6 +7,7 @@
 
 #include <libvu0.h>
 
+#include <algorithm>
 #include <cstdint>
 
 #include "character.hpp"
@@ -14,6 +15,7 @@
 #include "dataalloc.hpp"
 #include "platform/input.hpp"
 #include "textureanime.hpp"
+#include "btactstatus.hpp" // root1 step 7b: BodyAct
 
 #include "coop/coop_actor.hpp" // coop-six: kMaxPlayers
 #include "coop/player_no.hpp" // coop-whoami (A2): BodyPlayerNo
@@ -38,11 +40,7 @@ constexpr int kPackBytes = 4 * 1024 * 1024;
 constexpr float kSpawnDistance = 14.0f;
 constexpr float kLeashDistance = 220.0f;
 
-// The player's walking pace (DunMoveChara's run_speed without a speed boost).
-constexpr float kRunSpeed = 1.45f;
-
-// DunMoveChara's run_speed with a speed boost (the Dran's Feather).
-constexpr float kBoostSpeed = 3.0f;
+// (The run's pace is retail's own, DunRunSpeed: coop_move.hpp, coop-onemove.)
 
 // Each character's attack motions, as its key or battle action plays them (charakey.cpp,
 // BattleActionPlay_*), -1 past the last: Toan, Xiao (wind-up, throw), Goro, Ruby (wind-up, shot),
@@ -78,8 +76,6 @@ constexpr int kWheelTextureBlock = 0x44;
 // stand-still revive, kReviveTicks, is gone: Jep 11-18, the base game needs a Revive Powder).
 constexpr float kReviveDistance = 30.0f;
 
-// coop-party: the nearest the partner stands to the player's centre (KeepApart).
-constexpr float kApart = 10.0f;
 
 // Body height the monsters' hits are tested against (CharaHeight's table).
 constexpr float kHeight[6] = {16.0f, 14.0f, 16.0f, 16.0f, 18.0f, 15.0f};
@@ -126,7 +122,6 @@ struct Partner {
     int  since_attack = 3600;
     int  swings = 0;
 
-    int  invincible = 0;
     int  down = 0;
     int  stand_in_life[6] = {-1, -1, -1, -1, -1, -1}; // coop-party: each stand-in's life, -1 full
     Shot shots[kShots];
@@ -240,6 +235,9 @@ extern Partner *g_body;
 inline int BodySlotOf(int player) {
     return player - 1;
 }
+inline int BodySlotOf(coop::PlayerNum player) {
+    return player.slot();
+}
 // R3 S0 (r3-design.md 2.1, Jep 11-27): outside any BodyScope g_body is null, and a read there goes through UnscopedBody: it says the
 // reading place once ("scope: LINT: ...", debug\build\scopelint.py --runs names its function) and gives a zeroed record
 // (R3 S12; it was slot 1, the partner's). R3's steps opened a scope at each place it listed; S11 made the line an assertion's under the tests.
@@ -264,6 +262,19 @@ inline Partner &CurBody() {
 inline int CurSlot() {
     return g_body != nullptr ? (int) (g_body - g_bodies) : UnscopedSlot();
 }
+// root1 step 7b (v0.4 root 1: players 2-6 on the game's own routines): the body in scope's own retail action state (its
+// BtActStatus wherever it lies: ActorAct), where its recoil after a hit (recoil_frames) and its invincible count (invincible_frames)
+// are, as the game's player's: retail's hit lines (DunBodyStep's hits area) set and count them. Partner::invincible, co-op's one
+// count for both, is gone. BodyHoldUnhurt: invincible frames at least n (a hold, a revive: the game's player's are set so too).
+inline dc::game::BT_ACT_STATUS &BodyAct() {
+    return coop::ActorAct(CurSlot());
+}
+inline bool BodyUnhittable() {
+    return BodyAct().recoil_frames != 0 || BodyAct().invincible_frames > 0;
+}
+inline void BodyHoldUnhurt(int frames) {
+    BodyAct().invincible_frames = std::max<int>(BodyAct().invincible_frames, frames);
+}
 // R3 S1: the scoped player's own record (PlayerOwn).
 PlayerOwn &UnscopedOwn(); // R3 S12: CurOwn() outside any scope: said once, a zeroed record (coop_core.cpp)
 inline PlayerOwn &CurOwn() {
@@ -275,11 +286,11 @@ int SeatMember(int player);
 // coop-six6: whether body slot stands on this floor for the others' walls and keep-apart (the partner's as her step began)
 bool BodyStands(int slot);
 // coop-p12sweep5: the one ring effect's step, once a floor tick (CoopStep; coop_combat.cpp).
-void RingEffectStep();
 // coop-sixlintdown (Jep 11-24, same rules for everyone): whether body slot (1-5: players 2-6) plays on this copy: the one test every
 // per-body loop reads (coop_core.cpp).
 bool BodySlotPlays(int slot);
-bool PlayerBodyPlays(int player); // coop-stayer36c: player 1, the pair partner or a seat in the copies
+bool PlayerBodyPlays(int player);
+bool PlayerBodyPlays(MaybePlayer player); // coop-stayer36c: player 1, the pair partner or a seat in the copies
 int  PairStepPlayer();            // (coop-onepath S2: StepBesideSlot() + 1, till other files' callers move; then gone)
 int  PairBodySlot();              // (coop-onepath S2: OwnOrBesideSlot(), till other files' callers move; then gone)
 int  OwnOrBesideSlot();           // coop-onepath S2: this copy's own body's slot (a joiner's), else the one beside the game's player
@@ -287,6 +298,9 @@ int  OwnOrBesideSlot();           // coop-onepath S2: this copy's own body's slo
 // one mapping now; ScopeSlotOf, "player 1 -> slot 1", and the partner slot's name are gone.)
 constexpr int PlayerSlot(int player) {
     return player - 1;
+}
+constexpr int PlayerSlot(PlayerNum player) {
+    return player.slot();
 }
 void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
 void PlayerForget(PlayerNum player); // coop-rejoin: a player gone from the game (coop_core.cpp)

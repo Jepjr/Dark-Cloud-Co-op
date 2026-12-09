@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/netplay_peer.hpp" // coop-peerargs: PeerIx (a datagram's sender)
 #include "coop/player_no.hpp"
 
 #include <cstdint>
@@ -33,12 +34,10 @@ void CoopWorldsGeoramaAfterStateSet(bool in_town = false); // coop-staleaudit: e
 
 // The link's Receive hands every datagram from the other player here first: true when it was a worlds
 // message (magic "WWCD"), which this takes; false for everything else.
-bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size);
+bool CoopWorldsReceive(PeerIx px, std::uint32_t magic, const void *data, int size);
 // coop-six wave 4 (4g, W4): the host: a worlds progress or its acknowledgement from player `player` (past 2), which names itself by its role.
-bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, int size);
+bool CoopWorldsStarReceive(PeerIx px, int player, std::uint32_t magic, const void *data, int size);
 void CoopWorldsStarBackNow(int player); // coop-six wave 4 (4g): the host: player p comes back: its characters as it played them apart
-void CoopWorldsReadyGone(int player);   // coop-goneasks: every stayer, on the members command's tick: player left the lockstep: a ready check it started ends, its row is 'left'
-void CoopWorldsStarApart(int player);   // coop-hostsilent: every stayer, on the members command's tick: player p's copy went on apart through a silence (as a star split's leaver)
 bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor); // coop-six6 (4h, N8): its own copy's place, by its presence
 bool CoopWorldsStarThereFirst(int player); // coop-stayer36: the host: player p apart was in its group's zone before the group came
 bool CoopWorldsStarPeerFirst(coop::PlayerNum player); // (the same, the host alone)
@@ -461,6 +460,11 @@ bool CoopWorldsLoadPull();
 // coop-itemsend: whether a joiner's bag is in the game's pack on this copy (its copy apart, an event taker's event); player 1's then lies
 // in that joiner's own bag record. CoopWorldsSwappedBagPlayer: that joiner (coop-onepath S4: any of 2-6), 0 while none is.
 bool CoopWorldsBagsSwapped();
+namespace dc::game {
+struct ITEM_PACK;
+}
+ITEM_PACK *CoopWorldsBagPack(int player, bool make); // v04 itemsbyid: player's bag where this copy keeps it (null: not made, make false)
+std::uint16_t *CoopWorldsPurse(int player, bool make);
 int  CoopWorldsSwappedBagPlayer();
 // coop-p2toan: the bag test's dump now (DC_WORLDS_TEST_BAGDUMP; the lockstep's first tick: whose bags the join left).
 void CoopWorldsBagDump(const char *label);
@@ -497,7 +501,7 @@ bool CoopWorldsFloorStartHeld();
 // coop-cutsceneview (Jep's 2026-10-27 playtest: P2 black while P1 plays the floor's opening scene; he wants Toan's view): while
 // this copy's floor start is held (CoopWorldsFloorStartHeld) and the other copy's view of its scene came in the last half
 // second, that view's eye, look point and roll (world places): this copy draws its own build of the floor (the same one,
-// from the other's random state) from it instead of black. False otherwise. DC_WORLDS_MUTATE=scene_black (twin): never.
+// from the other's random state) from it instead of black. False otherwise.
 bool CoopWorldsSceneView(float *eye, float *ref, float *roll);
 // coop-camflash2: how black the other's screen was when it sent the view CoopWorldsSceneView gives (0 to 128; 0 none).
 int CoopWorldsSceneViewBlack();
@@ -530,6 +534,7 @@ void     CoopWorldsSceneSpritesDraw();
 // DC_WORLDS_MUTATE=scene_no_actors (twin): none.
 constexpr int kCoopWorldsSceneActorsBytes = 768; // its message's size (told apart from the other worlds messages by it)
 void          CoopWorldsSceneNpcLoaded(int index, int file, const char *cfg); // file: _LOAD_CHARA's pack (actv_file)
+bool          CoopWorldsSceneCastHas(int member); // v0.4 item 15: a member's own model is one of the town event's loaded NPCs (its cast)
 void          CoopWorldsSceneActorsDraw();
 
 // coop-b1lesson: a join in the other's floor scene (CoopWorldsSceneJoining) puts the other's state in this copy, with its
@@ -604,8 +609,10 @@ void CoopWorldsFloorStarted();
 void CoopWorldsSceneTookPlayer(int chara);
 // coop-fx51c (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup's change, as this copy's catch-up begins (netplay.cpp).
 bool CoopWorldsJoinWaitTaken(bool walks); // coop-joinbuilds
+void CoopWorldsTellPending(const char *why); // coop-v04-tellpending: before any take of another copy's state
 void CoopWorldsJoinerLoad(int player, const std::function<void()> &take); // coop-joinparts
 void CoopWorldsJoinerLinks(int player, bool links, bool joined = false);
+bool CoopWorldsJoinerBagWaits(int player); // coop-v04-itemsapart: its load gone, its profile's bag not queued yet (the host's copy)
 void CoopWorldsTestSlotOnCatch();
 void CoopWorldsTestSlotOnLastBlob(); // coop-catchuprace (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=lastblob
 // coop-fx51c: a state file (DC_STATE_LOAD_AT's fixture) put back on a floor: the floor counts as started and played (netplay.cpp's
@@ -630,10 +637,6 @@ void CoopWorldsPeerGone();
 void CoopWorldsKeepaliveApart();
 void CoopWorldsJobLeftovers(char *out, std::size_t size);
 
-// A resync's state taken (netplay.cpp's TakeState, on both copies): a floor change held for a merge ends. coop-floorscene: own,
-// a checkpoint's self-take (this copy's own state): not the other's state in.
-void CoopWorldsStateTaken(bool own = false);
-
 // The HUD's link line while apart (questions and notes; "Apart: player 2 is in Norune" only with game.coop_whereis off), else empty.
 const char *CoopWorldsStatus();
 
@@ -645,7 +648,7 @@ namespace coop {
 struct Where;
 }
 int         CoopWorldsPlayers();
-int         CoopWorldsSelf(); // sixlint: its declaration (role_read names its callers)
+coop::MaybePlayer CoopWorldsSelfPlayer(); // the player this copy's worlds layer is (unlinked: player 1; the twin self_by_role: its role's number)
 int         CoopWorldsOwnActivity();
 bool        CoopWorldsWhere(coop::MaybePlayer who, coop::Where *out);
 const char *CoopWorldsTownName(int map);
@@ -666,10 +669,12 @@ bool CoopWorldsDeltaPastStateSet(const std::int32_t delta[5]);
 // coop-dungeonp2: player 2's copy apart with separate bags plays from her bag (the game's pack holds it there);
 // a link's state, sent or taken, carries each bag in its own place, so both calls put them back first.
 void CoopWorldsBagsBack();
+void CoopWorldsLendHome(); // v04 itemsbyid: the link's tick begins: every bag home
+void CoopWorldsLendIn();   // and ends: the game step's bag lent into the game's pack
 // After a save: player 2's copy apart plays from her bag again (a save writes each bag in its own place: player 1's
 // in the game's save, hers beside it; CoopSaveBagsHome below).
 void CoopWorldsBagsFollow();
-void CoopWorldsBagsSaveBack(); // CoopWorldsBagsBack, unless DC_WORLDS_MUTATE=no_save_home (the save test's twin)
+void CoopWorldsBagsSaveBack(); // CoopWorldsBagsBack
 // coop-floorkey: a player elsewhere (1-6, not in this copy's lockstep) is on that dungeon floor (map -1: on any), or may be: on the way to one, or not
 // heard of since it went apart.
 bool CoopWorldsOthersOnFloor(int map, int floor);
@@ -758,7 +763,7 @@ void CoopWorldsSplitForHerEvent();
 bool CoopWorldsSplitForEvent(int player);
 
 // coop-localfix: a merge's host state put in this copy while still apart (netplay's snapshot apply; a resync's
-// CoopWorldsStateTaken sets it too): from there its game's player is player 1's, hers the partner, till the merge ends.
+// take sets it too: coop_worlds.cpp TakeRoles, a floor change held for a merge ending there): from there its game's player is player 1's, hers the partner, till the merge ends.
 void CoopWorldsMergeStateIn();
 bool CoopWorldsMergeStateInHere();
 // coop-localfix (Jep's note H): the random state the other copy built its floor from, when apart and it is on this dungeon's

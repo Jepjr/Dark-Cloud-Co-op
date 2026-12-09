@@ -3,6 +3,10 @@
 #include "coop/game_ns.hpp"
 #include "coop/player_no.hpp"
 
+#include <array>
+#include <cstdint>
+#include <optional>
+
 // coop: audio. What each copy hears, from its own player. Sound is presentation only: nothing here
 // draws the random generator or writes anything the game reads, so the copies' simulation and the
 // link's checksum are the same whatever each copy hears.
@@ -73,7 +77,7 @@ int SoundCoopEffectVolume(int se_no);
 namespace coop {
 // coop-comboaudio (the combo rows): the key sounds (the voice set's swings and shouts, Goro's smash) player 1's attacks played
 // through SndSePlay and player 2's through her own voice, in order (up to 64 each); cleared by the bot.
-void KeySoundRecord(int player, int se_no);
+void KeySoundRecord(MaybePlayer player, int se_no);
 void KeySoundsClear(int player);
 int  KeySoundsRead(int player, const int **list);
 
@@ -87,7 +91,7 @@ void AudioSnapshotApplied(); // coop-pt1109c: after: the driver made to match th
 class SoundOwner {
 public:
     explicit SoundOwner(int player, bool menu_only = false); // (the int entry: the recipes', and 0 everyone's)
-    explicit SoundOwner(MaybePlayer player, bool menu_only = false) : SoundOwner(player.n(), menu_only) {} // (A3: a typed player; nobody: everyone's)
+    explicit SoundOwner(MaybePlayer player, bool menu_only = false) : SoundOwner(PlayerToWire(player), menu_only) {} // (A3: a typed player; nobody: everyone's)
     ~SoundOwner();
     SoundOwner(const SoundOwner &) = delete;
     SoundOwner &operator=(const SoundOwner &) = delete;
@@ -114,6 +118,24 @@ public:
 
 private:
     const float *at_;
+};
+
+// root1 step 7b: retail's hit lines (BtCheckDamageProc) run for a body under its swap (Walk, around DunBodyStep), whose SoundOwner makes every sound the body's
+// player's alone; a hit's sounds are the world's (the blow, the block, its hurt voice: co-op's TakeHits played them for every copy where
+// the body stood). While one lives inside a body's swap: only the menu's sounds are its player's, the rest placed where it stands (its
+// voice from its own set, PartnerSound). Nothing outside a swap (the game's player's hits: retail's, untouched). root1 design E: and the
+// sound sequences its step starts (BodySeqSounds) are its own, taken as it ends.
+class BodyStepWorldSounds {
+public:
+    BodyStepWorldSounds();
+    ~BodyStepWorldSounds();
+    BodyStepWorldSounds(const BodyStepWorldSounds &) = delete;
+    BodyStepWorldSounds &operator=(const BodyStepWorldSounds &) = delete;
+
+private:
+    std::optional<SoundOwner> owner_;
+    std::optional<SoundFrom>  from_;
+    std::array<std::uint64_t, 32> seq_{}; // root1 design E: the game's sound sequences as the step began (snd.cpp se_seq, 8 bytes a slot)
 };
 
 // coop-farcull (Jep's rc1 playtest: player 1 heard the mimic player 2 opened across the floor): while one lives (motionDrive's
@@ -147,14 +169,13 @@ int  PropellerStep(int slot);
 void PropellerHum();
 void PropellerStops();
 // coop-downrevive: a downed player's call for help heard on this copy (coop_deathmenu): its member's voice, flat; false: no such sound.
-bool HelpCallSound(int player, int se_no);
+bool HelpCallSound(coop::PlayerNum player, int se_no);
 bool HelpCallMemberSound(int member, int se_no); // (a call heard from apart: by its member, flat)
 
 // coop-atlaopen: player 2's chest and Atla presentations' special sounds (retail's SndSPSePlay: the acquired jingle,
 // the Atla's chime), from her own special set on kCoopSpecialPort, so player 1's (the game's MIDI_PORT_SE_SPECIAL set)
 // is never swapped. Presentation sound: heard on her copy (and the one copy unlinked), as her presentation is drawn there.
 // PartnerSpecialLoad binds set_no ahead of the sound; PartnerSpecialSound plays its se_no (special_se_info's row).
-// DC_COOP_AUDIO_MUTATE=specialse (the twin): neither does anything, as before.
 void PartnerSpecialLoad(int set_no);
 void PartnerSpecialSound(int set_no, int se_no);
 

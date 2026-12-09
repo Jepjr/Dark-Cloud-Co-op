@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -18,8 +19,8 @@
 // Once a tick from NetplayTick: reads new log bytes and sends what the window and pace allow.
 void PartnerLogTick();
 
-// Netplay's Receive, for a datagram from the other player: true if it was this module's (data or acknowledgement).
-bool PartnerLogReceive(std::uint32_t magic, const void *data, int size);
+// Netplay's Receive, for a datagram from another player (from: its sender by the link): true if it was this module's (data or acknowledgement).
+bool PartnerLogReceive(coop::MaybePlayer from, std::uint32_t magic, const void *data, int size);
 
 // coop-catchupdrop: the bytes of the other copy's log written to partner-log.txt in this game so far.
 std::uint64_t PartnerLogTakenBytes();

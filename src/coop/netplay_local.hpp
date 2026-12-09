@@ -31,7 +31,6 @@ unsigned long NetplayLocalSpawnWindowPc(int player1_pad, int pad, std::uint64_t 
 // now if it still runs: the host's session ended (its Quit Game), and with it the seats its lobby handed out; a later lobby
 // starts its own. Without this her window stayed at its title, its join waiting for a host whose lobby was gone, holding her
 // controller. Logs each one ("netplay: local: seat window (pid N) closed: why"); returns how many it closed.
-// DC_NETPLAY_MUTATE=local_windows_kept (l-rehost's twin): left running, as before.
 int NetplayLocalCloseWindows(const char *why);
 
 // coop-lobbyslots (Jep's pack 7 playtest, 2026-11-02: P1's pad played both): a controller named by its device, which every

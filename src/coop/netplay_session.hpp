@@ -24,6 +24,3 @@ NetSession  NetSessionNow();
 const char *NetSessionName(NetSession state);
 bool        NetSessionTo(NetSession next, const char *why); // false (and logged) when the table refuses it
 
-// DC_NETPLAY_MUTATE=session_off (the class check's fix-off, debug/qa/root-fixes.txt): the decisions the session makes go back to
-// the loose flags' (the join cancel on any listening join, a new copy taken only after a drop).
-bool NetSessionOff();

@@ -590,7 +590,7 @@ void Work() {
     // left as it is, never renewed or removed. A mapping of the game's own from a crashed copy is made again below.
     const int owner = Owner(g_port);
     // sixlint: the port forward's owner role (2: a joiner's)
-    if (owner == 2 && !NetplayMutated("upnp_ignore_forward")) {
+    if (owner == 2) {
         g_outside_port = g_port;
         g_state = kUpnpForwarded;
         std::fprintf(stderr, "netplay: upnp: UDP %d already forwarded to this PC (%s:%d) on %s (%s): left as it is, outside address %s\n", g_port,
@@ -658,11 +658,6 @@ void Work() {
         hold.lock();
         if (g_stopping || !g_mapped) {
             return;
-        }
-        if (NetplayMutated("upnp_no_renew")) {
-            // coop-fx51f: the twin says each renewal it skips (a test line), so its run ends on the moment, not a wait
-            std::fprintf(stderr, "netplay: upnp: test: renewal %d skipped (upnp_no_renew)\n", renewal);
-            continue;
         }
         const int again = Add(outside_port, lease);
         if (again == 0) {

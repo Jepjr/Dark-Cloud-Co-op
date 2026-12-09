@@ -1,5 +1,4 @@
 # R2 (src/coop/coop_state.hpp): co-op namespace-scope statics not yet classified, "<file>:<name>"; this list only shrinks
-coop_combat.cpp:g_ring
 coop_fullmenu.cpp:g_second
 coop_fullmenu.cpp:g_select
 coop_inventory.cpp:g_event_pack

@@ -57,6 +57,15 @@ static_assert(sizeof(WEAPON_HAVE) % 4 == 0 && sizeof(ATTACH_LIST) % 4 == 0);
 // commit takes the staged words (else c is an item's {item, uses}); kCmdStorageClaim: bit 2 the take into the bag, bit 3 a swap (the
 // staged words go into the cell). b: the cell (a staged word: its number). c: the value, or the item the claimer saw in the cell.
 constexpr int kMoveCommit = 0, kMoveWord = 1, kMoveSort = 2;
+// coop-v04-flagbits: each word's bits and fields, one block with its check (coop_bits.hpp).
+constexpr int kMoveWhatShift = 2, kClaimPurposeShift = 2;
+enum : std::uint8_t { kStoragePage = 3, kMoveWhat = 3 << kMoveWhatShift, kMoveStaged = 0x10 };
+COOP_BITS_APART("kCmdStorageMove's a", kStoragePage, kMoveWhat, kMoveStaged);
+enum : std::uint8_t { kClaimPurpose = 1 << kClaimPurposeShift, kClaimSwap = 8 };
+COOP_BITS_APART("kCmdStorageClaim's a", kStoragePage, kClaimPurpose, kClaimSwap);
+// kCmdStorageAsk's b (netplay_cmd.hpp): page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6
+enum : std::uint16_t { kAskPage = 3, kAskOp = 3 << 2, kAskSwap = 1 << 4, kAskPurpose = 1 << 5, kAskSlot = 0x7F << 6 };
+COOP_BITS_APART("kCmdStorageAsk's b", kAskPage, kAskOp, kAskSwap, kAskPurpose, kAskSlot);
 
 int PageCount(int page) {
     return page == kPageItem ? 60 : 30;
@@ -175,9 +184,8 @@ int ApplyPut(int player, int page, int slot, const void *data, const char *how) 
     if (board == nullptr || page < 0 || page > 2) {
         return -1;
     }
-    // (a cell taken by the time the put lands: the page's first free one, nobody told. DC_COOP_MUTATE=storage_put_over (twin of
-    // x-town-storage-clashput): the asked cell whatever it holds, the other's record written over, as the old apart slot clash did)
-    int at = slot >= 0 && slot < PageCount(page) && (Empty(CellItem(board, page, slot)) || Mutated("storage_put_over")) ? slot : -1;
+    // (a cell taken by the time the put lands: the page's first free one, nobody told.
+    int at = slot >= 0 && slot < PageCount(page) && Empty(CellItem(board, page, slot)) ? slot : -1;
 
     for (int i = 0; at < 0 && i < PageCount(page); i++) {
         if (Empty(CellItem(board, page, i))) {
@@ -261,7 +269,7 @@ void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
     if (player < 1 || player > kMaxPlayers) {
         return;
     }
-    const int page = command.a & 3, what = (command.a >> 2) & 3;
+    const int page = command.a & kStoragePage, what = (command.a & kMoveWhat) >> kMoveWhatShift;
     auto     &stage = g_stage[player];
 
     if (what == kMoveWord) {
@@ -281,7 +289,7 @@ void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
     }
     std::uint8_t data[kMaxRecord] = {};
 
-    if ((command.a & 0x10) != 0) {
+    if ((command.a & kMoveStaged) != 0) {
         std::memcpy(data, stage.words, std::min<std::size_t>((std::size_t) stage.size * 4, (std::size_t) RecordSize(page)));
     } else {
         std::memcpy(data, &command.c, 4);
@@ -298,8 +306,8 @@ void ApplyClaimCommand(int player, const NetCommand &command, std::int64_t) {
     if (player < 1 || player > kMaxPlayers) {
         return;
     }
-    const int    page = command.a & 3, purpose = (command.a >> 2) & 1;
-    const bool   swap = (command.a & 8) != 0;
+    const int    page = command.a & kStoragePage, purpose = (command.a & kClaimPurpose) >> kClaimPurposeShift;
+    const bool   swap = (command.a & kClaimSwap) != 0;
     std::uint8_t staged[kMaxRecord] = {};
     std::uint8_t out[kMaxRecord] = {};
 
@@ -321,7 +329,7 @@ void QueueStaged(int page, const void *data, int size) {
         NetCommand command;
 
         command.kind = kCmdStorageMove;
-        command.a = (std::uint8_t) (page | kMoveWord << 2);
+        command.a = (std::uint8_t) (page | kMoveWord << kMoveWhatShift);
         command.b = (std::uint16_t) i;
         std::memcpy(&command.c, static_cast<const std::uint8_t *>(data) + i * 4, 4);
         NetplayQueueCommand(command);
@@ -356,12 +364,11 @@ struct StorageMsg {
 
 struct Asked {
     StorageMsg                            msg;
-    std::chrono::steady_clock::time_point sent;
+    std::chrono::steady_clock::time_point sent; // (coop-v04-answered: when it goes on the control channel, once; a test's hold puts it later)
+    bool                                  on = false;
 };
 std::map<std::uint32_t, Asked>                                         g_asks;    // the asker: its asks not answered
 COOP_LOCAL(g_asks, "the asker's asks on the link, not answered");
-std::map<std::pair<std::uint32_t, std::uint32_t>, StorageMsg>          g_answers; // the host: each ask's answer, sent again for a repeat
-COOP_LOCAL(g_answers, "the host's answers on the link, sent again for a repeat");
 std::uint32_t                                                          g_next_ask = 0;
 COOP_LOCAL(g_next_ask, "the asker's next ask id on the link");
 
@@ -376,7 +383,7 @@ bool Apart() {
 
 // This copy's player: linked, the link's; apart (the link down), its role (the host 1, a joiner its number).
 int Me() {
-    return Apart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n();
+    return coop::PlayerToWire(Apart() ? coop::OwnPlayer() : coop::LinkPlayer()); // (the number the storage messages carry: from, to)
 }
 
 // (the host linked, coop-six wave 4 4g: an answer to the asker's own copy, apart from its group; the socket's first peer is not it)
@@ -384,12 +391,12 @@ bool StarHost() {
     return !Apart() && Me() == kHostPlayer && NetplayLinkUp() && !Mutated("star_storage_alone");
 }
 
+// coop-v04-answered: an ask and its answer each go once on the control channel, which says them again till answered (before: the ask said
+// again every 500 ms till its answer came, and the host kept every answer to send again for a repeat).
 void SendMsg(const StorageMsg &msg) {
-    if (msg.kind == kAnswer && StarHost()) {
-        NetplaySendToPlayer(coop::PlayerFromWire((int) msg.to), &msg, sizeof msg);
-        return;
-    }
-    NetSocketSend(&msg, sizeof msg);
+    const bool star = msg.kind == kAnswer && StarHost();
+
+    NetplayCtlSendToPlayer(coop::PlayerFromWire((int) msg.to), !star, &msg, sizeof msg, false);
 }
 
 void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const void *data, int size, bool swap) {
@@ -416,10 +423,11 @@ void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const 
     // Test hook (DC_COOP_TEST_STORAGE_ASK_HOLD=ms, coop-wave1a): the asker's first ask reaches the host that much later, as over a slow
     // link (its first send and its resends held): the pair may be ready to merge meanwhile.
     if (static const int hold = TestEnvInt("DC_COOP_TEST_STORAGE_ASK_HOLD", 0); hold > 0 && msg.id == 1) {
-        g_asks[msg.id].sent = std::chrono::steady_clock::now() + std::chrono::milliseconds(hold - 500);
+        g_asks[msg.id].sent = std::chrono::steady_clock::now() + std::chrono::milliseconds(hold);
         std::fprintf(stderr, "coop-storage: test: ask %u held %d ms (a slow link)\n", msg.id, hold);
     } else {
         SendMsg(msg);
+        g_asks[msg.id].on = true;
     }
     std::fprintf(stderr, "coop-storage: player %u asks the host: %s of the storage's %s slot %d (ask %u)\n", msg.from,
                  op == kOpPut ? "a put" : op == kOpClaim ? "a claim" : "a sort", PageName(page), slot, msg.id);
@@ -496,11 +504,11 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
     ask.kind = kAsk;
     ask.from = (std::uint32_t) asker;
     ask.to = kHostPlayer;
-    ask.page = command.b & 3;
-    ask.op = (command.b >> 2) & 3;
-    ask.swap = (command.b >> 4) & 1;
-    ask.purpose = (command.b >> 5) & 1;
-    ask.slot = ((command.b >> 6) & 0x7F) - 1;
+    ask.page = command.b & kAskPage;
+    ask.op = (command.b & kAskOp) >> 2;
+    ask.swap = (command.b & kAskSwap) != 0 ? 1 : 0;
+    ask.purpose = (command.b & kAskPurpose) != 0 ? 1 : 0;
+    ask.slot = ((command.b & kAskSlot) >> 6) - 1;
     ask.expected = (std::int16_t) (command.c & 0xFFFF);
     ask.len = ask.op == kOpSort ? 0 : RecordSize(ask.page);
     std::memcpy(ask.bytes, stage.data(), std::min<std::size_t>(sizeof ask.bytes, stage.size() * 4));
@@ -522,7 +530,6 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
             ask.run = it->second.run;
             StorageMsg answer = Answer(ask, how);
 
-            g_answers[it->first] = answer;
             g_star_pending.erase(it);
             SendMsg(answer);
             return;
@@ -535,19 +542,13 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
 void HostTakes(const StorageMsg &ask) {
     const auto key = std::make_pair(ask.from, ask.id);
 
-    // coop-itemloss: a player who restarted got the answer to an ask from before it, and its own was never done. DC_COOP_MUTATE=storage_old_answers (twin)
-    if (auto it = g_answers.find(key); it != g_answers.end() && (it->second.run == ask.run || Mutated("storage_old_answers"))) {
-        SendMsg(it->second); // (a repeat: the same answer)
-        return;
-    }
+    // (coop-v04-answered: each ask comes once, by the control channel: no repeat to answer again, so no answers kept for one. coop-itemloss's
+    // case, a restarted player's ask answered from before its restart, has no cache to come from: its channel is new, its ask answered anew.)
     if (StarHost() || g_star_pending.contains(key)) { // (coop-cmdqueue: or on its way as his link closed: done and answered this tick)
         StarAskQueue(ask);
         return;
     }
-    StorageMsg answer = Answer(ask, "the host's word apart");
-
-    g_answers[key] = answer;
-    SendMsg(answer);
+    SendMsg(Answer(ask, "the host's word apart"));
 }
 
 // An ask applied for its asker as its own press would be; the answer to it.
@@ -630,7 +631,7 @@ bool CoopStorageOn() {
     if (Apart()) {
         return true;
     }
-    return CoopWorldsLinkedTogether() && FullMenuLocalOn() && CoopTownMenuRunsLocalHere(coop::LinkPlayer().n());
+    return CoopWorldsLinkedTogether() && FullMenuLocalOn() && CoopTownMenuRunsLocalHere(coop::LinkPlayer());
 }
 
 void CoopStoragePut(int page, int slot, const void *data, int size) {
@@ -647,11 +648,11 @@ void CoopStoragePut(int page, int slot, const void *data, int size) {
     command.kind = kCmdStorageMove;
     command.b = (std::uint16_t) slot;
     if (page == kPageItem) {
-        command.a = (std::uint8_t) (page | kMoveCommit << 2);
+        command.a = (std::uint8_t) (page | kMoveCommit << kMoveWhatShift);
         std::memcpy(&command.c, data, 4);
     } else {
         QueueStaged(page, data, size);
-        command.a = (std::uint8_t) (page | kMoveCommit << 2 | 0x10);
+        command.a = (std::uint8_t) (page | kMoveCommit << kMoveWhatShift | kMoveStaged);
     }
     NetplayQueueCommand(command);
 }
@@ -675,15 +676,9 @@ void CoopStorageClaim(int page, int slot, int expected, int purpose, const void 
     NetCommand command;
 
     command.kind = kCmdStorageClaim;
-    command.a = (std::uint8_t) (page | (purpose & 1) << 2 | (swap != nullptr ? 8 : 0));
+    command.a = (std::uint8_t) (page | (purpose & 1) << kClaimPurposeShift | (swap != nullptr ? kClaimSwap : 0));
     command.b = (std::uint16_t) slot;
     command.c = (std::uint32_t) (std::uint16_t) expected;
-    // DC_COOP_MUTATE=storage_claim_local (twin of x-town-storage-clashtogether): the claim applied on the presser's copy at once, not
-    // as a lockstep command: each copy grants its own player's lift, so two lifts of one cell both land and the boards part.
-    if (Mutated("storage_claim_local")) {
-        ApplyClaimCommand(Me(), command, NetplayLinkTick());
-        return;
-    }
     NetplayQueueCommand(command);
 }
 
@@ -699,7 +694,7 @@ void CoopStorageSort(int page) {
     NetCommand command;
 
     command.kind = kCmdStorageMove;
-    command.a = (std::uint8_t) (page | kMoveSort << 2);
+    command.a = (std::uint8_t) (page | kMoveSort << kMoveWhatShift);
     NetplayQueueCommand(command);
 }
 
@@ -772,9 +767,9 @@ void CoopStorageTick() {
         CoopStoragePut(kPageItem, slot, record, sizeof record);
     }
 
-    for (auto &[id, asked] : g_asks) {
-        if (now - asked.sent > std::chrono::milliseconds(500)) {
-            asked.sent = now;
+    for (auto &[id, asked] : g_asks) { // (coop-v04-answered: an ask a test held goes once it is due; the channel says it again, not this)
+        if (!asked.on && now >= asked.sent) {
+            asked.on = true;
             SendMsg(asked.msg);
         }
     }
@@ -783,7 +778,6 @@ void CoopStorageTick() {
 // coop-cmdqueue: the session over: its asks with it (a next game's players count theirs from 1 again)
 void CoopStorageSessionEnded() {
     g_star_pending.clear();
-    g_answers.clear();
 }
 
 void CoopStorageCommandHandlers() {

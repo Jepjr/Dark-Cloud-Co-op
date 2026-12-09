@@ -150,6 +150,7 @@ struct SpotStandIn {
     float yaw;
 };
 bool SpotBodyHidden(int player);
+bool SpotBodyHidden(coop::MaybePlayer player);
 // coop-pt3xiao (Jep 12-01): the member a player's character spot run plays as (Xiao for a stand-in jump), -1 none: its voices are that member's.
 int  SpotRunMember(int player);
 bool SpotStandInPose(int player, SpotStandIn *out);
@@ -197,11 +198,12 @@ void DrawUsePrompts();
 // head: the lines above the rows; cursor: the hand's row among the rows, -1 none. False when the game's window is not there (then
 // the caller draws as before).
 bool DrawTextInGameWindow(int slot, int player, int local, const std::string &text, int head, int cursor);
+bool DrawTextInGameWindow(int slot, coop::PlayerNum player, coop::MaybePlayer local, const std::string &text, int head, int cursor);
 void DrawCallQuestion(); // coop-floorgate: the other player's call, apart
 void DrawEntranceOverlays(); // coop-gatepopup2: the call's boxes and the notice over a dungeon's floor menu
 // coop-floorgate: the dungeon menu's centre Yes/No popup (its Go Outside question's look, no gilda or Escape Powder panels): the
 // question's lines in the help window, the Yes and No plates under it, the hand on cursor (0 Yes, 1 No). Draw-only, on this
-// copy; changed: the text is new (laid out again). False while its pictures are not loaded (or DC_COOP_MUTATE=gatherbubble):
+// copy; changed: the text is new (laid out again). False while its pictures are not loaded:
 // draw the question another way then.
 bool DrawYesNoPopup(const char *question, bool changed, int cursor);
 // coop-swapbtn (test hook DC_COOP_TEST_PLATE_PLANT, coop_useprompt.cpp; game/texture.cpp's rebuild calls it): the popup's YES
@@ -232,6 +234,7 @@ void UsePromptCommandHandler();
 // (ITEM_CAVE_KEY, which the door's event 130 asks for) gives its player once from TownCaveKeyUsed (0: none).
 bool OpenTownDoorPickFor(int player);
 bool TownDoorPickOpenFor(int player);
+bool TownDoorPickOpenFor(coop::MaybePlayer player); // (nobody: false)
 // Open, or closed on this tick (the Cross or Circle that closed it is not a door's: CoopWorldsPartnerMayStart).
 bool TownDoorPickHeldFor(int player);
 int  TownCaveKeyUsed();
@@ -241,6 +244,9 @@ bool PartnerMarkHeld();
 // R3 lane D (Jep 11-28): player's mark (1-6, the line by their slot); the town's (CoopTownDrawPartnerMark) is player 2's by number,
 // as its record is (R5 folds the town's marks).
 void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player);
+inline void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, coop::PlayerNum player) {
+    DrawPartnerMarkAt(mark, at, drawn, coop::PlayerToWire(player)); // (the marks are by number)
+}
 inline void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
     DrawPartnerMarkAt(mark, at, drawn, 2);
 }
@@ -286,14 +292,14 @@ bool  HisActionHolds(int player);
 void PartnerPresentChest(int entry, bool big, int item, bool posed, bool others);
 void PartnerPresentAtla(int entry, bool others, float *turn);
 // coop-pt1111b (item 12): any opener's Atla effect on the ball on a copy that is not the opener's, from the press to the
-// presentation's end (the world's tick steps it; draw only). DC_COOP_MUTATE=atlafx_partner_only (twin): player 2's alone.
+// presentation's end (the world's tick steps it; draw only).
 void OthersAtlaFxStart(int opener, int entry, float turn);
 void OthersAtlaFxStep(int opener);
 void LogAtlaFly(int opener, bool here, int tick); // coop-atlafly test hook (DC_COOP_TEST_ATLA_FLY)
 // coop-atlafly: after a step of an opener's Atla effect (retail's, or the others' draw of it), its light balls carried to come down
 // against the opener's body as retail's do against Toan's (no change under retail's own pose). opener: the player number (0 none).
 void AtlaFlyToOpener(dc::game::CCharacter *fx, int opener);
-void OthersAtlaFxEnd(int opener);
+void OthersAtlaFxEnd(coop::MaybePlayer opener);
 // coop-v03pt2-chests (Jep's v0.3 playtest 2, 11/11b: "If P1 has a chest open and has an item floating, P2 can't see it"): the game's
 // player's chest (the resident's: CharaMain, retail's presentation as the engine on its own copy) on every other copy: its glow, the
 // opening box and the item rising and floating over it, draw only, as coop-chestseen draws a table body's (players 2-6). Start at the
@@ -301,7 +307,7 @@ void OthersAtlaFxEnd(int opener);
 // DC_COOP_MUTATE=resident_chest_unseen (twin): nothing on the others' copies, as before.
 void OthersResidentChestStart(int opener, int entry, bool big, int item);
 void OthersResidentChestStep(int opener);
-void OthersResidentChestEnd(int opener);
+void OthersResidentChestEnd(coop::MaybePlayer opener);
 void DrawOthersResidentChest();
 bool PartnerPresentStep(int kind, int ticks, bool others); // true on the tick she holds the item up
 void PartnerPresentEnd(int kind, bool posed);

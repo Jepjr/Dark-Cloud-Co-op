@@ -35,6 +35,7 @@
 
 namespace dc::game {
 class CCharacter;
+class CSHOT_EFFECT; // root1 design E: a body's main effect
 
 struct WEAPON_HAVE;
 struct COLLISION_HIT; // G15: MemberSwitchHitAny
@@ -78,16 +79,7 @@ struct Combat {
     int   charge_light = -1;
     int   ruby_charge_time = 0;
 
-    // coop-swapcombo: a melee member's chain and charge as its retail key runs them (MeleeRule, coop_combat.cpp): a press
-    // in a stage queues the next; the stages that hit in the chain under way and in the last one ended; the charge's
-    // wind-up (Ungaga's 13 before his pose); the charged release's motions (its index + 1, 0 none; release_two: the
-    // second level's), and the motion its blow last landed in (the tests').
-    bool combo_queued = false;
-    int  chain_hits = 0;
-    int  last_chain = 0;
-    bool winding = false;
-    int  release_step = 0;
-    bool release_two = false;
+    // The motion a special blow last landed in (the tests': root1 step 5's BodyKeyHits, its key's).
     int  release_blow_motion = -1;
 
     // coop-comboaudio: Toan's leap as retail's (BtActStatus.jumping, jump_velocity_y: Walk adds it to her step each tick and takes
@@ -95,29 +87,14 @@ struct Combat {
     bool  jumping = false;
     float jump_vy = 0.0f;
     float ground_height = 0.0f;
-    bool  swinging = false; // ToanKey_Play's / UngagaKey_Play's BtActStatus.swinging: set by her key step, cleared by StepGauge
 
-    // The partner's "speed" gauge (0 to 100) as the game keeps the player's (BtActStatus.action_gauge):
-    // a tap's swing costs none of it, a charge empties it, and it fills back at its weapon's speed
-    // (StepGauge). The bottom-left panel shows it on the copy whose player is P2.
-    float gauge = 100.0f;
-
-    // coop-swapfix: the partner's guard, as the player's (DunMoveChara, action_on 6): R1 held while
-    // locked on raises it (motion 8), holds it (9) and lowers it once let go (10); 0 when not guarding.
-    // Blows (hit kind 3) that land while it holds are blocked; blocks counts them.
-    int guard = 0;
-    int guard_ticks = 0;
+    // Blows (hit kind 3) its guard blocked (GuardStage: the guard is its own BtActStatus's, root1 step 5a).
     int blocks = 0;
 
-    // The monster locked onto, or -1, and how long Circle has been held.
-    int lock = -1;
-    int circle_ticks = 0;
-    // coop-p2controls3: her L1's place in the lock-on's order and how many it had (retail's targetCursorShiftNo / ShiftRot).
-    int lock_shift_no = 0;
-    int lock_shift_rot = 0;
-    // coop-lockon1118: her lock-on cursor's count, retail's targetCursorCnt for her (setTargetCursor's countdown, LockOnCountdown): 8 as a
-    // lock is taken, down to 0 while it holds, up a quarter a tick while it slips; past 8 the lock lets go. Her corners' size reads it.
-    float lock_cursor = 8.0f;
+    // root1 step 8: a Circle co-op's own view or panel took this tick (it left the eye view or closed the panel): its step's lock-on
+    // lines do not read it. (The monster locked on, its L1 cycle and its cursor's count are retail's own, in the body's step state:
+    // CurLock, ActorLock.)
+    bool circle_spent = false;
 
     // R2 held: the partner's aim, a yaw and a tilt (up positive).
     bool  aiming = false;
@@ -128,23 +105,9 @@ struct Combat {
     int item = -1;
     int item_wait = 0;
 
-    // coop-p2feather: her Square held with a Dran's Feather selected, her run boosted this tick.
-    bool boost = false;
-
-    // coop-p2throw: her quick-slot throw as retail's (BattleActionThlow): 0 none, 1 aiming (Square held, motion 26, the landing
-    // point walked with the stick), 2 throwing (motion 27 up to the release frame), 3 the throw's tail. Locked on, it starts at 2.
-    // v03pt-effects: her field drink as retail's (motion 0x1C, BattleActionDrink): the item being drunk (-1 none), the motion's
-    // clock last tick.
-    int   drink_item = -1;
-    float drink_time = 0.0f;
-    int   drink_stage = 0; // 1 its sound played, 2 its glow
-    int   throw_stage = 0;
-    int   throw_item = -1;
-    int   throw_ticks = 0;
-    bool  throw_locked = false;
-    float throw_aim[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    float stick_x = 0.0f;
-    float stick_y = 0.0f;
+    // root1 step 9: a Square its co-op took this tick (the send, its key picker, a gate's note): its step's item area does not read it
+    // (its drink, eat, throw and feather are retail's, its step state's: BtActStatus action 2 and 3, BombInfo, BtBySpeedFlag).
+    bool square_spent = false;
 
     // The panel: open, its page (0 weapons, 1 items) and row.
     bool panel = false;
@@ -176,16 +139,9 @@ struct Combat {
     int held_slot = -2;
     int wear_ticks = 0;
     int breaks = 0;
-    int regen_ticks = 0;
 
-    // Ticks toward the partner's poison's next bite.
-    int poison_ticks = 0;
-
-    // coop-p2hurt: the hurt motion a blow it lived through plays (6 the flinch, 4 the knockdown; 0 none) and the
-    // knock-back it pushes it with, as BtCheckDamageProc's action_on 5/4 and blowVelo for the player; hurts counts them.
-    int   hurt = 0;
+    // The knock-back its step pushes it with (retail's blowVelo, DunBodyStep's in and out; root1 step 7b: a hit sets it, BtCheckDamageProc).
     float blow[3] = {0.0f, 0.0f, 0.0f};
-    int   hurts = 0;
 
     // The turn of Osmond's propeller.
     float propeller = 0.0f;
@@ -251,12 +207,18 @@ void CombatResetForSession();
 // level its character can reach). Read only.
 int PartnerGauge();
 
-// coop-comboaudio: whether her attack runs her member's retail key (coop-swapcombo's MeleeRule: Toan, Goro, Ungaga), whose sounds
-// coop_audio plays at retail's frames.
-bool PartnerMeleeKey();
 
-// Fills the partner's gauge back one tick, as MotionDrive fills the player's; Walk calls it each tick.
-void StepGauge();
+// Whether the body in scope's own presentation (its chest's, Atla's or key's, or its prompt at a chest or gate) holds its harm: no blow
+// lands (root1 step 7b: its step's hits area stands) and its ailments' step waits (root1 step 7a: DunPlayerDrive's held). Jep's opener rule; DC_COOP_MUTATE=openhurt (twin).
+bool HurtHeld();
+// root1 step 4: the body in scope's action gauge (0 to 100): its own BtActStatus.action_gauge (coop::ActorAct), filled by retail's
+// DunPlayerDrive under its swap (Walk), spent by its swings and shots here as retail's keys spend the player's.
+float &CurGauge();
+// root1 step 8: the body in scope's lock-on, retail's own fields in its step state (coop::ActorLock): the monster locked on (-1 none),
+// lock or let go (-1), and its cursor's count (setTargetCursor's keep).
+int    CurLock();
+void   CurLockSet(int monster);
+float &CurLockCursor();
 
 // What CoopDrawWeaponPanel last drew (for the tests; draw-side only, nothing in the tick reads it but
 // the test bot): whether it drew the panel in place of the player's, the weapon, the gauge, and
@@ -298,7 +260,14 @@ int RingShots(int *active, int *element);
 // Osmond's muzzle flashes set off for the partner, and whether his gun's own effect is the one loaded.
 int MuzzleFlashes(bool *loaded_osmond);
 
-// The texture block P2's effect (Ruby's ring, Osmond's muzzle flash) is loaded into.
+// root1 design E: each body slot's own main effect (retail's CharaMainEffect for its member: NowMainEffect while its swap, step or
+// draw lasts), loaded with the body's weapon (BodyEffectLoad, from LoadWeapon). DC_COOP_MUTATE=body_effect_off (twin): none loaded.
+CSHOT_EFFECT *BodyMainEffect(int slot);
+bool          BodyMainEffectLoaded(int slot);
+bool          BodyMainEffectSteps(coop::PlayerNum player); // (loaded, and stepped this tick: its twin's)
+void          BodyEffectLoad(int slot, int chara);
+
+// The texture block the body in scope's effect (Ruby's ring, Osmond's muzzle flash) is loaded into.
 int PartnerEffectBlock();
 // coop-osmondflash: that block's textures as the effect loaded them (the effectblock test's reference).
 const std::vector<u_long> &PartnerEffectLoaded();
@@ -344,14 +313,18 @@ bool BothDown();
 // Retail never had a player lying down in play (its down is the game over), so its lock-on, its monsters' target and its menu never
 // asked; each asks this now.
 bool PlayerDown(int player);
+bool PlayerDown(coop::MaybePlayer player);
 // R3 S3: whether player p's body (any player but the resident: BodyPlays) lies down; DownOf's body half (coop_player.cpp).
 bool BodyDown(int player);
+bool BodyDown(coop::MaybePlayer player);
 // coop-foldcombat (v0.3 same rules): whether player (2 up) has a body playing on this copy (player 2's partner body, players 3-6's own
 // bodies: a star copy's or a test seat's; its slot coop_core's BodySlotOf): the one rule the down, the revive and the down menu read.
 bool BodyPlays(int player);
+bool BodyPlays(coop::MaybePlayer player);
 // coop-downmenu: player (1 up), lying down, leaves the dungeon by their menu's way out (its close command, every copy): they get up with a
 // quarter of their life (the old free get-up's) as the fade begins, so they arrive in the town standing, not with no life.
 void DownPlayerLeaves(int player);
+void DownPlayerLeaves(coop::PlayerNum player);
 // coop-downmenu test hooks, on every copy alike (coop_pause's test tick): DC_COOP_TEST_DOWN=P:T, player P goes down at press clock T (its
 // life out, the co-op down as a blow gives it); DC_COOP_TEST_DOWNTRACE=1, every 30 ticks of the press clock each present player's down,
 // lock-on (held, and the monster ready for it) and how many monsters go after it.
@@ -385,26 +358,71 @@ dc::game::CDungeonEventData *SearchDataSlotPosAny(float *pos);
 int  MemberSpotUser(int script_no, int user);
 int  MemberSpotMember(int script_no); // the member a spot program (360-375) is (Goro's, Ruby's, Ungaga's, Osmond's); -1 another
 bool Ranged(int chara);
+bool RetailKey(int chara); // root1 step 5: its swing is retail's key routine, run in its step (coop_combat.cpp)
+bool KeyOwns(); // root1 step 6: the body in scope's swing is its key's (RetailKey; its first-person shot stays co-op's)
+bool TakeKeyPress();
+void RubyLightSay(int player, int was, int now); // root1 step 6c: her retail charge light's on/off line (Walk, inside her swap)       // root1 step 5: the body in scope's Cross for its step's key this tick
+// root1 step 5: around a body's step (inside its swap, Walk): the hits its key sets there (NowColData records the run made active,
+// aimed at monsters) are tagged as co-op tags a body's. Retail's basic_damage tags its member with attack 0, on which a monster's
+// CheckDmg wears the CONTROLLED character's weapon: a plain blow becomes kBodyMeleeOwner + its member with attack -1 (MarkHit's), a
+// special keeps retail's attack with its member; the water-on-kill flag is StepKills' (as MarkHit leaves it). What it took goes to
+// out (the first hit's damage, a special's motion), which Walk counts after the swap (inside it, the body's records hold the game's
+// player's): the first hit of a run is a blow, the tests' count of its stages.
+struct KeyHitsTaken {
+    bool any = false;
+    int  damage = 0;
+    int  motion = -1;
+};
+class BodyKeyHits {
+public:
+    BodyKeyHits(bool on, int chara, KeyHitsTaken &out); // (chara: the body's member, taken before the swap)
+    ~BodyKeyHits();
+    BodyKeyHits(const BodyKeyHits &) = delete;
+    BodyKeyHits &operator=(const BodyKeyHits &) = delete;
+
+private:
+    bool          on_;
+    int           chara_;
+    KeyHitsTaken &out_;
+    unsigned char was_[96] = {};
+};
 void StartStage(int stage);
 // coop-xiaostamina: whether the partner may start an attack now (Xiao's and Ruby's shot waits for a
 // full gauge, which StartAttack then spends).
 bool AttackReady();
 void StartAttack();
+void SwingStarted(); // root1 step 5: a swing's start counted (co-op's or its key's)
 void Shoot();
 void StepAttack();
 void StepShots();
-void TakeHits();
-void BeginHurt(int hurt, int kind); // coop-p2hurt: her hurt motion from CurCombat().blow
+// root1 step 8: the body in scope's lock as its step left it, told against what it was before (was): locked on, or let go by its Circle
+// or a blow (by_blow: retail's BtCheckDamageProc let go of it); the lock-on rows read these lines.
+void BodyLockSay(int was, bool by_blow);
+// root1 step 7b: a hit retail's BtCheckDamageProc took in a body's step (inside its swap, Walk): the tests' lines, a guard's block counted.
+void HitTakenSay(int kind, bool blocked, int hurt_motion, float blow_x, float blow_z);
 
 // coop-p2hurt2 (p2-like-p1): retail's ambient pulse on a player's body after a hit or a revive (setUnitAmbientAnime: the model
 // lit to a colour and back over `speed` draws, `time` times; unitAmbientAnime steps it each draw). Player 1's is retail's own; each
 // other player's body runs that same routine on its own state (coop_party.cpp, UnitAmbientAnimeExchange). Draw-only, not game
 // state. Player is 1 up.
-void SparkleStart(int player); // v03pt-fx2: a body's swap sparkle model (coop_party.cpp)
-void SparkleTick(int player);
+void SparkleStart(coop::PlayerNum player); // v03pt-fx2: a body's swap sparkle model (coop_party.cpp)
+void SparkleTick(coop::PlayerNum player);
 void DrawSwapSparkle();
 coop::PlayerNum PulseOwner(); // v03pt-b: the pulse of the body in scope: its own player's (coop_party.cpp)
 void PulseSet(coop::MaybePlayer player, float speed, float time, float red, float green, float blue);
+void PulseExchange(int slot); // root1 step 7b: the body's pulse in the statics for its swap (ActorSwapIn/Out)
+// root1 step 5: the body's weapon model in NowWeapon (null: none held, the resident's stays) and its trail in CWeaponFx for its swap
+// (ActorSwapIn), the resident's back as it ends (WeaponFxBack, ActorSwapOut). coop_party.cpp.
+void WeaponFxExchange(int slot, dc::game::CCharacter *weapon);
+void WeaponFxBack(int slot);
+// root1 step 6: a body's shot pools (NowShotData, OzumondShot, OzumondFire, OzumondShotEffect) in retail's globals while its swap lasts
+// (ActorSwapIn), the game's player's back as it ends (ActorSwapOut). coop_party.cpp.
+void ShotsExchange(int slot); // (an exchange: the same call puts the game's player's back)
+// root1 design E: the body's own main effect in NowMainEffect while its swap lasts (ActorSwapIn), the resident's back as it ends
+// (MainEffectBack, ActorSwapOut). coop_party.cpp.
+void MainEffectIn(int slot);
+void EffectHitsTake(int slot, struct KeyHitsTaken &taken); // what its main effect hit since its last Walk (into its key's taken)
+void MainEffectBack(int slot);
 bool PulseStep(coop::MaybePlayer player, float *colour); // the draw's ambient while it runs (true)
 void PulseRead(coop::MaybePlayer player, int *flag, int *timer, float *count); // its state now (tests)
 constexpr int kReviveInvincible = 0xA0; // retail's revive (GAME_TASK_REVIVE_DONE): BtActStatus.invincible_frames 0xA0
@@ -414,10 +432,9 @@ constexpr int kReviveInvincible = 0xA0; // retail's revive (GAME_TASK_REVIVE_DON
 // why names the cause in the log.
 void PartnerFalls(const char *why);
 
-// coop-p2hurt: a blow it lived through plays its hurt motion to its end (6 the flinch, 4 the knockdown) and holds its
-// play meanwhile, as action_on 5/4 hold the player's. True while it plays; Walk adds HurtPush's knock-back to the walk.
-bool StepHurt();
-void HurtPush(float *velocity);
+// coop-p2hurt: a blow it lived through plays its hurt motion to its end and holds its play meanwhile, as action_on 5/4 hold the
+// player's. root1 step 7b: they are its own BtActStatus's (retail's hit lines set and end them in its step, DunBodyStep).
+bool BodyHurt();
 
 // Reads pad 2's combat buttons for the tick, cross_pressed being Cross's press. Returns true when
 // the partner stands still this tick: swinging, charging, aiming or in its panel.
@@ -426,27 +443,34 @@ void PartnerSwapLock(bool keep); // coop-p2controls: her ring swap keeps or drop
 // coop-lockon1118: her lock-on kept or let go each tick by player 1's rule (setTargetCursor's keep and countdown, run for her body).
 void StepHerLock();
 
-// The partner's guard for the tick (R1 held while locked on); true while it guards.
-bool StepGuard(std::uint16_t buttons);
+// root1 step 5a: a body's guard is retail's (DunPlayerStep's R1 lines run for it under its swap, Walk: DunBodyStep's guard area),
+// its state the body's own BtActStatus (action_on 6): its stage (action_no 8 up, 9 held, 10 down), 0 when not guarding.
+int  GuardStage();
+// Drops it (a blow that lands or is blocked, a member's change, its pad taken): R1 still held raises it again, as the player's.
+void GuardDrop();
 
 // Drops pad 2's charge, aim and panel while something else (the member wheel) has pad 2, and takes
 // its held buttons as already pressed, so none fires when pad 2 comes back.
 void CombatCancel(std::uint16_t buttons);
 
-// coop-strafe: whether the partner walks locked on this tick, as the player does with a lock (DunMoveChara's lock-on
-// branch): locked, not aiming, not down. DC_COOP_MUTATE=strafe (twin): never (she ran at the run's pace and motions).
-bool Strafing();
-
 // coop-p2feather (Jep's 2026-11-04 playtest: the cheated Dran's Feather did nothing for P2): the Dran's Feather is retail's running item
 // (ACTIVE_ITEM_FEATHER, DunMoveChara): Square held on the floor runs at 3.0 for 1.45, a use spent each frame. True while her Square
 // holds the boost this tick. DC_COOP_MUTATE=p2feather (twin): never, as before.
+// root1 step 9: what a body's item area did in its step (BodyItemLook inside its swap, before and after it), told for the rows
+// (BodyItemSay: its drink, its throw's begin and release, an item used, the eat's glow, the feather's uses); its thirst's bite.
+struct BodyItemSeen {
+    int   act = 0, slot = 1, item = -1, qty = 0, vol = 0, kind = 0, chara = 0;
+    float time = 0.0f;
+    float aim[2] = {0.0f, 0.0f};
+    bool  aiming = false;
+};
+
+BodyItemSeen BodyItemLook();
+void         BodyItemSay(const BodyItemSeen &was, const BodyItemSeen &now);
+void         ThirstBiteSay();
 bool SpeedBoosted();
 
-// coop-strafe: the partner's motion while Strafing, from the way she steps (move_x, move_z, her camera's) against the
-// way she faces the monster; walk when the model lacks it.
-int StrafeMotion(float move_x, float move_z, int walk);
-
-// Turns the partner to the monster it is locked onto, or the way it aims. Walk calls it after the
+// Turns the partner the way it aims (root1 step 8: to the monster it is locked onto, its step turns it). Walk calls it after the
 // stick has turned it.
 void CombatFace();
 

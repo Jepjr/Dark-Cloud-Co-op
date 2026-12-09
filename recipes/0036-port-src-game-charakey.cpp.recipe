@@ -1,0 +1,27 @@
+# port/src/game/charakey.cpp from Chronicle's port/src/game/charakey.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/game/charakey.cpp
+base port/src/game/charakey.cpp
+from 5afc86c9c9ecbc8a507adc9c84680ad066f2b4b6
+to 8a47c6561e7c09679543ca919c1496929b7405b6
+@@ -626,0 +627,4
++// root1 design E: the charged hold's wait, one per player (was UngagaKey_Play's static wait and its init flag: one for six players);
++// the swap exchanges it (coop_actor.cpp COOP_ACTOR_STEP_FIELDS). It starts at 0 as the static's first use set it.
++s32 UngagaKeyWait = 0;
++
+@@ -860,9 +864,1
+- e7059c680429233c
+- 0a40c735dd681f78
+- e3b0c44298fc1c14
+- 8d657857f6195a56
+- 85d0e78c8949bc08
+- c72129671baf0587
+- 2a44168318e224e1
+- e3b0c44298fc1c14
+- 2d9a99f68c4f4ab1
++        UngagaKeyWait++;
+@@ -870,1 +866,1
+- 0365e93dc8ea4be5
++        if (UngagaKeyWait >= 30) {
+@@ -875,1 +871,1
+- 85d0e78c8949bc08
++            UngagaKeyWait = 0;

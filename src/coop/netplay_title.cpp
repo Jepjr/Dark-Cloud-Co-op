@@ -23,9 +23,8 @@ void NatCodeWaitTick() {
         return;
     }
     // coop-joinbudget (Jep's 11-03 internet join: "use Steam instead" shown while P2 sat in his lobby): an open lobby is the
-    // host answering over this path; the 20 s count starts at its close. DC_NETPLAY_MUTATE=nat_note_in_lobby (twin): counted
-    // through the lobby, as before.
-    if (coop::lobby::Active() && !NetplayMutated("nat_note_in_lobby")) {
+    // host answering over this path; the 20 s count starts at its close.
+    if (coop::lobby::Active()) {
         since = {};
         return;
     }
@@ -41,14 +40,6 @@ void NatCodeWaitTick() {
     }
     // coop-fx51f: the twin's 20 s said too (a test line, nothing shown), so a test can start the late copy on this moment
     // instead of a fixed wait, the twin's run as the row's.
-    if (NetplayMutated("nat_no_wait_note")) {
-        if (!said) {
-            said = true;
-            std::fprintf(stderr, "netplay: punch: test: %.0f s unanswered on NAT > Code (%s), the note not shown (nat_no_wait_note)\n", waited,
-                         g_nat == 1 ? "hosting" : "joining");
-        }
-        return;
-    }
     if (g_nat == 2 && std::strncmp(g_link.status, "Joining player 1 at", 19) == 0) {
         std::snprintf(g_link.status, sizeof g_link.status, "%s", kNatWaitNote);
     }
@@ -146,12 +137,6 @@ bool NatDecode(const std::string &code, std::string &out) {
 
         if (!(upper >= '0' && upper <= '9') && !(upper >= 'A' && upper <= 'Z')) {
             continue;
-        }
-        if (NetplayMutated("nat_lookalikes")) {
-            // (the test's twin: a decoder that forgives look-alikes, the bandaid this code must not have)
-            const char *alike = std::strchr(kNatLookAlikes, upper);
-
-            upper = alike != nullptr ? "811052"[alike - kNatLookAlikes] : upper;
         }
         const char *at = std::strchr(kNatDigits, upper);
 
@@ -285,23 +270,6 @@ void EntryOpen() {
 }
 
 void EntryStep(std::uint16_t buttons) {
-    // coop-natsplit test hook (DC_NETPLAY_TEST_ENTRY_KEY=K, a letter or digit): in a code's entry, K's key held on its
-    // frames 30-32 and Select, the button the keyboard's C also plays, held a frame later (31-34), as a hand typing C does;
-    // the code's text logged at frame 40.
-    static const char *const fake = TestEnv("DC_NETPLAY_TEST_ENTRY_KEY");
-    COOP_LOCAL_FN(test) static int               fake_at = 0;
-    const bool               fake_held = fake != nullptr && g_entry.code && fake_at >= 30 && fake_at < 33;
-
-    if (fake != nullptr && g_entry.code) {
-        if (fake_at >= 31 && fake_at < 35) {
-            buttons |= kInputSelect;
-        }
-        if (fake_at == 40) {
-            std::fprintf(stderr, "netplay: test: entry key %c typed: the code's text \"%s\"\n", fake[0], g_entry.text.c_str());
-        }
-        fake_at++;
-    }
-
     std::uint16_t down = buttons & ~g_entry.last;
     g_entry.last = buttons;
 
@@ -322,7 +290,6 @@ void EntryStep(std::uint16_t buttons) {
         bool       held = state != nullptr && (letter ? (bool) state[SDL_SCANCODE_A + (i - 11)] : (state[kDigits[i]] || state[kPad[i]]));
         const char typed = letter ? (char) ('A' + (i - 11)) : kEntryChars[i];
 
-        held = held || (fake_held && std::toupper((unsigned char) fake[0]) == typed);
         key_typed = key_typed || (held && !g_entry.keys[i] && (letter ? g_entry.code : true));
         if (held && !g_entry.keys[i] && letter && g_entry.code && std::strchr(kNatDigits, typed) == nullptr) {
             g_entry.note = "Codes have no B, I, L, O, S or Z: those are 8, 1, 1, 0, 5 and 2";
@@ -346,7 +313,7 @@ void EntryStep(std::uint16_t buttons) {
     COOP_LOCAL_FN(own) static int key_frames = 0;
 
     key_frames = key_typed ? 2 : std::max(0, key_frames - 1);
-    if (key_frames > 0 && !NetplayMutated("entry_key_buttons")) {
+    if (key_frames > 0) {
         down = 0;
     }
 
@@ -380,8 +347,8 @@ void EntryStep(std::uint16_t buttons) {
         // coop-lobbysteam-deadpick (2026-11-01): the friend picked from JOIN > STEAM's list would not take this copy (their game
         // closed after the list showed it, or another build): back to the list, which looks again, with the reason as the
         // menu's note. Before, the NAT search below retried the dead lobby every 2 s for 20 s and then opened NAT > Code
-        // saying no friend hosts. DC_NETPLAY_MUTATE=steam_dead_pick_retry (the twin): as before.
-        if (found < 0 && !NetplayMutated("steam_dead_pick_retry")) {
+        // saying no friend hosts.
+        if (found < 0) {
             const std::string refused = NetSteamPickRefused();
 
             if (!refused.empty()) {
@@ -417,7 +384,7 @@ void EntryStep(std::uint16_t buttons) {
                 if (NatDecode(NetSteamLobbyGet("nat"), direct)) {
                     std::snprintf(peer, sizeof peer, "%s", direct.c_str());
                     std::fprintf(stderr, "netplay: nat: host's code from the lobby: %s\n", peer);
-                } else if (!NetplayMutated("nat_steam_fallback")) {
+                } else {
                     // coop-natsplit (Jep, 2026-10-29: the whole NAT connection settled at the menu, no Steam play by
                     // itself): no code in the lobby (yet: the host puts it there once its STUN answers): look again every
                     // 2 s within the search's 20 s, then NAT > Code's entry with a note. Twin nat_steam_fallback: the relay.
@@ -443,8 +410,6 @@ void EntryStep(std::uint16_t buttons) {
                         std::fprintf(stderr, "netplay: nat: no code in the host's lobby in %d s: Join > NAT > Code instead\n", kNatLobbySearchMs / 1000);
                     }
                     return;
-                } else {
-                    std::fprintf(stderr, "netplay: nat: no code in the host's lobby: the Steam relay\n");
                 }
             }
             g_entry.open = false;
@@ -460,10 +425,9 @@ void EntryStep(std::uint16_t buttons) {
         // coop-natsplit (Jep's 2026-10-28 play: his friend's NAT > Steam found no lobby, as it looked once before his game
         // was up, and fell to the address box, whose join by address his router never lets in): NAT > Steam looks again
         // every 2 s for 20 s, then turns to NAT > Code, the way that gets through without Steam.
-        // DC_NETPLAY_MUTATE=nat_no_lobby_ip (twin): the address box at once, as before.
         COOP_LOCAL_FN(own) static auto again = std::chrono::steady_clock::now();
 
-        if (found < 0 && g_nat == 4 && !NetplayMutated("nat_no_lobby_ip")) {
+        if (found < 0 && g_nat == 4) {
             const auto now = std::chrono::steady_clock::now();
 
             if (NatSince() < kNatLobbySearchMs) {
@@ -596,7 +560,7 @@ void EntryStep(std::uint16_t buttons) {
 
 bool NetplayTitleEntryOpen() {
     if (!g_entry.open && g_entry.swallow) {
-        if ((OwnInput(2).buttons & (kInputCross | kInputStart | kInputCircle | kInputTriangle)) == 0) {
+        if ((OwnInput(RootCatch(), 2).buttons & (kInputCross | kInputStart | kInputCircle | kInputTriangle)) == 0) {
             g_entry.swallow = false;
         }
         return true;
@@ -613,19 +577,19 @@ bool NetplayTitleJoin(bool pressed) {
     if (Settings().one_client) {
         // Steam only while it is in use (Jep, 2026-10-21): not from the title on any more; Host > Steam, Join > Steam or
         // the entry's Square start it, and an invite accepted in Steam is taken once Steam is up (Join > Steam).
-        if (!g_entry.open && !g_join_picked && NetSteamInvited() && !NetplayMutated("no_invite")) {
+        if (!g_entry.open && !g_join_picked && NetSteamInvited()) {
             g_entry.open = true;
             g_entry.steam = true;
             g_entry.note.clear();
-            g_entry.last = OwnInput(2).buttons;
+            g_entry.last = OwnInput(RootCatch(), 2).buttons;
             std::fprintf(stderr, "netplay: Steam invite: joining from the main menu\n");
             SteamAsNat(4, "a Steam invite"); // coop-natonly
         }
 
         if (g_entry.open) {
-            EntryStep(OwnInput(2).buttons);
+            EntryStep(OwnInput(RootCatch(), 2).buttons);
         } else if (pressed && !g_join_picked) {
-            g_entry.last = OwnInput(2).buttons;
+            g_entry.last = OwnInput(RootCatch(), 2).buttons;
             EntryOpen();
         }
 
@@ -915,7 +879,7 @@ static void ApplyProfileName(int player, const NetCommand &command, std::int64_t
 
 // coop-six5 U6: each tick of the link, this copy's own profile name goes out in its three pieces when the table's differs from it (a
 // link's first ticks, after a take), again after 120 ticks if it has not landed by then.
-void NetplayProfileNameTick(std::int64_t tick) {
+void NetplayProfileNameTick(PeerIx px, std::int64_t tick) {
     // coop-samerules test hook (DC_NETPLAY_TEST_NAMES=K): at link tick K, every copy says the name it shows for each player (NetplayShownName,
     // what every notice, question and row reads).
     if (static const int names_at = TestEnvInt("DC_NETPLAY_TEST_NAMES", -1); names_at >= 0 && tick == names_at) {
@@ -926,7 +890,7 @@ void NetplayProfileNameTick(std::int64_t tick) {
         }
         std::fprintf(stderr, "netplay: test: player %d's copy names the players:%s\n", (int) g_link.player.n(), line.c_str());
     }
-    if (!g_link.up || CoopWorldsPairApart() || g_link.player.none() || NetplayMutated("profile_names_kept")) {
+    if (!g_link.up || CoopWorldsPairApart() || g_link.player.none()) {
         return;
     }
     char own[17] = {};
@@ -953,7 +917,7 @@ void NetplayProfileNameTick(std::int64_t tick) {
 
 // coop-settings: each tick of the link, this copy's own row goes out when the table's differs from its config (a link's first
 // ticks, after a take, after a change in its Options), again after 120 ticks if it has not landed by then.
-void NetplayOwnOptionsTick(std::int64_t tick) {
+void NetplayOwnOptionsTick(PeerIx px, std::int64_t tick) {
     if (!g_link.up || CoopWorldsPairApart() || g_link.player.none()) {
         return;
     }
@@ -1040,9 +1004,7 @@ void MenuOnline(bool on) {
     g_link.started = false;
     g_role = 0;
     g_join_picked = false;
-    if (!NetplayMutated("no_session")) {
-        RunSessionSet(); // (coop-pt1111p: with the adopted keys, when a joiner's)
-    }
+    RunSessionSet(); // (coop-pt1111p: with the adopted keys, when a joiner's)
     if (on) {
         // As the LAN pack's launcher sets before the game starts: Xbox pads over raw HID (SDL applies these as they change).
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX, "1");
@@ -1071,7 +1033,7 @@ void NetplayTitleOpenJoin(bool steam) {
     }
 
     // What SELECT (and its Square) opens; the buttons held now are not read as presses there.
-    g_entry.last = OwnInput(2).buttons;
+    g_entry.last = OwnInput(RootCatch(), 2).buttons;
     EntryOpen();
     std::fprintf(stderr, "netplay: title menu: Join > %s\n", steam ? "Steam" : "IP");
 
@@ -1136,7 +1098,7 @@ void NetplayTitleNat(int role) {
             }
         }
     }
-    g_entry.last = OwnInput(2).buttons;
+    g_entry.last = OwnInput(RootCatch(), 2).buttons;
     g_entry.open = true;
     g_entry.code = true;
     g_entry.steam = false;
@@ -1199,7 +1161,7 @@ int NetplayScreenPadIndex() {
 }
 
 InputPadState NetplayLobbyOwnPad() {
-    return OwnInput(2);
+    return OwnInput(RootCatch(), 2);
 }
 
 // coop-optionspad (DCO-254, Jep's rc4 multi screen playtest 11-18): the controller a screen of this copy's own reads
@@ -1251,7 +1213,6 @@ void NetplayLobbyHandOffSplit(int seat, int host_pad, int pad, std::uint64_t ide
 }
 
 void NetplayLobbyPinPad(int pad) {
-    // DC_LOBBY_MUTATE=pad_follows (l-lobby -Case pads' twin): no pin, the controller last pressed as before.
     if (TestEnvIs("DC_LOBBY_MUTATE", "pad_follows") || pad == g_lobby_pad) {
         return;
     }
@@ -1274,10 +1235,6 @@ const char *NetplayLobbyCode() {
 
     // coop-reds2 (mp-nat's "A's code shown in its lobby before its start"): DC_NETPLAY_MUTATE=lobby_code_none (twin): the
     // lobby never has this copy's code to show ("..."), as if STUN never answered.
-    if (NetplayMutated("lobby_code_none")) {
-        code.clear();
-        return code.c_str();
-    }
     // (test hook DC_NETPLAY_TEST_LOBBY_CODE=a.b.c.d:port: the code of that address, made as this PC's is (NatCode), with no STUN server)
     if (static const char *const fake = TestEnv("DC_NETPLAY_TEST_LOBBY_CODE"); fake != nullptr) {
         const char *colon = std::strrchr(fake, ':');
@@ -1306,7 +1263,7 @@ bool NetplayLobbyFriendCode(const char *code) {
     // its punch: a friend's datagram read first is from an address not yet sent to (a fresh one: "open (proven)").
     // (coop-pilot: its twin is friend_code_late; the old no_punch guard copied here made the registry count no_punch as added,
     // and no test turns no_punch on)
-    if (const std::size_t colon = address.rfind(':'); colon != std::string::npos && !NetplayMutated("friend_code_late")) {
+    if (const std::size_t colon = address.rfind(':'); colon != std::string::npos) {
         NetSocketPunch(address.substr(0, colon).c_str(), std::atoi(address.c_str() + colon + 1));
     }
 
@@ -1494,15 +1451,15 @@ bool NetplayLobbyJoining() {
 // "Joining player 1...". Her controller already reached nothing there (coop-pt1106-batch's NetplayPad); the title looked
 // live and waited for presses all the same. A friend's own copy is as before (its menu's Join). DC_NETPLAY_MUTATE=
 // handed_live_title (twin): its title runs as before.
-// coop-p2boot part 2 (coop_boot's CoopAreaCardWaited): UnderCardTick; pt4-areasplash: the hub's relay (HubUnderLoadTick).
+// coop-p2boot part 2 (coop_boot's CoopAreaCardWaited): UnderCardTick. (pt4-areasplash's relay under the hub's own card: the socket reader's
+// now, coop-v04-relay.)
 void NetplayUnderCard() {
-    UnderCardTick();
-    HubUnderLoadTick();
+    UnderCardTick(RootPeer());
 }
 
 bool NetplayHandedTitleHeld() {
     // (through the first link too, until its catch-up leaves the title for the host's place: no title fading in between)
-    if (!HandedWindow() || g_sessions_over > 0 || g_links_up > 1 || (g_links_up == 1 && !g_link.up) || mode != GAME_MODE_TITLE || NetplayMutated("handed_live_title")) {
+    if (!HandedWindow() || g_sessions_over > 0 || g_links_up > 1 || (g_links_up == 1 && !g_link.up) || mode != GAME_MODE_TITLE) {
         return false;
     }
     COOP_LOCAL_FN(log) static bool said = false;
@@ -1515,7 +1472,7 @@ bool NetplayHandedTitleHeld() {
 }
 
 bool NetplayLobbyServesSeatJoin() {
-    if (!g_link.started || !g_link.up || !g_link.player.host() || mode == GAME_MODE_TITLE || NetplayMutated("star_lobby_shut")) {
+    if (!g_link.started || !g_link.up || !g_link.player.host() || mode == GAME_MODE_TITLE) {
         return false;
     }
     // coop-seattwo: any player the link can take: it asked for player 3 alone, and once player 2 had gone player 3 was the link's own: nobody
@@ -1586,8 +1543,8 @@ bool NetplayStarLockstep() {
 }
 
 // The player whose datagram is being read (its peer's, by the link: a joiner past player 2 by its player, not its worlds role).
-int NetplayDatagramPlayer() {
-    return LinkPeer().player.n(); // (every peer is named: Open names peer 0's, a star host each joiner's)
+int NetplayDatagramPlayer(PeerIx px) {
+    return LinkPeer(px).player.n(); // (every peer is named: Open names peer 0's, a star host each joiner's)
 }
 
 // R3 S9a (Jep): the player at the other end of the worlds' pair layer, by its player: peer 0's (a host's pair partner, a joiner's host).
@@ -1598,8 +1555,8 @@ int NetplayWorldsPeer() {
 // class1fix: whether the datagram being read came by the worlds' pair layer's way: the link's own peer (peer 0: a joiner's host, a host's pair
 // partner). A transport fact, not a player rule: a star joiner's words reach the worlds layer by CoopWorldsStarReceive. (Was read as "its player
 // is NetplayWorldsPeer()": the same answer, every peer named and no two alike.)
-bool NetplayDatagramPairWay() {
-    return g_link.cur_peer == 0;
+bool NetplayDatagramPairWay(PeerIx px) {
+    return px == PeerIx::Zero();
 }
 
 // The host: a worlds message to player p's copy (its peer), false if none.
@@ -1614,7 +1571,7 @@ bool NetplayPlayerTaken(coop::MaybePlayer player) {
     if (player.none() || !g_link.up) {
         return player == coop::kHost;
     }
-    if ((MembersNowAndNext() & CopyBit(player.get())) != 0) {
+    if (RosterNowOrNext().has(player.get())) {
         return true;
     }
     const int k = PeerOfPlayer(player);
@@ -1654,7 +1611,7 @@ bool NetplayLobbyServesJoin() {
 
 void NetplayLobbyLeaveJoin(const char *note) {
     if (g_join_picked && !g_link.up) {
-        JoinGiveUp("left the lobby", note);
+        JoinGiveUp(RootPeer(), "left the lobby", note);
     }
 }
 
@@ -1726,7 +1683,7 @@ void PunchNoAnswer(bool switching, const char *given_up = nullptr) {
 
     NetSocketUdpCounts(sent, heard, from);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - p.at).count();
-    const char  *then = given_up != nullptr ? given_up : switching ? ", switching to Steam" : g_nat == 3 ? (NetplayMutated("nat_steam_fallback") ? "; the guest switches to Steam" : "; the guest gives up at its menu, unless the link comes") : "; NAT > Code has no fallback: still punching";
+    const char  *then = given_up != nullptr ? given_up : switching ? ", switching to Steam" : g_nat == 3 ? ("; the guest gives up at its menu, unless the link comes") : "; NAT > Code has no fallback: still punching";
 
     if (heard == p.heard0) {
         std::snprintf(text, sizeof text, "no answer after %.0f s (%lld probes sent)%s", seconds, sent - p.sent0, then);
@@ -1765,7 +1722,7 @@ void PunchLegEnd() {
 }
 
 // coop-punchlog, each frame of a NAT join (NAT > Code or NAT > Steam, either side): see PunchLog.
-void PunchLogTick() {
+void PunchLogTick(PeerIx px) {
     PunchLog &p = g_punch;
 
     if (g_nat < 1 || g_nat > 4 || p.done) {
@@ -1868,7 +1825,7 @@ void PunchLogTick() {
         return;
     }
 
-    const std::string peer = host ? std::string(NetSocketPeerTextOf(LinkSocketPeer())) : g_join_peer;
+    const std::string peer = host ? std::string(NetSocketPeerTextOf(px.k())) : g_join_peer;
     const bool        steam = peer.rfind("steam:", 0) == 0;
     const auto        summary = [&](const char *path) {
         char extra[96];
@@ -1924,7 +1881,7 @@ void PunchLogTick() {
 
     char line[256];
 
-    if (!NetSocketSteamLineOf(LinkSocketPeer(), line, sizeof line)) {
+    if (!NetSocketSteamLineOf(px.k(), line, sizeof line)) {
         return;
     }
 
@@ -1961,7 +1918,7 @@ void PunchLogTick() {
 // down, and neither shows as Spacewar any more. Play by the Steam relay, or pads read through Steam Input, keep it up.
 // A host whose player 2 drops opens its lobby again, so they can come back by NAT > Steam. The join's time is logged.
 // DC_NETPLAY_MUTATE=nat_keep_steam (twin): Steam never shut down; nat_stop_on_relay (twin): shut down on the relay too.
-void NatSteamAfterLink() {
+void NatSteamAfterLink(PeerIx px) {
     NatSteamTimes &t = g_nat_times;
 
     if (g_nat != 3 && g_nat != 4) {
@@ -1971,8 +1928,7 @@ void NatSteamAfterLink() {
         // coop-steamsplit (mp-nat -Split, red on main f87d6b82): a split before Steam's 3 s were up kept Steam (and the
         // lobby, and Spacewar on the profile) up for the whole time apart, and shut it only at the merge. The direct link
         // goes on apart (natsplit), so its 3 s count on: Steam shuts down apart as it would have linked.
-        // DC_NETPLAY_MUTATE=nat_steam_apart_up (twin): up until the merge, as before.
-        if (!t.stopped && t.direct && t.linked >= 0 && CoopWorldsSplitPeerAlive() && !NetSteamInputOn() && !NetplayMutated("nat_steam_apart_up")) {
+        if (!t.stopped && t.direct && t.linked >= 0 && CoopWorldsSplitPeerAlive() && !NetSteamInputOn()) {
             const long long now = NatSince();
 
             if (now - t.linked >= 3000 && !NetplayMutated("nat_keep_steam")) {
@@ -1987,8 +1943,7 @@ void NatSteamAfterLink() {
         // coop-natsplit (Jep's 2026-10-28 NAT > Steam play: he went out of a house, she stayed in, and Spacewar came back):
         // a split is no leave. The other copy still talks to this one over the direct link, which comes back at the merge,
         // so Steam stays down; only a player gone quiet (or a dropped link) opens the lobby again for a new handoff.
-        // DC_NETPLAY_MUTATE=nat_split_steam (twin): the lobby opens again at every split, as before.
-        if (g_nat == 3 && t.stopped && g_link.listening && CoopWorldsSplitPeerAlive() && !NetplayMutated("nat_split_steam")) {
+        if (g_nat == 3 && t.stopped && g_link.listening && CoopWorldsSplitPeerAlive()) {
             if (!t.apart_said) {
                 t.apart_said = true;
                 std::fprintf(stderr, "netplay: nat: apart, player 2 still heard directly: Steam stays down\n");
@@ -1996,8 +1951,7 @@ void NatSteamAfterLink() {
             return;
         }
         // coop-steamhelper: NetSteamHost starts the Steam helper again (it exited after the direct link) for the new lobby.
-        // DC_NETPLAY_MUTATE=steam_no_relaunch (mp-nat -Rejoin's twin): no helper and no lobby after the drop.
-        if (g_nat == 3 && t.stopped && g_link.listening && !NetplayMutated("steam_no_relaunch")) {
+        if (g_nat == 3 && t.stopped && g_link.listening) {
             t = NatSteamTimes{};
             PunchLegEnd();
             g_punch = PunchLog{};
@@ -2010,7 +1964,7 @@ void NatSteamAfterLink() {
     }
 
     const long long   now = NatSince();
-    const std::string peer = g_nat == 3 ? std::string(NetSocketPeerTextOf(LinkSocketPeer())) : g_join_peer;
+    const std::string peer = g_nat == 3 ? std::string(NetSocketPeerTextOf(px.k())) : g_join_peer;
     const bool        relay = peer.rfind("steam:", 0) == 0;
 
     t.direct = t.direct || !relay;
@@ -2024,7 +1978,7 @@ void NatSteamAfterLink() {
     if (t.stopped) {
         return;
     }
-    if (relay && !NetplayMutated("nat_stop_on_relay")) {
+    if (relay) {
         if (!t.said) {
             t.said = true;
             std::fprintf(stderr, "netplay: nat: play goes by the Steam relay: Steam stays up\n");
@@ -2093,7 +2047,7 @@ void NatLaterTick() {
             g_nat_later.erase(g_nat_later.begin() + (std::ptrdiff_t) i);
             continue;
         }
-        if (now - l.punched >= std::chrono::milliseconds(250) && !NetplayMutated("no_punch")) {
+        if (now - l.punched >= std::chrono::milliseconds(250)) {
             const std::size_t colon = l.address.rfind(':');
 
             l.punched = now;
@@ -2107,7 +2061,7 @@ void NatLaterTick() {
     }
 }
 
-void NatSteamTick() {
+void NatSteamTick(PeerIx px) {
     COOP_LOCAL_FN(own) static auto next = std::chrono::steady_clock::now();
     auto        now = std::chrono::steady_clock::now();
 
@@ -2115,9 +2069,9 @@ void NatSteamTick() {
 
     // coop-natonly (Jep, 2026-10-29: "Steam being a NAT handoff only"): a NAT > Steam host takes the codes over Steam and
     // nothing else, so a guest that came over Steam (an older build's fallback) is never answered and the host waits on,
-    // its lobby open for a direct join. DC_NETPLAY_MUTATE=nat_host_takes_steam (twin): taken, play over Steam, as before.
-    NetSocketSteamCodesOnly(g_nat == 3 && !NetplayMutated("nat_host_takes_steam"));
-    NatSteamAfterLink();
+    // its lobby open for a direct join.
+    NetSocketSteamCodesOnly(g_nat == 3);
+    NatSteamAfterLink(px);
 
     NatLaterTick(); // (coop-wave7: a later joiner's code, linked)
 
@@ -2144,7 +2098,7 @@ void NatSteamTick() {
     const std::string own = NatOwnCode();
 
     if (g_nat == 3) {
-        if (!g_nat_published && !own.empty() && !NetplayMutated("nat_no_lobby_code") && NetSteamLobbySet("nat", own.c_str())) {
+        if (!g_nat_published && !own.empty() && NetSteamLobbySet("nat", own.c_str())) {
             g_nat_published = true;
             g_nat_times.lobby = NatSince();
             std::fprintf(stderr, "netplay: nat: this host's code in the lobby: %s\n", own.c_str());
@@ -2164,12 +2118,10 @@ void NatSteamTick() {
     // coop-natsplit: the 15 s counted from this join's start (it was from the first call of the run, so every later start of
     // a link, a split's merge among them, took the relay at once), and never once the pair has linked directly: a split or
     // a drop links again by the same direct way (Jep, 2026-10-28: Spacewar only for the handoff).
-    // DC_NETPLAY_MUTATE=nat_split_steam (twin): the old clock, and the relay after a direct link too.
     static const auto first = now;
-    const bool        old = NetplayMutated("nat_split_steam");
 
     if (g_nat_times.guest_start == std::chrono::steady_clock::time_point{}) {
-        g_nat_times.guest_start = old ? first : now;
+        g_nat_times.guest_start = now;
     }
 
     // coop-steamlobby (Jep's 11-08 playtest: the host's lobby disappeared after 15 s): sitting in the host's lobby is the direct
@@ -2179,7 +2131,7 @@ void NatSteamTick() {
     COOP_LOCAL_FN(own) static bool in_lobby_before = false;
     const bool  in_lobby = coop::lobby::GuestIn();
 
-    if (in_lobby && !NetplayMutated("nat_lobby_gives_up") && (!in_lobby_before || !NetplayMutated("nat_lobby_stale"))) {
+    if (in_lobby) {
         g_nat_times.guest_start = now;
     }
     in_lobby_before = in_lobby;
@@ -2196,7 +2148,7 @@ void NatSteamTick() {
             std::fprintf(stderr, "netplay: nat: this guest's code sent by Steam: %s\n", own.c_str());
         }
     }
-    if (g_nat_times.direct && !old) {
+    if (g_nat_times.direct) {
         if (!g_nat_times.apart_said && !g_link.up) {
             g_nat_times.apart_said = true;
             std::fprintf(stderr, "netplay: nat: link down after a direct link: linking again directly, no Steam\n");
@@ -2205,13 +2157,11 @@ void NatSteamTick() {
     }
     // coop-natsplit (Jep, 2026-10-29: "have it figure out the entirety of the nat connection before leaving the main menu"):
     // NAT > Steam is the direct way or none. No direct link in 15 s: the join is given up at the title, with a note, and
-    // the player picks what next (Join > Steam plays over Steam on purpose). DC_NETPLAY_MUTATE=nat_steam_fallback (twin
-    // and the relay tests): the Steam relay after 15 s, as before.
-    if (!relay && g_nat_steam_host != 0 && g_join_peer.rfind("steam:", 0) != 0 && now - start > std::chrono::seconds(15) &&
-        !NetplayMutated("nat_steam_fallback") && !old) {
+    // the player picks what next (Join > Steam plays over Steam on purpose).
+    if (!relay && g_nat_steam_host != 0 && g_join_peer.rfind("steam:", 0) != 0 && now - start > std::chrono::seconds(15)) {
         relay = true; // (once)
         PunchNoAnswer(false, ", giving up at the menu (no Steam fallback)");
-        JoinGiveUp("given up", "No direct link to the host in 15 s. Try Code, or IP with the host's port forwarded");
+        JoinGiveUp(px, "given up", "No direct link to the host in 15 s. Try Code, or IP with the host's port forwarded");
         return;
     }
     if (!relay && g_nat_steam_host != 0 && g_join_peer.rfind("steam:", 0) != 0 && now - start > std::chrono::seconds(15)) {

@@ -56,7 +56,7 @@ int AudioOutputLowest(bool ignore_apart = false);
 int AudioOutputSelf();
 
 // A split screen view other than view 0 before it has met its pane-mates on the board: it leaves the music and the background
-// loops to view 0 meanwhile (DC_COOP_AUDIO_MUTATE=split_start_alone, twin: it plays them). Also (coop-pt3-split4music, Jep's
+// loops to view 0 meanwhile. Also (coop-pt3-split4music, Jep's
 // playtest 3, 12-01: a four-pane start played the town music from several panes) a copy not in the game yet (its session at the
 // title or joining: a pane's or a window's black title before its link) while a copy in the game plays into its output: it is no
 // member of the output (no vote, never the one heard) and plays none of the shared sounds till its link lands.

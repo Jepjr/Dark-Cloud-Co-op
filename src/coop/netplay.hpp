@@ -1,11 +1,21 @@
 #pragma once
 
+#include "coop/netplay_peer.hpp" // coop-peerargs: PeerIx
 #include "coop/game_ns.hpp"
 #include "coop/player_no.hpp" // coop-whoami (A2): PlayerNum, MaybePlayer, LinkPlayer / OwnPlayer / LinkedAs
 
 #include "platform/input.hpp"
 
 #include <string>
+
+namespace coop {
+// coop-six (wave 0): the other end of the two-copy link (1 <-> 2): the pair link's own helper, kept with the transport. sixlint counts
+// its callers: .link_peer in the transport, .twin in the twins that re-create the pair; any other caller is refused. New code loops
+// over the players instead.
+constexpr int OtherOf(int player) {
+    return 3 - player;
+}
+} // namespace coop
 
 // The co-op link (game.netplay 1 or 2): two copies of the game run the same co-op game in lockstep.
 // Every tick each copy reads its own controller (player 1's copy controller 1, player 2's controller
@@ -27,7 +37,8 @@ void NetplayTick();
 
 // coop-snapshot: the main loop's frame start, before the mode's frame (stage 1's round trip takes and puts back the
 // state here, where no game frame is on the stack).
-void NetplayFrameStart();
+void NetplayFrameStart(PeerIx px);
+inline void NetplayFrameStart() { NetplayFrameStart(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
 
 // Whether the link is up, and if so the pad the game's port (0) reads this tick. (coop-onepath S3: port k > 0 is player k + 1's lane,
 // NetplayJoinerPad's: the old "port 1" readers until their slices move to it.)
@@ -62,6 +73,7 @@ bool NetplayLeadsGroup();
 bool NetplayStarLeaverOut(coop::MaybePlayer leaver);
 bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayArriverRests(coop::PlayerNum player); // coop-onesender-open: in the lockstep, its own buttons not counting yet (every copy alike)
+bool NetplayTestLaterAwaited(); // coop-v04-rowfaults (tests): N:later:paced, the host at the game's pace till its expected joiners said Hello
 bool NetplayPairStar();       // onepath S7d: DC_NETPLAY_PAIR_STAR (default on, 0 off): a split never takes the link down
 void NetplayPairLead(coop::PlayerNum member); // coop-zonegroups: the host apart: a player of the group his pair layer talks with
 std::uint8_t NetplayZoneGroups(); // coop-zonegroups: the host: every player in a group without him
@@ -69,7 +81,13 @@ std::uint8_t NetplayZoneGroupOf(coop::PlayerNum player); // ... the host: the on
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostTakesGroupState(); // coop-pt4-replayapart: the host taking its host-less group's state (H5)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none
+coop::MaybePlayer NetplayHostlessLead(); // coop-v04-roster: the same, typed (nobody for none)
 void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver); // coop-zonegroups: the host: both apart from him in one place: one group
+// coop-v04-meetproto: the host: the first's offer accepted by the arriver (an Accept it passed on), both apart from him: their relay opens (as soon
+// as it can: NetplayMeet); an In (the arriver plays in the first's lockstep) or a Decline ends their meeting
+void NetplayMeetAccepted(coop::PlayerNum first, coop::PlayerNum arriver);
+void NetplayMeetEnded(coop::PlayerNum arriver, bool in);
+void NetplayMeetOpenAccepted(); // (the host, each tick)
 bool NetplayFirstPeerOf(std::uint8_t players); // peer 0's player (whom NetSocketSend reaches) is one of these (bit player - 1)
 std::uint8_t NetplayMeeting();                                     // (the host) the players merging so now, not yet in one group (bit player - 1)
 int  NetplayGroupResident();  // R3 S9b: the leader of this copy's group while player 1 is not in it (the schedule's), else 0
@@ -93,7 +111,7 @@ bool NetplayStateLoadPending(); // coop-cavedoorfix: a state file still to be pu
 std::string NetplayPlayerName(coop::MaybePlayer player);
 // coop-six5 U6 (Jep's A): a notice about player (a join, a leave, an area's) while it lasts, for that player's party row: its words and fade.
 bool NetplayRowNotice(coop::MaybePlayer player, std::string *text, float *fade);
-int  NetplayRowNoticePlayer(); // the player a notice is about now, 0 none
+coop::MaybePlayer NetplayRowNoticePlayer(); // the player a notice is about now, nobody none
 // coop-areanotice (the developer 11-18: "show the profile name instead of the player number ... like it does when a player joins the lobby"):
 // the name every box, question and notice of ours shows for player n (1 up): its profile name (NetplayPlayerName), else "Player n"
 // as the lobby says an unnamed seat. DC_NETPLAY_MUTATE=names_by_number (twin): "Player n" always, as before.
@@ -108,6 +126,7 @@ void         NetplayTestInputMark(const char *event);
 
 // The menu presses' test clock (DC_COOP_MENUPRESS): ticks since the pair's free play began, -1 before.
 std::int64_t NetplayTestPressClock();
+void         NetplayTestGatePut(); // (coop-v04-apartback: the dungeon driver's put on a gate, for a press keyed to it)
 int          NetplayTestEpoch(); // coop-resyncblack (tests)
 // coop-keydoor (tests): the tick the last catch-up's lockstep began on, alike on both copies (-1 before one); and this copy's
 // frame to path at the end of the next frame (as DC_COOP_MENUSHOTS writes its frames).
@@ -179,7 +198,7 @@ bool         NetplayPlayerInGame(coop::MaybePlayer player);
 bool         NetplayPlayerHasPort(coop::MaybePlayer player);
 // coop-six: a test seat in the session (played, or coop-sendtarget's listed "N=Name[:full]" seat); its name; whether its bag starts full.
 bool        NetplaySeatInSession(coop::MaybePlayer player);
-const char *NetplaySeatName(int player);
+const char *NetplaySeatName(coop::MaybePlayer player);
 bool        NetplaySeatFull(coop::MaybePlayer player);
 // coop-atlacross: whether player (1 or 2) pressed any of buttons this tick on the agreed pads (down now, up the tick
 // before), whoever holds the menus; false unlinked.
@@ -236,8 +255,8 @@ bool CoopCharaQuickSelectOn();           // coop-dpadwheel: game.chara_quick_sel
 bool CoopCharaQuickSelectOnFor(coop::MaybePlayer player); // coop-dpadwheel: that player's own (their co-op ring's D-pad Down)
 bool CoopMessagesFastFor(coop::MaybePlayer player);       // coop-wave2: game.message_speed of that player's own talks (their row while linked together)
 bool CoopSharedMessagesFast(bool own);      // coop-wave2: game.message_speed of the shared windows (player 1's while linked together)
-void NetplayProfileNameTick(std::int64_t tick); // (coop-six5 U6: this copy's own profile name sent when every copy's table lacks it)
-void NetplayOwnOptionsTick(std::int64_t tick); // (netplay.cpp's link tick: this copy's own row sent when the table's differs)
+void NetplayProfileNameTick(PeerIx px, std::int64_t tick); // (coop-six5 U6: this copy's own profile name sent when every copy's table lacks it)
+void NetplayOwnOptionsTick(PeerIx px, std::int64_t tick); // (netplay.cpp's link tick: this copy's own row sent when the table's differs)
 // coop-catchupdrop: a catch-up's pieces under way now (the sender's blob not yet all held, or the taker's last piece within
 // kCatchMovingMs); false while it waits on the other copy (a page request, a landing). The partner log goes then.
 bool NetplayCatchMoving();
@@ -262,7 +281,7 @@ bool NetplayHostHeldThroughSilence();
 // its own game to the resync, Toan and all, then flashes black for the resync's load (Jep, 2026-10-24: "P2 still shows up
 // as Toan before P1 loads in", "the game flashes black and catches up"). Its window holds the frame it came from until the
 // host's state has been taken and the copy has left for the host's place (the tick after). GameRenderTick asks once a
-// tick. DC_NETPLAY_MUTATE=show_join (twin): those ticks shown, as before.
+// tick.
 bool NetplayHoldsJoinFrame();
 
 // Desync recovery: when the checksums part, the host (player 1) picks a tick two seconds on; there it
@@ -279,13 +298,15 @@ long long NetplayResyncAgeMs();
 
 // After a mode's loop has ended (port/src/gameloop.cpp): a resync's state is taken then, before the
 // next mode starts.
-void NetplayModeEnded();
+void NetplayModeEnded(PeerIx px);
+inline void NetplayModeEnded() { NetplayModeEnded(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
 
 // coop-snapshot (the floor-start checkpoint): a dungeon floor started on this copy,
 // the party on it under control (the gate's or the entrance's script's "go dungeon", port/src/dun/movechara.cpp). A host
 // recording alone takes its checkpoint there, so a joiner lands on that floor and replays from its start, not from the
 // dungeon's entrance; a copy that took such a checkpoint starts its catch-up there.
-void NetplayFloorStarted();
+void NetplayFloorStarted(PeerIx px);
+inline void NetplayFloorStarted() { NetplayFloorStarted(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
 // coop-floorsnap: a dungeon floor about to be built on this copy (the script's _SET_RANDOM_MAP, before the build): a
 // joiner catching up to that floor's start builds it from the host's random state, and every copy notes the state it
 // built from, for its floor checkpoint.
@@ -368,7 +389,8 @@ std::string NetplayTickPartsWindow(long long ticks); // coop-apartfps: the netpl
 // coop-localfix2 (Jep, 2026-10-26: "the catch up time is entirely hidden by the zone transition"): this copy arrived in a
 // town where the other stayed and is to take her state: its window holds black (its door's fade) until it has caught up.
 // DC_NETPLAY_MUTATE=arrival_shown (twin): its own town and then its last list, as before.
-bool NetplayArrivalHold();
+bool NetplayArrivalHold(PeerIx px);
+inline bool NetplayArrivalHold() { return NetplayArrivalHold(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
 // coop-pt1111h: whether the last presented frame was in an arrival's black (NetplayArrivalHold's answer then; no side effects).
 bool NetplayArrivalBlack();
 bool NetplayCatchupBuildingDoor(char *name, int name_size, int *entrance, int *jump, int *start_event);
@@ -413,6 +435,18 @@ void NetplayPadHints(bool main_entry);
 void NetplayStopThreads();
 // coop-cand58 (tests, DC_NETPLAY_TEST_EXIT_HOLD_MS): says how many sends netplay's threads made after the stop.
 void NetplayExitSaySends();
+// coop-v04-answered (netplay_ctl.cpp): a control word of the worlds layer to the link's own peer, on its answered channel; and the
+// channel's words still out answered, or wait_ms (a quit's or an exit's): true when all are.
+void NetplayCtlSendRoot(const void *word, std::size_t size);
+bool NetplayCtlFlush(int wait_ms);
+// A word's place on its channel (its outbox and seq), for the worlds layer's progress queue: sent to player's copy by the way its worlds words go
+// (root: the link's own peer, NetSocketSend's), its state (0 out, 1 answered, 2 its outbox gone: say it again), and withdrawn when no longer meant.
+struct NetplayCtlTicket {
+    std::uint32_t epoch = 0, seq = 0;
+};
+NetplayCtlTicket NetplayCtlSendToPlayer(coop::MaybePlayer player, bool root, const void *word, std::size_t size, bool lose_first);
+int              NetplayCtlState(NetplayCtlTicket ticket);
+void             NetplayCtlWithdraw(NetplayCtlTicket ticket);
 void NetplayDrawTitleJoin();
 // coop-p2boot part 2: the host under its first place's card: hears its windows, sends a window its checkpoint (never a link).
 void NetplayUnderCard();
@@ -432,7 +466,11 @@ bool          NetplayTitleNoticeBand();
 // coop-worlds: the copies go apart (coop_worlds.hpp): the Leave goes out, then the link closes as a drop
 // does ("netplay: link down at tick T: went apart (why)"), each copy playing on alone. mover: the player who left (its
 // notice names them on both screens; 0 when no one did).
-void NetplayGoApart(const char *why, int mover = 0);
+void NetplayGoApart(const char *why, int mover = 0, bool catch_up = false);
+// coop-catchupone (v0.4 item 4): the lockstep's leader found this copy's sum apart from the group's: it goes apart where it stands and comes back by a
+// catch-up (a star join), the others playing on. True once, at the worlds' tick that takes it.
+bool NetplayCatchUpApartTake();
+void NetplayCatchUpApart(const char *why); // (its next link under the same session taken)
 
 // coop-apartsync: the other copy said it was quitting (its Leave), since the link last began: a link that went down without
 // it is a drop (the network, or the other copy stopped answering), not a player leaving.
@@ -445,9 +483,9 @@ bool NetplayPeerClosed();
 // closed, or no answer to the check-in and its connection closed): "<name> has left" and this copy plays on alone, as a dropped
 // link does (Close). Linked, a leaving's word on the worlds channel is taken as its Leave (NetplayPeerLeftWord).
 // coop-apartending: ended is the leaving's word (CoopWorldsSayLeft): 2 the host's ending, this copy to its own ending save screen.
-void NetplayPeerQuitApart(coop::MaybePlayer player, int ended, const char *why);
-void NetplayPeerGoneApart(coop::MaybePlayer player, const char *why);
-void NetplayPeerLeftWord(coop::MaybePlayer player, int ended);
+void NetplayPeerQuitApart(PeerIx px, coop::MaybePlayer player, int ended, const char *why);
+void NetplayPeerGoneApart(PeerIx px, coop::MaybePlayer player, const char *why);
+void NetplayPeerLeftWord(PeerIx px, coop::MaybePlayer player, int ended);
 
 // coop-quittitle (Jep's rule, 2026-11-10): Quit Game from the in-game menu. Whether this copy is in a netplay session (a link
 // started: hosting, joining, linked, apart or dropped), where the quit goes as a command (kCmdQuit, netplay_cmd.hpp) instead
@@ -457,10 +495,12 @@ char NetplayTestTurn(); // coop-joinagain (tests): 'h' this copy hosts the next 
 // The game's main loop, at each frame's end: true once when this copy's session ended by a quit (the host's: every copy on
 // the same link tick; another player's: that player's copy alone). The Leave is said, the link closed and the session reset
 // to a booted copy's (it may host or join again), and the caller goes to the title (ReturnToTitle).
-bool NetplayTakeQuitToTitle();
+bool NetplayTakeQuitToTitle(PeerIx px);
+inline bool NetplayTakeQuitToTitle() { return NetplayTakeQuitToTitle(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
 // coop-savelocal (Jep 11-20, rule 3): retail's ending save screen opens on this copy (gameloop.cpp, NextMapNo 1000): a session ends
 // there (a seat window on the host's PC closes; the host and each online player save on their own screens). netplay.cpp.
-void NetplayEndingReached();
+void NetplayEndingReached(PeerIx px);
+inline void NetplayEndingReached() { NetplayEndingReached(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
 
 // coop-worlds: the host applied player 2's progress from apart (5 ints: what, a, b, c, d) while it records for a catch-up:
 // the recording keeps it at this tick, so a joiner's replay applies it on the same tick (CoopWorldsApplyProgress).
@@ -519,10 +559,10 @@ bool        NetplayLoneTakesSeat(int slot); // coop-seattwo: a friend from the t
 bool        NetplayLinkTakesJoiner(coop::MaybePlayer player); // coop-p3join: a new joiner can be player p now (the one rule the lobby's seats read)
 std::uint8_t NetplayApartFromHost();   // coop-six wave 4 (4g, W4): the host: the joiners playing apart from its copy (bit player - 1)
 bool        NetplayStarLockstep();    // coop-six wave 4 (4g): the lockstep holds a copy past player 2 now
-int         NetplayDatagramPlayer();  // coop-six wave 4 (4g): the player whose datagram is being read (by the link, not its worlds role)
+int         NetplayDatagramPlayer(PeerIx px);  // coop-six wave 4 (4g): the player whose datagram is being read (by the link, not its worlds role)
 int         NetplaySeatPeer(coop::PlayerNum player); // coop-sixregroup: the host: the peer its lobby reaches that player at
 int         NetplayWorldsPeer();      // R3 S9a: the worlds' pair layer's other end by its player (peer 0's: a host's pair partner, a joiner's host)
-bool        NetplayDatagramPairWay(); // class1fix: the datagram being read came by the pair layer's way (the link's own peer, peer 0)
+bool        NetplayDatagramPairWay(PeerIx px); // class1fix: the datagram being read came by the pair layer's way (the link's own peer, peer 0)
 bool        NetplaySendToPlayer(coop::MaybePlayer player, const void *data, std::size_t size); // coop-six wave 4 (4g): the host: to player p's copy
 bool        NetplayPlayerInCopies(coop::MaybePlayer player); // coop-six wave 4 (S2): player p's copy plays in this copy's lockstep at its tick (every copy alike)
 bool        NetplayInCopySet(coop::MaybePlayer player); // coop-v03-holdfix: player p in the copy set by its schedule at this tick (every copy alike, no test switch)
@@ -593,8 +633,7 @@ void NetplayTestShotRequest(const char *path);
 int NetplayFloorSceneFlag(int map, int floor);
 // coop-b4story, pt1111c: the first game flag of floor `floor`'s story that is still unset: its opening scene's
 // (NetplayFloorSceneFlag), else an event's of the floor (a walk-in marker's, a monster's death: kFloorStories, e.g. the cave's
-// floor 8, 25); once all are set, the first of them; -1 for a floor with no story. DC_NETPLAY_MUTATE=midfloor_story_off (twin):
-// scenes only; walkin_story_off (twin): no walk-in marker's.
+// floor 8, 25); once all are set, the first of them; -1 for a floor with no story.
 int NetplayFloorStoryFlag(int map, int floor);
 // coop-floorgate: this copy (apart) leaves wherever it is for dungeon map's floor (0 up), straight onto it from the entrance.
 void NetplayGoToFloor(int map, int floor);

@@ -19,6 +19,7 @@
 #include "coop/coop_lobby.hpp" // coop-joinname: OwnName
 #include "coop/coop_menu.hpp" // coop-pt1111o
 #include "coop/coop_prompt.hpp" // coop-revive
+#include "coop/coop_move.hpp"   // coop-onemove: OwnRunScale
 #include "coop/netplay.hpp"     // coop-lobby: NetplayPlayerId
 #include "coop/coop_worlds.hpp" // coop-localfix2: the stayer
 #include "coop/netplay.hpp" // coop-steamsplit: NetplayCatchupSetting
@@ -176,12 +177,9 @@ const BuildVersion &Version() {
         v.chronicle = DCO_VERSION_CHRONICLE;
         v.kazarov = DCO_VERSION_KAZAROV;
         v.flavor = DCO_VERSION_FLAVOR;
-        if (NetplayMutated("version_other") && !v.content.empty()) {
-            v.content[0] = v.content[0] == '0' ? '1' : '0';
-        }
         v.content8 = Hex8(v.content);
         v.chronicle8 = Hex8(v.chronicle);
-        if (v.content.size() != 64 || NetplayMutated("version_dirty")) {
+        if (v.content.size() != 64) {
             return v;
         }
         std::string canon = "content " + v.content + "\nchronicle " + v.chronicle + "\nkazarov " + v.kazarov + "\n";
@@ -266,12 +264,12 @@ void PutSettings(NetplayHello &hello) {
     // Element Quick Select, Swap Keeps Lock-On and QTE Always Win: each player's own, every copy knowing each (netplay.cpp kCmdOwnOptions).
     hello.revive_powder = coop::RevivePowderOn(); // coop-revive
     // (bits 0 and 1 were game.coop_story_gather and game.coop_gate_picker, retired by coop-gatherpicker: always on)
-    hello.story_gather = config.coop_fishing_shared ? 0 : 4; // (coop-eventslots: bit 2)
+    hello.story_gather = config.coop_fishing_shared ? 0 : kHelloFishingOwn; // (coop-eventslots: bit 2)
     // (bits 3 and 4 were game.coop_menus and game.coop_menu_panel, retired by coopoptions: the co-op menus are always on)
-    hello.story_gather |= config.coop_swap_same_zone ? 32 : 0; // trade3: game.coop_swap_same_zone in bit 5
-    hello.story_gather |= config.coop_fast_transitions ? 64 : 0; // coop-transitions: game.coop_fast_transitions in bit 6
-    hello.story_gather |= config.coop_revive_anywhere ? 128 : 0; // coop-downrevive: game.coop_revive_anywhere in bit 7
-    hello.story_gather |= config.coop_member_spots_any ? 1 : 0; // G15: game.coop_member_spots_any in bit 0 (retired story gather's, free since)
+    hello.story_gather |= config.coop_swap_same_zone ? kHelloSwapSameZone : 0; // trade3: game.coop_swap_same_zone in bit 5
+    hello.story_gather |= config.coop_fast_transitions ? kHelloFastTransitions : 0; // coop-transitions: game.coop_fast_transitions in bit 6
+    hello.story_gather |= config.coop_revive_anywhere ? kHelloReviveAnywhere : 0; // coop-downrevive: game.coop_revive_anywhere in bit 7
+    hello.story_gather |= config.coop_member_spots_any ? kHelloMemberSpotsAny : 0; // G15: game.coop_member_spots_any in bit 0 (retired story gather's, free since)
 }
 
 } // namespace
@@ -369,8 +367,7 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
 
     hello.magic = kNetplayHelloMagic;
     hello.player = (std::uint32_t) player;
-    // DC_NETPLAY_MUTATE=protocol_unbumped (x-protocol-refuse~unbumped): train 50's bump undone, the version a protocol-14 build says.
-    hello.protocol = NetplayMutated("protocol_unbumped") ? 14 : kProtocol;
+    hello.protocol = kProtocol;
     std::snprintf(hello.release, sizeof hello.release, "%s", NetplayHelloRelease()); // version-scheme
     // coop-buildid: a copy with a version proves its build by it and reads no exe bytes (the FNV over the 106 MB dev exe took
     // about 100 ms, measured 2026-11-03); one without (built without build\BuildVersion.ps1) sends the bytes' hash.
@@ -399,13 +396,16 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
     // and with no place checkpoint to send her copy fell to the resync, which only the host sends: it "took" the state its
     // first link had left in its resync buffer (the town as it was then), his copy waited for a state that never came, and
     // the pair was out of sync from link tick 60 for good. Without it the host sends, a resync both take.
-    // DC_NETPLAY_MUTATE=stayer_without_catchup (twin): says it stayed whatever its catch-up, as before.
-    hello.stayer = CoopWorldsSendsMerge() && (NetplayCatchupSetting() || NetplayMutated("stayer_without_catchup")) ? 1 : 0;
+    hello.stayer = CoopWorldsSendsMerge() && NetplayCatchupSetting() ? 1 : 0;
     // sixlint: the Hello's role byte: a joiner (2) waiting to join builds
     hello.builds = player == 2 && CoopWorldsPreJoinBuilds() ? 1 : 0;
     hello.has_stand = player == 1 && CoopWorldsOwnStand(hello.stand_pos, &hello.stand_yaw, &hello.stand_map) ? 1 : 0;
     hello.player_id = NetplayPlayerId(); // coop-lobby
     hello.region = NetplayHelloRegion(); // release2
+    // coop-onemove (set here alone, like the region: no shared setting, so the settings part and its hash never differ by it, and a
+    // saved state loads under any tuning): the game's run as this copy's build and mods make it (a mod that changes it on one copy alone would move that copy's
+    // players at another pace than the others see: refused at the lobby). DC_NETPLAY_MUTATE=run_tuning_unsaid (twin): 1.0 said, as before.
+    hello.run_tuning = NetplayMutated("run_tuning_unsaid") ? 1.0f : coop::OwnRunScale();
     hello.walk_in = (std::uint8_t) CoopWorldsWalkInRole(); // coop-entrwin
     hello.entrance_walk = 0;
     hello.walk_gap = (std::uint8_t) std::clamp(CoopWorldsWalkInGap() < 0 ? 255 : CoopWorldsWalkInGap(), 0, 255); // coop-entrance2 rule 3
@@ -536,7 +536,7 @@ std::string ReleaseOf(const NetplayHello &hello) {
 
 bool NetplayHelloSameRelease(const NetplayHello &mine, const NetplayHello &theirs) {
     // (a Hello from before 0.1.1.5 has no release field: its protocol differs, said as such; release_ignored: the twin's, as before)
-    return theirs.protocol != kProtocol || ReleaseOf(theirs) == ReleaseOf(mine) || NetplayMutated("release_ignored");
+    return theirs.protocol != kProtocol || ReleaseOf(theirs) == ReleaseOf(mine);
 }
 
 std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &theirs) {
@@ -563,19 +563,27 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &th
         return text;
     }
 
+    // coop-onemove: a change to the game's movement (a mod) on one copy alone: no setting a joiner can take, so refused, said in plain words.
+    if (!NetplayHelloSameRun(mine, theirs)) {
+        char text[200];
+        std::snprintf(text, sizeof text, "the game's run speed differs between the two games (x%.3f and x%.3f): a mod that changes movement must be on every PC",
+                      mine.run_tuning, theirs.run_tuning);
+        return text;
+    }
+
     std::string out;
 
     Differs(out, "game.tick_rate", theirs.tick_rate != mine.tick_rate);
-    Differs(out, "the language", theirs.language != mine.language && !NetplayMutated("lang_ignored"));
+    Differs(out, "the language", theirs.language != mine.language);
     Differs(out, "game.debug_mode", theirs.debug_mode != mine.debug_mode);
     Differs(out, "game.coop", theirs.coop != mine.coop);
     Differs(out, "game.time_speed", theirs.fast_time != mine.fast_time);
     Differs(out, "DC_COOP_REVIVE_POWDER", theirs.revive_powder != mine.revive_powder); // coop-revive
-    Differs(out, "game.coop_fishing_shared", (theirs.story_gather & 4) != (mine.story_gather & 4)); // coop-eventslots
-    Differs(out, "game.coop_swap_same_zone", (theirs.story_gather & 32) != (mine.story_gather & 32)); // trade3
-    Differs(out, "game.coop_fast_transitions", (theirs.story_gather & 64) != (mine.story_gather & 64)); // coop-transitions
-    Differs(out, "game.coop_revive_anywhere", (theirs.story_gather & 128) != (mine.story_gather & 128)); // coop-downrevive
-    Differs(out, "game.coop_member_spots_any", (theirs.story_gather & 1) != (mine.story_gather & 1)); // G15
+    Differs(out, "game.coop_fishing_shared", (theirs.story_gather & kHelloFishingOwn) != (mine.story_gather & kHelloFishingOwn)); // coop-eventslots
+    Differs(out, "game.coop_swap_same_zone", (theirs.story_gather & kHelloSwapSameZone) != (mine.story_gather & kHelloSwapSameZone)); // trade3
+    Differs(out, "game.coop_fast_transitions", (theirs.story_gather & kHelloFastTransitions) != (mine.story_gather & kHelloFastTransitions)); // coop-transitions
+    Differs(out, "game.coop_revive_anywhere", (theirs.story_gather & kHelloReviveAnywhere) != (mine.story_gather & kHelloReviveAnywhere)); // coop-downrevive
+    Differs(out, "game.coop_member_spots_any", (theirs.story_gather & kHelloMemberSpotsAny) != (mine.story_gather & kHelloMemberSpotsAny)); // G15
 
     return out.empty() ? out : "settings differ: " + out;
 }
@@ -607,18 +615,22 @@ std::string NetplayHelloAdoptNote(const NetplayHello &mine, const NetplayHello &
         out += std::string(out.empty() ? "" : ", ") + name + (theirs ? " on" : " off") + " (yours: " + (ours ? "on" : "off") + ")";
     };
 
-    say("game.coop_fishing_shared", (host.story_gather & 4) == 0, (mine.story_gather & 4) == 0);
-    say("game.coop_swap_same_zone", (host.story_gather & 32) != 0, (mine.story_gather & 32) != 0); // trade3
-    say("game.coop_fast_transitions", (host.story_gather & 64) != 0, (mine.story_gather & 64) != 0); // coop-transitions
-    say("game.coop_revive_anywhere", (host.story_gather & 128) != 0, (mine.story_gather & 128) != 0); // coop-downrevive
-    say("game.coop_member_spots_any", (host.story_gather & 1) != 0, (mine.story_gather & 1) != 0); // G15
+    say("game.coop_fishing_shared", (host.story_gather & kHelloFishingOwn) == 0, (mine.story_gather & kHelloFishingOwn) == 0);
+    say("game.coop_swap_same_zone", (host.story_gather & kHelloSwapSameZone) != 0, (mine.story_gather & kHelloSwapSameZone) != 0); // trade3
+    say("game.coop_fast_transitions", (host.story_gather & kHelloFastTransitions) != 0, (mine.story_gather & kHelloFastTransitions) != 0); // coop-transitions
+    say("game.coop_revive_anywhere", (host.story_gather & kHelloReviveAnywhere) != 0, (mine.story_gather & kHelloReviveAnywhere) != 0); // coop-downrevive
+    say("game.coop_member_spots_any", (host.story_gather & kHelloMemberSpotsAny) != 0, (mine.story_gather & kHelloMemberSpotsAny) != 0); // G15
     return out;
 }
 
 bool NetplayHelloSettingsOnly(const NetplayHello &mine, const NetplayHello &theirs) {
     return theirs.protocol == mine.protocol && NetplayHelloSameRelease(mine, theirs) && (NetplayHelloSameBuild(mine, theirs) || NetplayMutated("build_ignored")) &&
            NetplayHelloRegionsLink(mine, theirs) && // release2: NTSC 1.02 on both
-           (theirs.language == mine.language || NetplayMutated("lang_ignored"));
+           (theirs.language == mine.language) && NetplayHelloSameRun(mine, theirs);
+}
+
+bool NetplayHelloSameRun(const NetplayHello &mine, const NetplayHello &theirs) {
+    return theirs.run_tuning == mine.run_tuning;
 }
 
 void NetplayHelloAdoptedKeys(dc::platform::Config &to, const dc::platform::Config &from) {
@@ -709,11 +721,11 @@ void NetplayHelloAdopt(const NetplayHello &host) {
         config.detail_distance = host.detail_distance;
     }
     config.options.fast_time = host.fast_time;
-    config.coop_fishing_shared = (host.story_gather & 4) == 0; // coop-eventslots
-    config.coop_swap_same_zone = (host.story_gather & 32) != 0; // trade3
-    config.coop_fast_transitions = (host.story_gather & 64) != 0; // coop-transitions
-    config.coop_revive_anywhere = (host.story_gather & 128) != 0; // coop-downrevive
-    config.coop_member_spots_any = (host.story_gather & 1) != 0; // G15
+    config.coop_fishing_shared = (host.story_gather & kHelloFishingOwn) == 0; // coop-eventslots
+    config.coop_swap_same_zone = (host.story_gather & kHelloSwapSameZone) != 0; // trade3
+    config.coop_fast_transitions = (host.story_gather & kHelloFastTransitions) != 0; // coop-transitions
+    config.coop_revive_anywhere = (host.story_gather & kHelloReviveAnywhere) != 0; // coop-downrevive
+    config.coop_member_spots_any = (host.story_gather & kHelloMemberSpotsAny) != 0; // G15
     NetplaySharedSettingsTaking(true); // coop-soakjoin: the host's, no change of this copy's player's
     ConfigChange(config);
     NetplaySharedSettingsTaking(false);

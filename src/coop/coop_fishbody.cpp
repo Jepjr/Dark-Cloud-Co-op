@@ -1153,11 +1153,10 @@ void PoseBones(const Rig &s, const Rig &d, const M3 *rot, const V3 *pos, const V
             // how far Toan's bone has turned from its reference, taken from this model's reference
             M3 want = Mul(Mul(rot[role], Transpose(s.ref[role])), d.ref[role]);
 
-            if ((role == kRightThigh || role == kLeftThigh) && !d.hovers && !Mutated("fishbody_feet_free")) {
+            if ((role == kRightThigh || role == kLeftThigh) && !d.hovers) {
                 // The leg bent so its ankle stands where Toan's does: its rest place plus Toan's ankle's move from rest, by the leg's
                 // length. A planted foot of Toan's then stays planted whatever the hips do (the plain turns let it drift 0.63 in the
                 // hook-set's lunge: debug\tools\anim\check.py). The knee keeps the side it bends to.
-                // DC_COOP_MUTATE=fishbody_feet_free (twin): the plain turns.
                 const int shin = role + 1, foot = role + 2;
                 const V3  hip = Add(out.world_pos[bone.parent], Apply(out.world_rot[bone.parent], p));
                 const M3  shin_want = Mul(Mul(rot[shin], Transpose(s.ref[shin])), d.ref[shin]);

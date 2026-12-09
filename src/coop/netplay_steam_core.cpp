@@ -40,7 +40,7 @@ constexpr int kSendUnreliableNoNagle = 1, kSendAutoRestart = 32;
 // = 256K, steamnetworkingtypes.h: no bandwidth estimate yet, the two set the rate), and a join's 8 MB state set took
 // 2 minutes behind Norune's splash (Jep's 2026-10-27 Steam join: 2 MB parts in 27 s each, the wire at 250 KB/s). 40 MB/s
 // (Jep, 2026-10-28): a ceiling, not a pace, for now; past the upload's own speed the window halves on the losses.
-// DC_STEAM_SEND_RATE (bytes a second) sets another; DC_NETPLAY_MUTATE=steam_rate_default (the twin) leaves Steam's.
+// DC_STEAM_SEND_RATE (bytes a second) sets another.
 // coop-steamrate: 40 MB/s is now the ceiling of the host's own pacing (netplay.cpp SendPieces, by what reaches the joiner);
 // game.netplay_steam_rate (KB/s, config.hpp) or DC_STEAM_SEND_RATE sets a fixed rate instead, with no pacing.
 constexpr int kSendRateMin = 10, kSendRateMax = 11; // ESteamNetworkingConfigValue
@@ -50,7 +50,6 @@ constexpr int kSteamSendRate = 40 * 1024 * 1024;
 // messages a session (past either Steam drops what arrives), some 25 ms of a join at 40 MB/s: any hitch of the joiner's
 // (its zone load, the state set's apply) lost the pieces in flight. KeeperFX raises them to 32 MB (coop-anything playbook
 // networking-steam-spacewar.md, "Large messages"); so do we, with 32768 messages (32 MB of our 1 KB pieces).
-// DC_NETPLAY_MUTATE=steam_buffers_default (twin): Steam's own.
 constexpr int kSendBufferSize = 9, kRecvBufferSize = 47, kRecvBufferMessages = 48;
 constexpr int kSteamBuffer = 32 * 1024 * 1024, kSteamBufferMessages = 32768;
 constexpr int kLimitExceeded = 25; // EResult
@@ -329,8 +328,8 @@ void OpenLobby(const char *build_tag, int members) {
     // accept below). DC_NETPLAY_MUTATE=friends_lobby (the test's twin): friends-only, as before.
     // coop-lobbysteam (Jep, 2026-10-30: "locked down to friends only for team lobby"): the listen lobby is friends-only, so
     // no stranger reads its seat table; a friend hiding their activity is not listed and joins by the host's Steam invite
-    // (the friends list's Invite to game). DC_NETPLAY_MUTATE=public_listen (its twin): public, as Host > Steam's.
-    bool friends = members == kSteamListenMembers ? !NetplayMutated("public_listen") : TestEnvIs("DC_NETPLAY_MUTATE", "friends_lobby");
+    // (the friends list's Invite to game).
+    bool friends = members == kSteamListenMembers || TestEnvIs("DC_NETPLAY_MUTATE", "friends_lobby");
 
     g_create_call = g_api.CreateLobby(g_match, friends ? 1 : 2 /* public */, members);
     g_status = "Opening a Steam lobby...";
@@ -441,7 +440,7 @@ void Handle(int callback, const void *param, int size) {
                 g_status = tag != nullptr && *tag != '\0' ? "That friend runs a different build of Dark Cloud co-op" : "That lobby is not Dark Cloud co-op";
                 std::fprintf(stderr, "netplay: steam: %s (lobby %llu, tag \"%s\")\n", g_status.c_str(), (unsigned long long) g_join_lobby,
                              tag != nullptr ? tag : "");
-                if (g_join_lobby == g_pick && !NetplayMutated("steam_dead_pick_retry")) {
+                if (g_join_lobby == g_pick) {
                     g_pick_refused = g_join_name + (tag != nullptr && *tag != '\0' ? " runs another build of Dark Cloud co-op" : "'s lobby is not Dark Cloud co-op");
                 }
             }
@@ -450,7 +449,7 @@ void Handle(int callback, const void *param, int size) {
             g_status = "Steam would not let this copy into the friend's lobby";
             std::fprintf(stderr, "netplay: steam: %s (response %u)\n", g_status.c_str(), entered->response);
             // coop-lobbysteam-deadpick: the friend picked closed their game (or their lobby filled) after the list showed it.
-            if (g_join_lobby == g_pick && !NetplayMutated("steam_dead_pick_retry")) {
+            if (g_join_lobby == g_pick) {
                 g_pick_refused = g_join_name + "'s game is no longer open on Steam";
             }
         }
@@ -507,11 +506,6 @@ int FixedRate() {
 
 // coop-steamrate: Steam's send buffer and receive queue (kSteamBuffer), before any session opens.
 void SetBuffers(void *utils) {
-    if (NetplayMutated("steam_buffers_default")) {
-        std::fprintf(stderr, "netplay: steam: buffers left at Steam's own (test: steam_buffers_default)\n");
-        return;
-    }
-
     bool send = g_api.SetGlobalInt(utils, kSendBufferSize, kSteamBuffer);
     bool recv = g_api.SetGlobalInt(utils, kRecvBufferSize, kSteamBuffer);
     bool messages = g_api.SetGlobalInt(utils, kRecvBufferMessages, kSteamBufferMessages);
@@ -524,10 +518,6 @@ void SetBuffers(void *utils) {
 void SetSendRate() {
     void *utils = g_api.Utils != nullptr ? g_api.Utils() : nullptr;
 
-    if (NetplayMutated("steam_rate_default")) {
-        std::fprintf(stderr, "netplay: steam: send rate left at Steam's own (test: steam_rate_default)\n");
-        return;
-    }
     if (utils == nullptr || g_api.SetGlobalInt == nullptr) {
         std::fprintf(stderr, "netplay: steam: send rate left at Steam's own (no SteamNetworkingUtils in this steam_api64.dll)\n");
         return;
@@ -542,8 +532,7 @@ void SetSendRate() {
     std::fprintf(stderr, "netplay: steam: send rate %d KB/s%s\n", rate / 1024, ok ? "" : " NOT taken (Steam refused it)");
     std::fprintf(stderr, "netplay: steam: pacing %s\n",
                  fixed > 0 ? "off: a fixed rate (game.netplay_steam_rate or DC_STEAM_SEND_RATE)"
-                 : NetplayMutated("steam_pace_off") ? "off (test: steam_pace_off)"
-                                                    : "by what reaches the other copy, up to the send rate");
+                 : "by what reaches the other copy, up to the send rate");
 }
 
 } // namespace
@@ -723,8 +712,7 @@ bool SteamCoreHost(const char *build_tag) {
 }
 
 // coop-lobbysteam (the lobby plan 4.3: Jep, 2026-10-30): the host's Select listens, a lobby for six friends find by Join Game
-// or the list; it closes when the lobby starts the game or the in-game menu closes. DC_NETPLAY_MUTATE=steam_listen_two (a
-// twin): a lobby for two, as Host > Steam's.
+// or the list; it closes when the lobby starts the game or the in-game menu closes.
 bool SteamCoreListen(bool on, const char *build_tag) {
     if (!on) {
         if (g_up && g_hosting) {
@@ -735,7 +723,7 @@ bool SteamCoreListen(bool on, const char *build_tag) {
     if (!SteamCoreStart()) {
         return false;
     }
-    const int members = NetplayMutated("steam_listen_two") ? 2 : kSteamListenMembers;
+    const int members = kSteamListenMembers;
 
     if (g_hosting && g_members == members) {
         return true;
@@ -834,18 +822,9 @@ int SteamCoreFindHost(const char *build_tag, std::uint64_t &host, char *name, st
     }
 
     // coop-lobbysteam (Jep, 2026-10-30: a Steam join lists every friend hosting and takes a pick, as a safety measure, even
-    // with one): the lobby picked, no other. DC_NETPLAY_MUTATE=steam_autopick (the twin): the first friend listed, as before.
-    if (g_find == 0 && g_pick == 0 && NetplayMutated("steam_autopick")) {
-        std::vector<SteamFriendHost> hosts;
-
-        if (SteamCoreFriendsHosting(build_tag, hosts) > 0 && !hosts.empty()) {
-            g_pick = hosts.front().lobby;
-            std::fprintf(stderr, "netplay: steam: no pick: the first friend listed (%s), as before the list\n", hosts.front().name.c_str());
-        }
-    }
+    // with one): the lobby picked, no other.
     // coop-lobbysteam-deadpick (2026-11-01): a picked lobby that refused this copy is not joined again (the NAT search's 2 s
-    // retries did, for 20 s, then fell to the Code entry saying no friend hosts). DC_NETPLAY_MUTATE=steam_dead_pick_retry
-    // (the twin): no refusal kept, retried as before.
+    // retries did, for 20 s, then fell to the Code entry saying no friend hosts).
     if (!g_pick_refused.empty()) {
         g_find = -1;
         g_status = g_pick_refused;
@@ -857,7 +836,7 @@ int SteamCoreFindHost(const char *build_tag, std::uint64_t &host, char *name, st
         g_tag = build_tag;
         JoinLobby(g_pick, who);
         std::fprintf(stderr, "netplay: steam: joining %s's lobby %llu (picked)\n", who.c_str(), (unsigned long long) g_pick);
-    } else if (g_find == 0 && !NetplayMutated("steam_autopick")) {
+    } else if (g_find == 0) {
         g_find = -1;
         g_status = "Choose the friend to join in MULTIPLAYER > JOIN > STEAM";
         if (!g_pick_said) {
@@ -890,7 +869,7 @@ int SteamCoreSend(std::uint64_t to, const void *data, std::size_t size) {
 }
 
 bool SteamCorePaced() {
-    return FixedRate() == 0 && !NetplayMutated("steam_pace_off");
+    return FixedRate() == 0;
 }
 
 // coop-hostquit: Steam's state of the session to a SteamID (k_ESteamNetworkingConnectionState: 0 none, 1 connecting, 2 finding

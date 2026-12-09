@@ -35,7 +35,7 @@ unsigned char g_said[2] = {0, 0};          // what the log last said was sent (a
 COOP_LOCAL(g_said, "this copy's controller motors (IO)");
 int           g_said_device = -2;
 COOP_LOCAL(g_said_device, "this copy's controller motors (IO)");
-int           g_said_owner = 0;
+coop::MaybePlayer g_said_owner;
 COOP_LOCAL(g_said_owner, "this copy's controller motors (IO)");
 
 // The player the game's own walker (Chara, CharaMain) is on this copy: player 1 together; apart, this copy's player;
@@ -44,20 +44,20 @@ COOP_LOCAL(g_said_owner, "this copy's controller motors (IO)");
 // player 2 leads (player 1 gone from the floor) the game's own blows on the game's player (retail's BtCheckDamageProc on the game pad) shook
 // nobody: the leader's copy took them for player 1's, who was not there. Now the player the game's globals play (ResidentPlayer: player 1, a
 // group's leader, a story taker). DC_COOP_MUTATE=rumble_walker_one (twin): player 1, as before.
-int WalkerPlayer(int local) {
+coop::MaybePlayer WalkerPlayer(coop::MaybePlayer local) {
     if (CoopWorldsP2Drives()) {
-        return CoopWorldsEventPadPlayer();
+        return coop::PlayerFromWire(CoopWorldsEventPadPlayer());
     }
     if (CoopWorldsPairApart()) {
         return local;
     }
-    const int resident = coop::ResidentPlayer();
+    const coop::MaybePlayer resident = coop::Resident();
 
-    return resident >= 1 && resident <= coop::kMaxPlayers && !coop::Mutated("rumble_walker_one") ? resident : 1;
+    return resident.has() && !coop::Mutated("rumble_walker_one") ? resident : coop::MaybePlayer(coop::kHost);
 }
 
 // The send's line, when what goes out (or where) changes.
-void Say(int local, int device, int owner, const unsigned char *sent) {
+void Say(coop::MaybePlayer local, int device, coop::MaybePlayer owner, const unsigned char *sent) {
     if (sent[0] == g_said[0] && sent[1] == g_said[1] && device == g_said_device && owner == g_said_owner) {
         return;
     }
@@ -65,14 +65,14 @@ void Say(int local, int device, int owner, const unsigned char *sent) {
     g_said[1] = sent[1];
     g_said_device = device;
     g_said_owner = owner;
-    std::fprintf(stderr, "coop-rumble: copy of p%d: player %d's motors (%d %d) to controller %d at link tick %lld\n", local, owner, sent[0], sent[1],
+    std::fprintf(stderr, "coop-rumble: copy of p%d: player %d's motors (%d %d) to controller %d at link tick %lld\n", local.n(), owner.n(), sent[0], sent[1],
                  device + 1, (long long) NetplayLinkTick());
 }
 
 // coop-rumblepad's test (DC_COOP_TEST_RUMBLE_ALONE=N): every N sends while this copy's link is down (playing on alone, recording for a
 // catch-up or not), the game pad's big motor as retail's BtCheckDamageProc sets it for a blow (CGamePad::SetVibration(1, 0xE6, 0x16)).
 // Its line names the link's answer (NetplayLocalPlayer: 0 alone, 1 recording) so a row sees both.
-void CoopRumbleTestStep(bool linked, int local) {
+void CoopRumbleTestStep(bool linked, coop::MaybePlayer local) {
     struct Test {
         int  job = -1;
         int  every = 0;
@@ -89,7 +89,7 @@ void CoopRumbleTestStep(bool linked, int local) {
     COOP_LOCAL_FN(test) static int       linked_sends = 0;
 
     if (linked && linked_every > 0 && ++linked_sends % linked_every == 0) {
-        std::fprintf(stderr, "coop-rumble: test: copy of p%d, linked, the game pad's blow (1 230 22) at link tick %lld\n", local, (long long) NetplayLinkTick());
+        std::fprintf(stderr, "coop-rumble: test: copy of p%d, linked, the game pad's blow (1 230 22) at link tick %lld\n", local.n(), (long long) NetplayLinkTick());
         GamePad.SetVibration(1, 0xE6, 0x16);
     }
     if (t.every <= 0) {
@@ -99,11 +99,11 @@ void CoopRumbleTestStep(bool linked, int local) {
         t.was_linked = true;
         return;
     }
-    if (!t.was_linked || local == 0 || ++t.alone % t.every != 0) {
+    if (!t.was_linked || !local.has() || ++t.alone % t.every != 0) {
         return;
     }
     std::fprintf(stderr, "coop-rumble: test: copy of p%d, %d sends after its link went down (the link's answer %d): the game pad's blow (1 230 22) at link tick %lld\n",
-                 local, t.alone, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
+                 local.n(), t.alone, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     GamePad.SetVibration(1, 0xE6, 0x16);
 }
 
@@ -166,13 +166,13 @@ void CoopRumbleSend(const unsigned char *game, int enabled) {
     // (NetplayOwnPlayer: the link's player, kept through the link going down, recording or not) on its own controller. Only single
     // player (no player at all) sends to pad 0. DC_COOP_MUTATE=rumble_alone_first (the twin): a copy whose link is down sends to pad 0.
     const bool up = NetplayLinkUp();
-    const int  local = coop::OwnPlayer().n();
+    const coop::MaybePlayer local = coop::OwnPlayer();
 
     CoopRumbleTestStep(up, local);
 
     // Single player: one player, the game's walker, as retail.
-    if (local == 0 || (!up && coop::Mutated("rumble_alone_first"))) {
-        if (local != 0) {
+    if (!local.has() || (!up && coop::Mutated("rumble_alone_first"))) {
+        if (local.has()) {
             Say(local, 0, local, game);
             g_device = 0;
         }
@@ -181,7 +181,7 @@ void CoopRumbleSend(const unsigned char *game, int enabled) {
     }
 
     // Its link down, this copy is its own game's walker.
-    const int walker = up ? WalkerPlayer(local) : local;
+    const coop::MaybePlayer walker = up ? WalkerPlayer(local) : local;
 
     if (coop::Mutated("rumble_retail")) {
         Say(local, 0, walker, game);
@@ -193,7 +193,7 @@ void CoopRumbleSend(const unsigned char *game, int enabled) {
     // This copy's player's motors: the game's when it plays the walker, and their own from here (their own steps' and hits'),
     // the stronger of the two. Never another player's.
     const bool    own_walker = walker == local;
-    const Motors &own = g_motors[(local - 1) % coop::kMaxPlayers];
+    const Motors &own = g_motors[local.get().slot()];
     unsigned char mine[2];
 
     for (int motor = 0; motor < 2; motor++) {

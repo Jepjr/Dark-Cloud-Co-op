@@ -66,26 +66,19 @@ State Look() {
     State state;
 
     if (const char *fake = TestEnv("DC_STEAM_CHECK")) {
-        int r = 0, l = 0, s = 0;
+        int r = 0, l = 0;
 
-        std::sscanf(fake, "%d,%d,%d", &r, &l, &s);
+        std::sscanf(fake, "%d,%d", &r, &l); // (a third number, Spacewar's install, is read by nothing now)
         state.running = r != 0;
         state.lib = l != 0;
-        state.spacewar = s != 0;
     } else {
-        // (coop-pt1108s: the Spacewar install is no longer looked at for readiness: Jep's 11-08 Steam join worked with none, the
-        // helper sets AppID 480 itself. Read only for the log, and for need_spacewar, the twin.)
+        // (coop-pt1108s: the Spacewar install is not looked at: Jep's 11-08 Steam join worked with none, the helper sets AppID
+        // 480 itself.)
 #if defined(_WIN32)
         state.running = SteamRunning();
         state.lib = LibThere();
-        state.spacewar = UserDword(L"Software\\Valve\\Steam\\Apps\\480", L"Installed") == 1;
 #endif
     }
-    if (TestEnvIs("DC_STEAM_CHECK_MUTATE", "blind")) {
-        state = State{true, true, true};
-    }
-    // DC_STEAM_CHECK_MUTATE=need_spacewar (the twin): Spacewar's install required again, as before.
-    state.need_spacewar = TestEnvIs("DC_STEAM_CHECK_MUTATE", "need_spacewar");
     return state;
 }
 
@@ -130,13 +123,7 @@ std::string Line() {
         if (!s.lib) {
             add("no Steam DLL");
         }
-        if (s.need_spacewar && !s.spacewar) {
-            add("no Spacewar");
-        }
         return "Steam: " + missing + (s.lib ? "" : " (Set up Steam.bat)");
-    }
-    if (s.need_spacewar && !s.spacewar && s.running && s.lib) {
-        return "Steam: install Spacewar in Steam";
     }
     if (s.Ready()) {
         return "Steam: ready";

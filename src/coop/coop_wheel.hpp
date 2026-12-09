@@ -50,6 +50,8 @@ bool OwnWheels();
 // coop-p2controls3: each player's element ring (their D-pad Up, the game's element picker as a menu of their own and a pause state of
 // theirs), stepped from the menu tick on the agreed pads; whether player's is open.
 void StepElementRings(const InputPadState &one, const InputPadState &two);
+// coop-v04-roles P9: the merge's sender moves its own player's apart ring (slot 1's) back to its walker's slot as the link starts.
+void WheelOwnRingBack();
 bool ElementRingOpen(coop::MaybePlayer player);
 // boxclock: whether player's (1 up) ring is open in a town, character or element (by the slots' players: apart slot 1 is the copy's own)
 bool TownRingOpenFor(coop::MaybePlayer player);

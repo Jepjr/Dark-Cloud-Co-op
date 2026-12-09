@@ -18,6 +18,7 @@ bool CoopTownMenuRunsFor(int player);
 // other copies know it by the in-menu bit). Her closed local menu's map jump for the close command (jump + 1, 0 for none), and
 // that command applied on every copy on its link tick.
 bool CoopTownMenuRunsLocalHere(int player);
+bool CoopTownMenuRunsLocalHere(coop::MaybePlayer player);
 // coop-townally: the player (1-based) whose own town menu engine steps or draws now, 0 none (retail's town menu).
 int  CoopTownMenuStepPlayer();
 int  CoopTownMenuCloseJump(int player);
@@ -64,7 +65,7 @@ bool CoopTownRoomShopTestOpen(); // coop-stage4 r6: test hook DC_COOP_TEST_TOWN_
 // coop-menuanim: his battle menu over the live town (linked, player 2 in the town): its step leaves out its draw, which
 // comes after the town's frame (EditMainDraw, beside hers; dimmed on his copy, out of sight on hers); its draw in progress.
 bool CoopTownP1MenuLive();
-// coop-menuflash: his live menu closed (no map jump): whether its close tick draws the town (DC_COOP_MUTATE=townclose_flash: no).
+// coop-menuflash: his live menu closed (no map jump): whether its close tick draws the town.
 bool CoopTownMenuCloseFrame();
 // coop-clockblink: his menu's opening tick (MENU_INIT) over the live town keeps the clock (DC_COOP_MUTATE=clockblink: no).
 bool CoopTownMenuOpenKeepsClock();
@@ -92,6 +93,7 @@ bool CoopTownWalkerMenuHoldsPad(int player); // coop-sixlintdown: players 2-6
 // town walks): player 1's by his close command, players 2-6's each its own, that player starting the town's event (its copy leaves).
 // (R3 S11 town: one entry for every player; it was player 2's and player 1's apart, and players 3-6's picks were never taken)
 int CoopTownMenuTakeJump();
+bool CoopTownMenuTakeRoomOut(coop::PlayerNum player); // coop-v04-townout: player's (2-6) menu way out of the room, taken once by the room's step
 
 // coop-saveload (Jep's note 14, 2026-10-25: his save screen answered her pad, she saw it, and he could not load while
 // she was in her menu): the ring's Load in her menu in a linked town is refused (the host's game is both copies');

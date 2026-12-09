@@ -26,7 +26,6 @@
 // reaches its anchor does not hold it. Under load a boot is slower and the link later, so a press at a boot frame
 // missed the event it was meant for (l-local-play-houseout-seamless 9% red quiet, 84% at load factor 1.5 or more); an
 // anchored press waits for it. Each anchor says one line as it waits and one as it happens ("input anchor ...").
-// DC_NETPLAY_MUTATE=no_input_anchor (the twin) reads anchors as plain frames: the script runs straight through.
 
 struct InputAnchor {
     std::int64_t frame = 0; // the script frame it holds at

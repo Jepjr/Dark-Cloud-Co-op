@@ -1,3 +1,4 @@
+#include "coop/coop_steps.hpp" // coop-v04-steps
 #include "coop/game_ns.hpp"
 #include "coop/coop.hpp"
 #include "coop/coop_audio.hpp" // coop-menuse
@@ -73,10 +74,9 @@ bool InTownQuestion() {
 }
 
 // Its step waits while the town is not in its walk (a talk, an event, a shop, the Georama: coop_town's CoopTownQuestionFree): the
-// question waits there, never dropped (the askwait rule: no auto-reject for a busy player). DC_COOP_MUTATE=town_question_off (twin):
-// never stepped in a town, as before.
+// question waits there, never dropped (the askwait rule: no auto-reject for a busy player).
 bool TownQuestionInPlay() {
-    return !Mutated("town_question_off") && CoopTownQuestionFree();
+    return CoopTownQuestionFree();
 }
 
 // Five seconds to answer.
@@ -239,7 +239,7 @@ bool SwapInAction(int port) {
     }
     BodyScope body(BodySlotOf(port + 1)); // (coop-six6: players 3-6's own bodies; the partner's as before)
 
-    return CurBody().attacking || CurCombat().charging || CurCombat().throw_stage != 0;
+    return CurBody().attacking || CurCombat().charging || BodyAct().action_on == 2 || BodyAct().action_on == 3; // (root1 step 9: its throw, drink)
 }
 
 bool SwapHeldOff(int port) {
@@ -272,6 +272,31 @@ bool EndQuestionApart(const char *where) {
     g_prompt = Prompt{};
     return true;
 }
+
+// coop-v04-steps (the steps audit's S13, 12-08): a swap or revive question whose asker or asked player left this lockstep (its copy
+// dropped, quit or went apart: a stayer's leave, on every copy left on the command's tick alike) ends as a withdrawal does: nobody
+// answers it any more, a revive's only closer is its downed body's own step, and while it stays open no other question can be asked
+// (its player held, player 1's pad locked). Before, a drop (its member kept) left it up for good. DC_COOP_MUTATE=gone_question_kept (twin).
+void QuestionGone(const coop::Transition &t) {
+    if (!coop::LeaveGone(t) || !g_prompt.active || Mutated("gone_question_kept")) {
+        return;
+    }
+    const int asker = g_prompt.asker + 1;
+    const int asked = AskedOf();
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        const int player = p.slot() + 1; // (the question's numbers)
+
+        if ((t.players & 1u << p.slot()) != 0 && (player == asker || player == asked)) {
+            std::fprintf(stderr, "coop: %s question ended: player %d is gone (player %d asked player %d; link tick %lld)\n", g_prompt.revive ? "revive" : "swap",
+                         player, asker, asked, (long long) NetplayLinkTick());
+            Close();
+            g_prompt = Prompt{};
+            return;
+        }
+    }
+}
+COOP_STEP(Leave, Opener, QuestionGone);
 
 } // namespace
 int  GamePlayerIndex();
@@ -418,7 +443,7 @@ int GamePlayerIndex() {
         return source - 1;
     }
     if (CoopWorldsPairApart()) {
-        return std::max(0, coop::OwnPlayer().n() - 1); // (coop-foldself: apart this copy's own player's index, players 2-6)
+        return coop::OwnPlayer().slot_or(0); // (coop-foldself: apart this copy's own player's index, players 2-6)
     }
     // coop-p12sweep2 (the class "the game's player is player 1"): together it was player 1's on every copy. A group without player 1 (R3 S9b)
     // plays its leader in the globals: the leader's Characters page change was written as player 1's member (away on another floor), its
@@ -473,13 +498,16 @@ void MemberRestoreTick() {
     if (Mutated("restore_pick_scope")) {
         picked_by = CurBody().loaded_chara >= 0 && CurOwn().choice == kept ? 2 : 0;
     } else {
-        for (int player = 1; player <= kMaxPlayers && picked_by == 0; player++) {
-            if (player == index + 1 || !PlayerBodyPlays(player)) {
+        for (const coop::PlayerNum player : coop::Players()) {
+            if (picked_by != 0) {
+                break;
+            }
+            if (player.slot() == index || !PlayerBodyPlays(player)) {
                 continue;
             }
             BodyScope body(PlayerSlot(player));
 
-            picked_by = CurBody().loaded_chara >= 0 && CurOwn().choice == kept ? player : 0;
+            picked_by = CurBody().loaded_chara >= 0 && CurOwn().choice == kept ? coop::PlayerToWire(player) : 0; // (a record: the refusal's)
         }
     }
 
@@ -588,10 +616,6 @@ void TradeAmong(int a, int b) {
 
         if (ChangePlayer(theirs, MemberWhy::kTrade)) {
             SetPick(other, mine, MemberWhy::kTrade); // coop-swapcombo (A)
-            // DC_COOP_MUTATE=member_dup (t-memberowner's twin: the invariant broken on purpose): the other's member written as his.
-            if (Mutated("member_dup")) {
-                MemberBreakForTest(other, theirs);
-            }
         }
         return;
     }
@@ -605,10 +629,9 @@ void Trade() {
     // events, Georama), player 1's body is drawn as his new member (coop-p1body) and her town walker loads hers (TownMember).
     // (no twin of its own: the floor's trade, ChangePlayer, in a town crashes the copy; the ~question and ~raw twins guard this trade)
     // coop-seat3r2 (same rules): every trade by one rule, TradeAmong's (on a floor) and the town's below, players 1 and 2 too; the pair had
-    // its own branches (the same steps, its own log line), and the rows read that line. DC_COOP_MUTATE=trade_pair_path (twin): as before.
-    const bool pair_path = Mutated("trade_pair_path");
+    // its own branches (the same steps, its own log line), and the rows read that line.
 
-    if (const int a = g_prompt.asker, b = AskedOf() - 1; InTownQuestion() && (!pair_path || !((a == 0 && b == 1) || (a == 1 && b == 0)))) {
+    if (const int a = g_prompt.asker, b = AskedOf() - 1; InTownQuestion()) {
         // coop-six6: a town trade with or between any two players: the two members change hands (their town walkers load them)
         const int ma = TownAlliesPlays(a), mb = TownAlliesPlays(b);
 
@@ -637,30 +660,8 @@ void Trade() {
     }
     const int a = g_prompt.asker, b = AskedOf() - 1;
 
-    if (!pair_path || !((a == 0 && b == 1) || (a == 1 && b == 0))) {
-        TradeAmong(a, b); // coop-six6: a trade between any two players
-        return;
-    }
-    // (the two by index, players 1 and 2: the other's body in its scope, its slot its index; coop-onepath S5: was PlayerSlot(2) for every trade)
-    BodyScope partner_body(std::max(a, b));
-    int player = UserStatus->cur_chara;
-    int partner = CurBody().loaded_chara;
-
-    // coop-deadswap: never a player put onto a member with no life (the question's step drops it first; this is the last word).
-    if (MemberWithoutLife(player) || MemberWithoutLife(partner)) {
-        std::fprintf(stderr, "coop: swap not applied: a member without life (player 1's %d %s, player 2's %d %s) at link tick %lld\n", player,
-                     MemberWithoutLife(player) ? "no life" : "up", partner, MemberWithoutLife(partner) ? "no life" : "up", (long long) NetplayLinkTick());
-        return;
-    }
-    std::printf("coop: swap accepted, player %d and partner %d trade\n", player, partner);
-
-    if (ChangePlayer(partner, MemberWhy::kTrade)) {
-        SetPick(1, player, MemberWhy::kTrade); // coop-swapcombo (A)
-        // DC_COOP_MUTATE=member_dup (t-memberowner's twin: the invariant broken on purpose): her member written as his.
-        if (Mutated("member_dup")) {
-            MemberBreakForTest(1, partner);
-        }
-    }
+    TradeAmong(a, b); // coop-six6: a trade between any two players
+    return;
 }
 
 } // namespace
@@ -784,17 +785,16 @@ int MemberBodyExpected(const char **scope) {
 
 namespace {
 
-int ApartSelf() {
-    return coop::OwnPlayer().n(); // (coop-foldself: this copy's own player; its role was every joiner's 2)
+coop::MaybePlayer ApartSelf() {
+    return coop::OwnPlayer(); // (coop-foldself: this copy's own player; its role was every joiner's 2)
 }
 
 // coop-townally (the 11-16 apart row: his town ask across zones reached her copy in town and was dropped unsaid): the party's status
 // for a trade across zones. The game sets UserStatus only on a dungeon's start (GameInit: the save's dungeon status), so a session
 // that has played no floor yet (a town save's load, a fixture) has none in town, and the asked copy's ask, question and apply all
 // returned at once. In town after a floor UserStatus is that same save status, so this is the one object either way.
-// DC_COOP_MUTATE=apart_trade_status_game (twin): the game's alone, as before.
 CUserStatus *TradeStatus() {
-    if (UserStatus != nullptr || Mutated("apart_trade_status_game")) {
+    if (UserStatus != nullptr) {
         return UserStatus;
     }
     return SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
@@ -803,18 +803,18 @@ CUserStatus *TradeStatus() {
 // This copy's player's member, and the other's as last known.
 int ApartOwnMember() {
     // (coop-townally: player 1 in a town plays his member, the members' word; the game's player there is Toan's town body)
-    if (ApartSelf() == 1 && mode != kDungeonMode && Member(0) >= 0 && !Mutated("town_apart_own_status")) {
+    if (ApartSelf() == coop::kHost && mode != kDungeonMode && Member(0) >= 0) {
         return Member(0);
     }
     // (G2 round 3, same rules: on a floor apart this copy's own player is the game's player, any of 1-6 (BodyMember: the globals); in a town
     // its member is the members' word or its town body's (ShownMember). It was player 1 the game's status, the others their town body's
-    // even on a floor. DC_COOP_MUTATE=body_member_player1 (twin): as before.)
-    return Mutated("body_member_player1") ? (ApartSelf() == 1 ? (int) TradeStatus()->cur_chara : TownPlayerMember()) : mode == kDungeonMode ? BodyMember(ApartSelf()) : ShownMember(ApartSelf());
+    // even on a floor.)
+    return mode == kDungeonMode ? BodyMember(ApartSelf()) : ShownMember(coop::PlayerToWire(ApartSelf()));
 }
 
 // coop-memberowner stage 3: the other player's member is the members' word (Member: kept alike while linked, a trade across zones
 // writes both, the asker's word in its ask), not a copy of its own; on player 2's copy the other's floor presence, when heard, says
-// the body he plays there now. DC_COOP_MUTATE=apart_other_unknown (twin): no word, every ask across zones refused.
+// the body he plays there now.
 // R3 S11 (Jep 11-29, the trade across zones for 3+ copies): the player at the other end of this copy's worlds link (its pair layer's peer:
 // a joiner's host, a host's pair partner), any of 1-6. It was the other of a pair by number (OtherOf): player 3's copy apart had no
 // other (player 0): no word of its member, so no ask, and an ask for a member held elsewhere named player 0 and wrote player 2's pick.
@@ -822,13 +822,10 @@ int ApartOwnMember() {
 int TradePeer() {
     const int peer = NetplayWorldsPeer();
 
-    return peer >= 1 && peer <= kMaxPlayers && peer != ApartSelf() && !Mutated("apart_trade_pair") ? peer : coop::OtherOf(ApartSelf()); // sixlint: the twin's: the pair's other
+    return peer >= 1 && peer <= kMaxPlayers && coop::PlayerFromWire(peer) != ApartSelf() && !Mutated("apart_trade_pair") ? peer : coop::OtherOf(coop::PlayerToWire(ApartSelf())); // sixlint: the twin's: the pair's other
 }
 
 int ApartOtherMember() {
-    if (Mutated("apart_other_unknown")) {
-        return -1;
-    }
     // (coop-memberstage4: the other's presence writes its member into Members, MembersHeard: no read of the heard body here)
     const int other = TradePeer();
 
@@ -856,8 +853,8 @@ void ApartApply(int own, int other, int with) {
     // member from every other copy; the twin apart_trade_pair keeps those)
     const bool pair = Mutated("apart_trade_pair") || with < 1 || with > kMaxPlayers;
 
-    SetMember(ApartSelf() - 1, own, MemberWhy::kApartTrade);
-    if (ApartSelf() == 1) {
+    SetMember(ApartSelf().slot_or(-1), own, MemberWhy::kApartTrade);
+    if (ApartSelf() == coop::kHost) {
         SetPick(pair ? 1 : with - 1, other, MemberWhy::kApartTrade);
         if (on_floor) {
             g_apart_due = own;
@@ -867,7 +864,7 @@ void ApartApply(int own, int other, int with) {
     } else {
         const bool played = on_floor && TradeStatus()->cur_chara == member_before;
 
-        SetPick(pair ? 1 : ApartSelf() - 1, own, MemberWhy::kApartTrade);
+        SetPick(pair ? 1 : ApartSelf().slot_or(-1), own, MemberWhy::kApartTrade);
         SetMember(pair ? 0 : with - 1, other, MemberWhy::kApartTrade);
         if (!pair && with >= 2) {
             SetPick(with - 1, other, MemberWhy::kApartTrade); // (its body's pick, as player 1's copy writes the other's)
@@ -879,9 +876,9 @@ void ApartApply(int own, int other, int with) {
         }
     }
     g_apart_traded = true;
-    std::fprintf(stderr, "coop: apart trade applied on this copy (player %d): it plays %d (%s), player %d plays %d (%s)%s\n", ApartSelf(), own,
-                 // sixlint: the twin's pair
-                 kNames[own], pair ? coop::OtherOf(ApartSelf()) : with, other, kNames[other], g_apart_due >= 0 ? "; its change at its next tick of play" : "");
+    const int shown_with = Mutated("apart_trade_pair") || with < 1 || with > kMaxPlayers ? coop::OtherOf(coop::PlayerToWire(ApartSelf())) : with; // (the log's other player: as `pair` above, the twin's pair by number)
+    std::fprintf(stderr, "coop: apart trade applied on this copy (player %d): it plays %d (%s), player %d plays %d (%s)%s\n", ApartSelf().n(), own,
+                 kNames[own], shown_with, other, kNames[other], g_apart_due >= 0 ? "; its change at its next tick of play" : "");
     char line[96];
 
     std::snprintf(line, sizeof line, "Traded: you are now %s", kNames[own]);
@@ -897,7 +894,7 @@ void ApartAsk(int wanted) {
     int  holder = TradePeer(); // (R3 S11: the ask's other end: the member's holder, else the link's peer)
 
     for (int q = 0; q < kMaxPlayers && !Mutated("apart_ask_pair_only"); q++) {
-        if (!held_elsewhere && q != ApartSelf() - 1 && wanted >= 0 && Member(q) == wanted) {
+        if (!held_elsewhere && q != ApartSelf().slot_or(-1) && wanted >= 0 && Member(q) == wanted) {
             held_elsewhere = true;
             holder = Mutated("apart_trade_pair") ? holder : q + 1;
         }
@@ -912,7 +909,7 @@ void ApartAsk(int wanted) {
             SoundOwner sound(ApartSelf()); // coop-rc2 (router lint): apart, a sound of this copy's own player's trade box
             SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         }
-        std::fprintf(stderr, "coop: apart trade: player %d's ask for %d refused here (open %d, mine %d, theirs %d)\n", ApartSelf(), wanted, g_apart.role,
+        std::fprintf(stderr, "coop: apart trade: player %d's ask for %d refused here (open %d, mine %d, theirs %d)\n", ApartSelf().n(), wanted, g_apart.role,
                      mine, theirs);
         return;
     }
@@ -927,13 +924,13 @@ void ApartAsk(int wanted) {
         SoundOwner sound(ApartSelf()); // coop-rc2 (router lint): apart, a sound of this copy's own player's trade box
         SndSePlay(MENU_SOUND_CURSOR, -1, 0);
     }
-    std::fprintf(stderr, "coop: apart trade: player %d asks player %d for %d (%s), offering %d (%s), across zones\n", ApartSelf(), g_apart.other,
+    std::fprintf(stderr, "coop: apart trade: player %d asks player %d for %d (%s), offering %d (%s), across zones\n", ApartSelf().n(), g_apart.other,
                  wanted, kNames[wanted], mine, kNames[mine]);
 }
 
 void ApartAnswer(int result) {
     CoopWorldsTradeSend(1, g_apart.theirs, result, g_apart.mine);
-    std::fprintf(stderr, "coop: apart trade: player %d answers player %d's ask: %s\n", ApartSelf(), g_apart.other,
+    std::fprintf(stderr, "coop: apart trade: player %d answers player %d's ask: %s\n", ApartSelf().n(), g_apart.other,
                  result == 1 ? "yes" : result == 0 ? "no" : result == 3 ? "no answer" : "cannot");
 }
 
@@ -985,12 +982,10 @@ void StepApartTrade() {
     // coop-rc3misc (rc3 landing red, PC-02 loaded: 46 s, no 'together'): the escape goes to the town the other went to, after he is
     // heard there (his town loaded, its first visit's mark sent before that word). Escaping on her own clock, a slow town load of
     // his let both copies start the town's first-visit scene apart (each sent its mark as the other's town had already begun it);
-    // her catch-up then waits for her own scene to end, which waits on a Cross no test presses. DC_COOP_MUTATE=apart_escape_unordered
-    // (twin): her pick at once and her escape right after it, without that word: both towns' first visits, as under that load.
-    static const bool unordered = Mutated("apart_escape_unordered");
+    // her catch-up then waits for her own scene to end, which waits on a Cross no test presses.
 
     if ((g_apart_traded || g_apart_changed) && !escaped && TestEnvOn("DC_COOP_TEST_APART_ESCAPE") && CoopWorldsApart() && g_apart_due < 0 && mode == kDungeonMode &&
-        CoopPlainPlay() && BtActStatus.action_on == 0 && (unordered || CoopWorldsPeerHeardInATown())) {
+        CoopPlainPlay() && BtActStatus.action_on == 0 && CoopWorldsPeerHeardInATown()) {
         escaped = true;
         std::fprintf(stderr, "coop-test: apart trade: this copy's player escapes the dungeon (as %d)\n", (int) TradeStatus()->cur_chara);
         gameTask = GAME_TASK_ESCAPE_INIT;
@@ -1003,8 +998,8 @@ void StepApartTrade() {
     if (g_apart.role == 1) {
         // (the asker plays on; its Circle withdraws, as the waiting box says; the game's pad as the call's box reads it)
         // coop-askwait (Jep 11-15: "if the requester has a cancel button, there's no need to have it automatically expire"): no
-        // clock: it waits till the answer or its Circle (it withdrew itself after a minute). DC_COOP_MUTATE=ask_lapse (twin): the
-        // minute, as before. Test hook DC_COOP_TEST_APART_WITHDRAW=N: the asker's Circle at its Nth tick waiting.
+        // clock: it waits till the answer or its Circle (it withdrew itself after a minute).
+        // Test hook DC_COOP_TEST_APART_WITHDRAW=N: the asker's Circle at its Nth tick waiting.
         static const int    withdraw_at = TestEnvInt("DC_COOP_TEST_APART_WITHDRAW", 0);
         std::uint16_t       buttons = CoopWorldsCallPadButtons();
 
@@ -1015,13 +1010,15 @@ void StepApartTrade() {
         const std::uint16_t pressed = buttons & ~g_apart.asker_held;
 
         g_apart.asker_held = buttons;
-        if ((pressed & kInputCircle) != 0 || (++g_apart.ticks > 60 * 60 && Mutated("ask_lapse"))) {
+        if ((pressed & kInputCircle) == 0) {
+            ++g_apart.ticks; // (its ticks waiting: the withdraw hook counts them)
+        } else {
             {
                 SoundOwner sound(ApartSelf()); // coop-rc2 (router lint): apart, a sound of this copy's own player's trade box
                 SndSePlay(MENU_SOUND_REFUSE, -1, 0);
             }
             CoopWorldsTradeSend(3, g_apart.mine, g_apart.theirs, 0);
-            std::fprintf(stderr, "coop: apart trade: player %d withdraws the ask (%s)\n", ApartSelf(), (pressed & kInputCircle) != 0 ? "Circle" : "a minute");
+            std::fprintf(stderr, "coop: apart trade: player %d withdraws the ask (%s)\n", ApartSelf().n(), "Circle");
             ApartClose();
         }
         return;
@@ -1036,7 +1033,7 @@ void StepApartTrade() {
             char why[320];
 
             CoopWorldsCallFreeWhy(why, sizeof why);
-            std::fprintf(stderr, "coop: apart trade: player %d's question waits (free %d, %s, action %d)%c", ApartSelf(), (int) CoopWorldsCallFree(), why,
+            std::fprintf(stderr, "coop: apart trade: player %d's question waits (free %d, %s, action %d)%c", ApartSelf().n(), (int) CoopWorldsCallFree(), why,
                          (int) BtActStatus.action_on, 10);
         }
         if (!CoopWorldsCallFree() || (mode == kDungeonMode && BtActStatus.action_on != 0)) {
@@ -1050,19 +1047,17 @@ void StepApartTrade() {
         g_apart.ticks = kAnswerTicks;
         g_apart.held = CoopWorldsCallPadButtons();
         LockPlayer(true);
-        std::fprintf(stderr, "coop: apart trade: player %d's question up: player %d wants %d (%s) for %d (%s), after %d ticks waiting\n", ApartSelf(),
+        std::fprintf(stderr, "coop: apart trade: player %d's question up: player %d wants %d (%s) for %d (%s), after %d ticks waiting\n", ApartSelf().n(),
                      g_apart.other, g_apart.mine, kNames[g_apart.mine], g_apart.theirs, kNames[g_apart.theirs], g_apart.waited);
     }
 
     // coop-askwait: a scene or a menu took the player: the question goes back to waiting (hidden, the player let go: never over the
     // game's own UI) and comes up again once the player is free. (Before, it stayed drawn and held over the scene, unanswered.)
     if (!CoopWorldsCallFree()) {
-        if (!Mutated("ask_lapse")) {
-            g_apart.shown = false;
-            g_apart.ticks = 0;
-            LockPlayer(false);
-            std::fprintf(stderr, "coop: apart trade: player %d's question goes back to waiting (its player taken)\n", ApartSelf());
-        }
+        g_apart.shown = false;
+        g_apart.ticks = 0;
+        LockPlayer(false);
+        std::fprintf(stderr, "coop: apart trade: player %d's question goes back to waiting (its player taken)\n", ApartSelf().n());
         return;
     }
     g_apart.up++;
@@ -1097,7 +1092,7 @@ void StepApartTrade() {
 
         // coop-deadswap: this copy's player lost the member's life while the question was up: "can't trade now", nothing changes
         if (mode == kDungeonMode && TradeStatus()->hp[other] <= 0 && !Mutated("deadswap")) {
-            std::fprintf(stderr, "coop: apart trade: player %d's member %d has no life: the yes is not taken\n", ApartSelf(), other);
+            std::fprintf(stderr, "coop: apart trade: player %d's member %d has no life: the yes is not taken\n", ApartSelf().n(), other);
             ApartAnswer(2);
             ApartClose();
             return;
@@ -1109,15 +1104,17 @@ void StepApartTrade() {
         ApartApply(own, other, asker);
         return;
     }
-    // (coop-askwait: up till answered or withdrawn; DC_COOP_MUTATE=ask_lapse, twin: kAnswerTicks unanswered answers "no answer", as before)
-    if (no || (--g_apart.ticks <= 0 && Mutated("ask_lapse"))) {
-        {
-            SoundOwner sound(ApartSelf()); // coop-rc2 (router lint): apart, a sound of this copy's own player's trade box
-            SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        }
-        ApartAnswer(no ? 0 : 3);
-        ApartClose();
+    // (coop-askwait: up till answered or withdrawn)
+    if (!no) {
+        --g_apart.ticks; // (the box's clock)
+        return;
     }
+    {
+        SoundOwner sound(ApartSelf()); // coop-rc2 (router lint): apart, a sound of this copy's own player's trade box
+        SndSePlay(MENU_SOUND_REFUSE, -1, 0);
+    }
+    ApartAnswer(0);
+    ApartClose();
 }
 
 // coop-six wave 4 (4g step 3, trades; D7: a trade goes to the player holding the member): a player apart asks for a member a player in the
@@ -1241,7 +1238,7 @@ bool HostlessAskTakes(int asker, int wanted) {
     g_hostless_ask = HostlessAsk{true, asker + 1, wanted, Member(asker), NetplayPlayerPad(coop::PlayerFromWire(asker + 1), pad) ? pad.buttons : (std::uint16_t) 0xFFFF};
     std::fprintf(stderr, "coop: hostless trade: player %d asks player 1 (apart) for %d (%s), offering %d (%s): open on this copy (player %d) [link tick %lld]\n",
                  asker + 1, wanted, kNames[wanted], g_hostless_ask.offer, kNames[g_hostless_ask.offer], coop::LinkedAs().n(), (long long) NetplayLinkTick());
-    if (coop::LinkedAs().n() == lead) {
+    if (coop::LinkedAs() == coop::PlayerFromWire(lead)) {
         CoopWorldsHostlessTradeSend(0, g_hostless_ask.offer, wanted, asker + 1);
     }
     return true;
@@ -1262,7 +1259,7 @@ void StepHostlessAsk() {
     }
     std::fprintf(stderr, "coop: hostless trade: player %d withdrew its ask: closed on this copy (player %d), nothing traded [link tick %lld]\n",
                  g_hostless_ask.asker, coop::LinkedAs().n(), (long long) NetplayLinkTick());
-    if (coop::LinkedAs().n() == NetplayHostlessLeader()) {
+    if (coop::LinkedAs() == coop::PlayerFromWire(NetplayHostlessLeader())) {
         CoopWorldsHostlessTradeSend(3, g_hostless_ask.offer, g_hostless_ask.wanted, g_hostless_ask.asker);
     }
     g_hostless_ask = HostlessAsk{};
@@ -1273,7 +1270,7 @@ void StepStarTrade() {
     StarTradeOwn &own = g_star_trade_own;
     InputPadState pad;
 
-    if (!g_star_trade.open || own.answered || coop::LinkedAs().n() != g_star_trade.asked || !NetplayPlayerPad(coop::PlayerFromWire(g_star_trade.asked), pad)) {
+    if (!g_star_trade.open || own.answered || coop::LinkedAs() != coop::PlayerFromWire(g_star_trade.asked) || !NetplayPlayerPad(coop::PlayerFromWire(g_star_trade.asked), pad)) {
         return;
     }
     own.up++;
@@ -1344,11 +1341,11 @@ void PromptApartTradeTick() {
     static const bool change_town = [] { const char *spec = TestEnv("DC_COOP_TEST_APART_CHANGE"); return spec != nullptr && std::strstr(spec, ":town") != nullptr; }();
 
     if (apart_change >= 0 && change_ticks >= 0 && TradeStatus() != nullptr && CoopWorldsApart() && (mode == kDungeonMode || change_town) && CoopPlainPlay() &&
-        ++change_ticks >= (Mutated("apart_escape_unordered") ? 1 : 60)) { // (twin apart_escape_unordered: at once)
+        ++change_ticks >= 60) { // (twin apart_escape_unordered: at once)
         change_ticks = -1;
         // (G11b: in town the Allies page's own apply, TownAlliesApply: the Characters page's change and its model load are a floor's)
         const bool town_page = change_town && mode != kDungeonMode;
-        const int  taken = town_page ? (TownAlliesApply(coop::OwnPlayer(), apart_change), Member(coop::OwnPlayer().n() - 1)) : MenuCharaChange(apart_change);
+        const int  taken = town_page ? (TownAlliesApply(coop::OwnPlayer(), apart_change), Member(coop::OwnPlayer().slot_or(-1))) : MenuCharaChange(apart_change);
 
         std::fprintf(stderr, "coop-test: apart change: player %d picks %d on the Characters page (taken %d) at link tick %lld\n", coop::OwnPlayer().n(), apart_change,
                      taken, (long long) NetplayLinkTick());
@@ -1366,7 +1363,7 @@ void PromptApartTradeTick() {
     int              held_elsewhere = -1;
 
     for (int q = 0; ask_member >= 0 && q < kMaxPlayers && held_elsewhere < 0; q++) {
-        held_elsewhere = q != ApartSelf() - 1 && Member(q) == ask_member ? ask_member : -1;
+        held_elsewhere = q != ApartSelf().slot_or(-1) && Member(q) == ask_member ? ask_member : -1;
     }
     const int ask_for = ask_member >= 0 ? held_elsewhere : ApartOtherMember();
 
@@ -1379,7 +1376,10 @@ void PromptApartTradeTick() {
     if (page_ask && apart_ticks >= 0 && UserStatus != nullptr && CoopWorldsApart() && mode == kDungeonMode && CoopPlainPlay()) {
         int loaded = -1; // (another player's body loaded on this floor, any of players 2-6)
 
-        for (int q = 2; q <= kMaxPlayers && loaded < 0; q++) {
+        for (const coop::PlayerNum q : coop::Joiners()) {
+            if (loaded >= 0) {
+                break;
+            }
             BodyScope body(BodySlotOf(q));
 
             loaded = CurBody().loaded_chara;
@@ -1405,7 +1405,7 @@ void PromptApartTradeTick() {
         if (NetplayJoins() || mode != kDungeonMode) { // (coop-foldself: any joiner copy)
             // (G11, Jep 11-30: a joiner asks as its own player, players 3-6 too; it was always player 2, so player 3's ask for player 2's
             // member named nobody as its holder. The host's copy keeps the ask as player 2's, as the host-less group's rows have it.)
-            AskSwap(NetplayJoins() ? coop::OwnPlayer().n() - 1 : 1, wanted);
+            AskSwap(NetplayJoins() ? coop::OwnPlayer().slot_or(-1) : 1, wanted);
         } else if (page_ask) {
             // (swapfix: the Allies page's Cross as battlemenu.cpp BattleMenuCharaKey takes it: retail's *active = chara unless the co-op
             // asks (MenuCharaAsks), the change's id, then its load 21 ticks on, below)
@@ -1580,12 +1580,8 @@ int CharaWheelPick(int chara, int knocked_out) {
     if (apart ? chara != ApartOtherMember() : !MembersOtherHold(chara)) {
         return 0;
     }
-    if (Mutated("wheel_apart_plain")) {
-        std::fprintf(stderr, "coop: the game's wheel takes member %d plainly (wheel_apart_plain)\n", chara);
-        return 0;
-    }
     if (knocked_out != 0) {
-        SoundOwner sound(apart ? ApartSelf() : 1);
+        SoundOwner sound(apart ? ApartSelf() : coop::MaybePlayer(coop::kHost));
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         std::fprintf(stderr, "coop: the game's wheel (knocked out) refuses member %d: another player plays it\n", chara);
@@ -1593,7 +1589,7 @@ int CharaWheelPick(int chara, int knocked_out) {
     }
     std::fprintf(stderr, "coop: the game's wheel picks member %d, another player's (%s): asked as a trade, the player stays %d\n", chara,
                  apart ? "apart" : "together", (int) UserStatus->cur_chara);
-    AskSwap(apart ? ApartSelf() - 1 : 0, chara);
+    AskSwap(apart ? ApartSelf().slot_or(-1) : 0, chara);
     return 1;
 }
 
@@ -1629,7 +1625,7 @@ void AskSwap(int asker, int wanted, int spot) {
         const std::string text = "Trading needs " + who + " in the same area" + (same_zone ? "" : " for now");
 
         NetplayShowNotice(text.c_str());
-        std::fprintf(stderr, "coop: player %d's ask for %d refused: the players are apart (%s)\n", ApartSelf(), wanted,
+        std::fprintf(stderr, "coop: player %d's ask for %d refused: the players are apart (%s)\n", ApartSelf().n(), wanted,
                      same_zone ? "game.coop_swap_same_zone" : "the trade needs both here");
         return;
     }
@@ -1869,7 +1865,7 @@ void StepSwapQuestion() {
     std::uint16_t &held = local ? own.held : g_prompt.held;
     std::uint16_t &asker_held = local ? own.asker_held : g_prompt.asker_held;
     int           &cursor = local ? own.cursor : g_prompt.cursor;
-    const int      self = coop::LinkPlayer().n() - 1;
+    const int      self = coop::LinkPlayer().slot_or(-1);
 
     if (SwapHeldOff(g_prompt.asker) || SwapHeldOff(target)) { // (coop-six6: the two in it; with two players 0 and 1)
         g_prompt.waited++;
@@ -1912,26 +1908,25 @@ void StepSwapQuestion() {
 
     // coop-townwheel: a player's own menu keeps their buttons (the asker's still closing after its Allies pick, or the one asked
     // in theirs), and neither the popup nor the box draws over it (DrawSwapQuestion): the one asked answers, and the five
-    // seconds run, once their menu is shut; the asker's Circle cancels once theirs is. DC_COOP_MUTATE=swap_over_menu (twin):
-    // answered from inside the menu, as before.
+    // seconds run, once their menu is shut; the asker's Circle cancels once theirs is.
     // (coop-townally: in a town, either menu of theirs: the Triangle menu, a shop, the town's own; the in-menu bits, alike everywhere)
-    const bool asked_menu = (town ? PlayerInMenu(target + 1) : FullMenuOpenFor(target + 1)) && !Mutated("swap_over_menu");
-    const bool asker_menu = (town ? PlayerInMenu(g_prompt.asker + 1) : FullMenuOpenFor(g_prompt.asker + 1)) && !Mutated("swap_over_menu");
+    const bool asked_menu = (town ? PlayerInMenu(target + 1) : FullMenuOpenFor(target + 1));
+    const bool asker_menu = (town ? PlayerInMenu(g_prompt.asker + 1) : FullMenuOpenFor(g_prompt.asker + 1));
 
     // (coop-townwheel: player 1 waiting on his own question is held too: his Circle is its cancel)
     LockPlayer((target == 0 && !asked_menu) || (g_prompt.asker == 0 && !asker_menu));
 
     // coop-townwheel (Jep's rule for questions between players, 2026-11-02): the asker waits in its box and its Circle withdraws
-    // the question. DC_COOP_MUTATE=swap_nocancel (twin): the asker's Circle does nothing, as before.
+    // the question.
     std::uint16_t asker_buttons = Pad(g_prompt.asker).buttons;
     std::uint16_t asker_pressed = asker_menu ? 0 : asker_buttons & ~asker_held;
 
     asker_held = asker_buttons;
     if (local) { // coop-wave2: the asker's Circle on the asker's copy alone, a command
-        if (self == g_prompt.asker && !own.answered && (asker_pressed & kInputCircle) != 0 && !Mutated("swap_nocancel")) {
+        if (self == g_prompt.asker && !own.answered && (asker_pressed & kInputCircle) != 0) {
             QuestionAnswer(kAnswerWithdraw);
         }
-    } else if ((asker_pressed & kInputCircle) != 0 && !Mutated("swap_nocancel")) {
+    } else if ((asker_pressed & kInputCircle) != 0) {
         SoundOwner asker_sound(g_prompt.asker + 1);
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
@@ -1963,16 +1958,11 @@ void StepSwapQuestion() {
     yes = yes || (ZoneTestAnswersYes() && g_prompt.ticks <= kAnswerTicks - 30 && (!local || (self == target && !own.answered)));
 
     if (local) { // coop-wave2: the asked player's answer, a command; every copy takes it at its tick (above)
-        const bool lapsed = --g_prompt.ticks <= 0 && Mutated("swap_lapse");
-
+        --g_prompt.ticks; // (the question's clock: the test hook's half second)
         if (yes) {
             QuestionAnswer(kAnswerYes);
         } else if ((pressed & (kInputCircle | kInputCross)) != 0) {
             QuestionAnswer((pressed & kInputCircle) != 0 ? kAnswerCircle : kAnswerNo);
-        } else if (lapsed) { // (the twin's lapse: every copy alike)
-            SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-            std::fprintf(stderr, "coop: swap declined by player %d (no answer) at link tick %lld\n", target + 1, (long long) NetplayLinkTick());
-            Close();
         }
         return;
     }
@@ -1985,15 +1975,14 @@ void StepSwapQuestion() {
 
     // coop-016 (Jep's rule 11-15, coop-askwait: "if the requester has a cancel button, there's no need to have it automatically
     // expire"): the question stays up till the one asked answers or the asker's Circle withdraws it (above), in a town (coop-townally's
-    // Allies ask) as on a floor. Its five seconds still count for the test hook's half second. DC_COOP_MUTATE=swap_lapse (twin): five
-    // seconds unanswered answer "no answer", as before.
-    const bool lapsed = --g_prompt.ticks <= 0 && Mutated("swap_lapse");
+    // Allies ask) as on a floor. Its five seconds still count for the test hook's half second.
+    --g_prompt.ticks;
 
-    if ((pressed & (kInputCircle | kInputCross)) != 0 || lapsed) {
+    if ((pressed & (kInputCircle | kInputCross)) != 0) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         std::printf("coop: swap declined\n");
         std::fprintf(stderr, "coop: swap declined by player %d (%s) at link tick %lld\n", target + 1,
-                     lapsed ? "no answer" : (pressed & kInputCircle) != 0 ? "Circle" : "NO", (long long) NetplayLinkTick());
+                     (pressed & kInputCircle) != 0 ? "Circle" : "NO", (long long) NetplayLinkTick());
         Close();
     }
 }
@@ -2028,7 +2017,7 @@ static bool MembersOtherHold(int chara) {
 }
 
 bool MenuCharaAsks(int chara) {
-    if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || Mutated("menu_takes_partner") || !MembersOtherHold(chara)) {
+    if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || !MembersOtherHold(chara)) {
         return false;
     }
     std::fprintf(stderr, "coop: the menu's Cross on the other player's member %d leaves the player's member %d in place\n", chara,
@@ -2039,8 +2028,7 @@ bool MenuCharaAsks(int chara) {
 bool PromptHolds(int port) {
     // (coop-swapcombo: apart, this copy's player while its popup of a trade across zones is up)
     // (trade3: a player in an action is not held by the question until it is over)
-    return (g_prompt.active && g_prompt.shown && !g_prompt.revive && (port == g_prompt.asker || port == AskedOf() - 1) && !SwapHeldOff(port) &&
-            !Mutated("swap_no_hold")) ||
+    return (g_prompt.active && g_prompt.shown && !g_prompt.revive && (port == g_prompt.asker || port == AskedOf() - 1) && !SwapHeldOff(port)) ||
            (g_apart.role == 2 && g_apart.shown && port == 0) ||
            // swapfix (Jep's v0.3 playtest 11-28: "P1 can also still move around and interact with the world while waiting"; FEATURES: "While
            // you wait for their answer you stay where you are, and Circle cancels"): the asker across zones stands too, as together's asker
@@ -2051,7 +2039,7 @@ bool PromptHolds(int port) {
 
 bool PromptQuestion(PromptView *view) {
     // coop-six wave 4 (4g): the group's trade across zones, on its asked player's copy
-    if (!g_prompt.active && g_star_trade.open && coop::LinkedAs().n() == g_star_trade.asked && !g_star_trade_own.answered) {
+    if (!g_prompt.active && g_star_trade.open && coop::LinkedAs() == coop::PlayerFromWire(g_star_trade.asked) && !g_star_trade_own.answered) {
         *view = PromptView{};
         view->asked = g_star_trade.asked;
         view->asker = g_star_trade.asker;
@@ -2066,8 +2054,8 @@ bool PromptQuestion(PromptView *view) {
         const bool asked = g_apart.role == 2;
 
         *view = PromptView{};
-        view->asked = asked ? coop::OwnPlayer().n() : g_apart.other; // (coop-foldself: this copy's own player)
-        view->asker = asked ? g_apart.other : coop::OwnPlayer().n();
+        view->asked = asked ? coop::PlayerToWire(coop::OwnPlayer()) : g_apart.other; // (coop-foldself: this copy's own player)
+        view->asker = asked ? g_apart.other : coop::PlayerToWire(coop::OwnPlayer());
         view->wanted = asked ? g_apart.mine : g_apart.theirs;
         view->own = asked ? g_apart.theirs : g_apart.mine;
         view->cursor = g_apart.cursor;
@@ -2098,7 +2086,7 @@ int MenuCharaChangeTaken(int wanted);
 // coop-swapcombo part 2 (Jep's rc1 playtest 2026-11-12: "P1 is still Toan on screen but hears Xiao's voice when attacking"):
 // whenever co-op keeps the player's member (a trade asked for, her pick, a zone refusal), retail's next step,
 // CharaChangeInitToGL2, still loads charachangeid's voice set (SndVoiceLoadBG, synced in BtMenuLoad2): the wanted member's.
-// It now names the kept member, so the player's voice stays his. DC_COOP_MUTATE=menu_voice_wanted (twin): the wanted one's, as before.
+// It now names the kept member, so the player's voice stays his.
 int MenuCharaChange(int wanted) {
     int taken = MenuCharaChangeTaken(wanted);
 
@@ -2122,7 +2110,7 @@ int MenuCharaChange(int wanted) {
     if (taken < 0 && UserStatus != nullptr && PageOwnMember() >= 0 && !Mutated("page_keeps_stale")) {
         UserStatus->cur_chara = (s8) PageOwnMember();
     }
-    if (taken < 0 && UserStatus != nullptr && !Mutated("menu_voice_wanted")) {
+    if (taken < 0 && UserStatus != nullptr) {
         charachangeid = (s16) UserStatus->cur_chara;
         std::printf("coop: the Characters page keeps member %d: its voice set stays (member %d asked for)\n", (int) UserStatus->cur_chara, wanted);
     }
@@ -2153,7 +2141,7 @@ coop::PlayerNum TownAlliesPicker() {
             return owner.get();
         }
         for (coop::PlayerNum player : coop::Players()) {
-            if (FullMenuRunsLocalFor(player.n())) {
+            if (FullMenuRunsLocalFor(player)) {
                 return player;
             }
         }
@@ -2172,7 +2160,7 @@ bool TownAlliesArmed(int chara) {
 // The member player index plays in town now (the 11-16 run: a state file's start keeps no member, -1, for either player, and the
 // raw word let player 1 take Xiao while she played her: no question). The town's reads of it: player 1's none is Toan (the town's
 // player, coop-p1body's GameBodyMember), player 2's is her town body (TownMember: kept, else her body's pick, else Xiao), a third's
-// is kept. DC_COOP_MUTATE=town_allies_raw (twin): the kept word alone, as before.
+// is kept.
 // v0.3 playtest 1 class A (Jep 11-30, same rules for everyone): players 2-6 by one rule, each one's own town body (TownMemberOfPlayer:
 // TownWalkerMember's kept, else its body's pick; player 2's Xiao stand-in), as the town draws them; it was player 2's by number and none for
 // 3-6 whatever their pick. Player 1's none stays Toan: the town's own player is his body then (GameBodyMember "he plays Toan").
@@ -2180,7 +2168,7 @@ bool TownAlliesArmed(int chara) {
 int TownAlliesPlays(int player) {
     const int kept = Member(player);
 
-    if (kept >= 0 || Mutated("town_allies_raw")) {
+    if (kept >= 0) {
         return kept;
     }
     if (player == 0) {
@@ -2221,10 +2209,6 @@ int TownAlliesPick(int chara) {
     std::fprintf(stderr, "coop-allies: player %d's Allies pick %d (%s) in town (member %d) on player %d's copy%s at link tick %lld\n", player.n(), chara, kNames[chara],
                  Member(player.slot()), CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(), CoopWorldsApart() ? " (apart)" : "",
                  (long long) NetplayLinkTick());
-    // DC_COOP_MUTATE=town_allies_refused (twin): retail's refusal, as before.
-    if (Mutated("town_allies_refused")) {
-        return -1;
-    }
     // (a local menu's pick goes to every copy as a command, applied on one tick: ApplyPick -> TownAlliesApply)
     if (FullMenuLocalPick(player, chara)) {
         return 1;
@@ -2240,8 +2224,7 @@ int AlliesCursorStart(int cur) {
     const coop::PlayerNum player = TownAlliesPicker();
     const bool            town = mode != kDungeonMode;
     const int             plays = town ? TownAlliesPlays(player.slot()) : cur;
-    // DC_COOP_MUTATE=allies_cursor_game (twin): the game's cur_chara, as before (Toan in a town).
-    const int  start = plays >= 0 && plays <= 5 && !Mutated("allies_cursor_game") ? plays : cur;
+    const int  start = plays >= 0 && plays <= 5 ? plays : cur;
 
     std::fprintf(stderr, "coop-allies: player %d's Allies page opens on member %d (%s) (the game's %d), player %d's member %d, in %s, on player %d's copy%s at link tick %lld\n",
                  player.n(), start, start >= 0 && start <= 5 ? kNames[start] : "none", cur, player.n(), Member(player.slot()), town ? "town" : "a dungeon",
@@ -2306,7 +2289,7 @@ int MenuCharaChangeTaken(int wanted) {
 
     if (Enabled() && UserStatus != nullptr && CoopWorldsApart() && wanted >= 0 && wanted == ApartOtherMember() && wanted != own &&
         !Mutated("apart_trade_refused")) {
-        AskSwap(stale ? 0 : std::max(0, ApartSelf() - 1), wanted);
+        AskSwap(stale ? 0 : ApartSelf().slot_or(0), wanted);
         if (!stale && player >= 0) {
             UserStatus->cur_chara = (s8) player;
         }
@@ -2355,9 +2338,8 @@ int MenuCharaChangeTaken(int wanted) {
     // (coop-wave2: "the menus player 2 holds" (menu_owner 2, her claim of retail's menu) are retired: her menu is her own local one,
     // whose pick is FullMenuLocalPick's above.)
 
-    // One another player plays is asked for of them (the page keeps his member meanwhile). DC_COOP_MUTATE=samechara (twin): player 2's
-    // member taken plainly, as before.
-    if (holder >= (Mutated("samechara") ? 2 : 1)) {
+    // One another player plays is asked for of them (the page keeps his member meanwhile).
+    if (holder >= 1) {
         UserStatus->cur_chara = (s8) player;
         AskSwap(0, wanted);
         std::printf("coop: 1P's menu asks for player %d's %d; the player stays %d\n", holder + 1, wanted, player);
@@ -2389,7 +2371,7 @@ void RevivePowderAdopt(bool on) {
 }
 
 bool ReviveFreeGetUp() {
-    return dc::platform::ConfigGet().debug_mode || Mutated("getup_always");
+    return dc::platform::ConfigGet().debug_mode;
 }
 
 void ReviveTestCross(coop::MaybePlayer player) {
@@ -2529,7 +2511,7 @@ bool ReviveAsk(int reviver, int downed, bool near) {
     const bool   local = QuestionLocal();
     QuestionOwn &own = OwnQuestion();
     int         &cursor = local ? own.cursor : g_prompt.cursor;
-    const int    self = coop::LinkPlayer().n() - 1;
+    const int    self = coop::LinkPlayer().slot_or(-1);
 
     if (local && g_prompt.answer_due != 0) {
         const int answer = g_prompt.answer_due;
@@ -2621,26 +2603,6 @@ void QuestionApplyAfter() {
         std::fprintf(stderr, "coop: the state set carries a question: player %d asks player %d (%s, member %d), up %d, waited %d ticks\n", g_prompt.asker + 1,
                      AskedOf(), g_prompt.revive ? "revive" : "trade", g_prompt.wanted, g_prompt.shown ? 1 : 0, g_prompt.waited);
     }
-}
-
-// coop-goneasks (the steps audit's S13, 12-08): a swap or revive question whose asker or asked player left this lockstep (its copy
-// dropped, quit or went apart: the members command's out, on every copy left on its tick alike) ends as a withdrawal does: nobody
-// answers it any more (a revive's only closer is its downed body's own step, for a reviver still playing), and while it stayed open no
-// other question could be asked (its player held, player 1's pad locked). DC_COOP_MUTATE=gone_question_kept (twin): kept, as before.
-void QuestionGone(int player) {
-    if (!g_prompt.active || Mutated("gone_question_kept")) {
-        return;
-    }
-    const int asker = g_prompt.asker + 1;
-    const int asked = AskedOf();
-
-    if (player != asker && player != asked) {
-        return;
-    }
-    std::fprintf(stderr, "coop: %s question ended: player %d is gone (player %d asked player %d; link tick %lld)\n", g_prompt.revive ? "revive" : "swap", player,
-                 asker, asked, (long long) NetplayLinkTick());
-    Close();
-    g_prompt = Prompt{};
 }
 
 void PromptResetForSession() {

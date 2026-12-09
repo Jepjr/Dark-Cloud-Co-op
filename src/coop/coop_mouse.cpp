@@ -27,10 +27,6 @@ COOP_LOCAL(g_start_x, "this copy's mouse camera (IO)");
 float g_start_y = 0.0f;
 COOP_LOCAL(g_start_y, "this copy's mouse camera (IO)");
 
-bool Twin() {
-    return TestEnvOn("DC_COOP_MOUSE_TWIN");
-}
-
 } // namespace
 
 void CoopMouseBeforeInput() {
@@ -45,14 +41,14 @@ void CoopMouseApply() {
     int           netplay = TestEnvOn("DC_COOP_MOUSE_ENV_TWIN") ? config.netplay : TestEnvInt("DC_NETPLAY", config.netplay);
     bool          linked = netplay != 0; // (coopoptions: game.netplay_controller_only retired, always so)
     bool          capture = config.mouse_capture;
-    if (linked && !Twin()) {
+    if (linked) {
         bool was_captured = MouseCaptured();
         capture = false;
         MouseConfigure(false, {});
         // Hidden only over the window's client area (SDL hides it for its own window); outside it the cursor is
         // the desktop's, and it is never held inside.
         MouseSetPointerCursor(true);
-        if (was_captured && g_have_start && !g_restored && !TestEnvIs("DC_COOP_MOUSE_MUTATE", "corner")) {
+        if (was_captured && g_have_start && !g_restored) {
             SDL_WarpMouseGlobal(g_start_x, g_start_y);
             std::fprintf(stderr, "coop-mouse: cursor kept at %.0f,%.0f\n", g_start_x, g_start_y);
         }

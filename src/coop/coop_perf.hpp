@@ -52,6 +52,9 @@ std::int64_t CoopPerfMadeUp();
 // lines and panels (CoopDrawHud). Checksum: the linked copies' state checksum (once a second).
 enum CoopPerfPart { kCoopPerfStep, kCoopPerfDraw, kCoopPerfHud, kCoopPerfChecksum, kCoopPerfParts };
 
+// root1 step 0: the co-op step's time (kCoopPerfStep scopes) so far, ms, never reset (the swap cost's DunMoveChara less co-op).
+double CoopPerfStepMsSoFar();
+
 class CoopPerfScope {
 public:
     explicit CoopPerfScope(CoopPerfPart part);

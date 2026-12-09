@@ -33,7 +33,6 @@ void CoopBootKeepScript(const InputScript &script);
 // --fast-load and a resync's load keep their short card whatever is set. The card runs between a mode's ticks, inside its
 // load (no netplay tick, no game clock: retail's play-time count is off while it shows), so its length is drawing and wall
 // time only: the copies may differ; a linked copy whose card ends first waits at its first tick for the other's pads.
-// DC_COOP_MUTATE=area_card_ignored (twin): retail's card whatever is set.
 struct CoopAreaCardPlan {
     int         start = 20;      // ticks before the card shows
     float       fade_in = 1.0f;  // alpha a tick fading in (128 is full)

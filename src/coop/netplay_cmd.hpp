@@ -2,6 +2,8 @@
 
 #include "coop/game_ns.hpp"
 
+#include "coop/coop_bits.hpp" // coop-v04-flagbits: COOP_BITS_APART
+
 #include <cstdint>
 
 // coop-localmenu (cause 3, stage 1): commands. A player's committed action that changes the
@@ -88,10 +90,23 @@ enum NetCommandKind : std::uint8_t {
                       // (coop_inventory.cpp)
     kCmdUraGone = 53, // coop-oilvisit: a floor's back-half unlock kept (a = 1: someone is on it) or gone (a = 0: nobody is on it any more): b = dungeon << 8 |
                       // floor, c = its unlocking script + 1 (coop_interact.cpp UraVisitEnds)
+    kCmdLeadOut = 54, // coop-v04-firstthere (v0.4 item 4.5): the lockstep's leader, its sum of tick c in the minority (most of its group agree on another): it
+                      // leaves the group where it stands on every copy, as a split's leaver, and catches up as an arriver; the lowest of the rest leads
+                      // (coop_worlds.cpp ApplyLeadOut)
     kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
                          // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
                          // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
 };
+
+// coop-v04-flagbits: the bits and fields of a command's word, one block each with its check (coop_bits.hpp).
+// kCmdJoinBag's b: the player, a word's index above its low 8 bits (those in a), begin, end.
+constexpr int kJoinBagIndexShift = 3;
+enum : std::uint16_t { kJoinBagWho = 7, kJoinBagIndexHigh = 0x7FF << kJoinBagIndexShift, kJoinBagBegin = 0x4000, kJoinBagEnd = 0x8000 };
+COOP_BITS_APART("kCmdJoinBag's b", kJoinBagWho, kJoinBagIndexHigh, kJoinBagBegin, kJoinBagEnd);
+constexpr int kJoinBagWordsMax = ((kJoinBagIndexHigh >> kJoinBagIndexShift) + 1) << 8; // the indexes a word's a and b hold
+// kCmdSeatStand's a: the player, its stand indoors, its stand on a floor.
+enum : std::uint8_t { kSeatStandWho = 7, kSeatStandIndoor = 8, kSeatStandFloor = 16 };
+COOP_BITS_APART("kCmdSeatStand's a", kSeatStandWho, kSeatStandIndoor, kSeatStandFloor);
 
 // This copy's own player's command, applied on every copy on its frame's tick (see above).
 void NetplayQueueCommand(const NetCommand &command);
@@ -148,6 +163,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
         case kCmdArrivalWalk:
         case kCmdItem:         // (its copy still knows it, and puts it into the world it is in then)
         case kCmdGroupPart:    // (its group is over already)
+        case kCmdLeadOut:      // (likewise: a lockstep's own word)
         case kCmdQuestion:     // (a question between players of that group, as the next two: every copy has to have the answer, so none does)
         case kCmdStarTrade:
         case kCmdHostlessCall:

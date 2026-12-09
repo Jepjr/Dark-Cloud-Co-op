@@ -46,9 +46,8 @@ bool FullMenuLoading();
 
 // coop-chestmenu (Jep's 2026-10-28 crash: P1's chest beside P2's menu): the chest, gate key and escape presentations'
 // BtCashBuffer base, a block of their own in place of read_buffer (`retail`), where the dungeon menu works. Around their
-// reads, PresentationReadsBegin/End keep the open menu's read list. Test hooks (DC_COOP_TEST_CHESTMENU): PresentationFilesTrace,
-// the files once read; PresentationFilesCheck each tick of the presentation's loop (built: its models made from them): a
-// line when they changed.
+// reads, PresentationReadsBegin/End keep the open menu's read list. PresentationFilesTrace and
+// PresentationFilesCheck do nothing (their test hook is gone; btitem.cpp's recipe still calls them).
 u_char *PresentationBuffer(u_char *retail);
 // coop-menubuffers: the floor's battle menu's work area (BtlMenuBufferSet's dungeon case): a pinned block of its own, not retail's read_buffer.
 u_long128 *DungeonMenuWorkBuffer(u_long128 *retail);
@@ -74,15 +73,18 @@ int FullMenuOwner();
 // coop-fullmenu: whether this player has a menu open (the first or the second; both players can, 2026-10-24). coop-localmenu:
 // as the step knows it, the player's in-menu bit (PlayerInMenu, set by its open command on every copy alike).
 bool FullMenuOpenFor(int player);
+bool FullMenuOpenFor(coop::MaybePlayer player);
 // coop-ports2 (tests): the link tick of the last menu write applied, -1 before one.
 std::int64_t FullMenuTestWriteTick();
 // coop-localmenu: whether this copy's menu engine runs that player's menu now (what the open and close commands report).
 bool FullMenuRunsFor(int player);
+bool FullMenuRunsFor(coop::MaybePlayer player);
 // coop-pt1111n: inside her menu's view (UserStatus->cur_chara is her member) player 1's member, which the view kept; else -1.
 int FullMenuViewPlayerChara();
 // coop-localmenu stage 3a: the game menu on its player's copy alone (coop_fullmenu.cpp says how).
 // Whether this copy runs that player's menu as a local one.
 bool FullMenuRunsLocalFor(int player);
+bool FullMenuRunsLocalFor(coop::MaybePlayer player);
 // From retail's menu opening (movechara.cpp, a recipe), on every copy alike: true when it took the opening (the world enters
 // no menu task); false leaves it to retail's tasks, as before.
 bool FullMenuOpenLocal();
@@ -133,7 +135,7 @@ void FullMenuResetForSession(bool keep_own_local = false);
 // on both linked copies (each steps every menu on the agreed pads), so only the copy of the player whose menu it is
 // quits; the other closes the confirm and plays on, and hears the Leave. The menu being stepped is the one its caller
 // names (FullMenuStepping around BattleMenuCursor: the menus beside the world, her town menu), else the town's own
-// (player 1's) or the link's menu owner's. True when not linked. DC_COOP_MUTATE=quitboth (twin): both copies quit.
+// (player 1's) or the link's menu owner's. True when not linked.
 void FullMenuStepping(int player);
 int  FullMenuSteppingPlayer(); // coop-savelocal: the player FullMenuStepping names now (0: none named)
 // coop-localmenu 3c: a member picked in that player's local menu (the Characters page, MenuCharaChange) goes to every copy as a
@@ -170,7 +172,6 @@ bool MenuBuildsWorldWeapon(int chara);
 // coop-worlds: the pair splits and this copy stays on the floor. The menu open beside the world (the other
 // player's, who left with it open, Jep's 2026-10-24) ends with the menu's own way out (ExitBattleMenu), and the
 // pad leaves the menu's stick mode, or this copy's player walks with the stick stepping the quick-use slot.
-// DC_COOP_MUTATE=staymenu (its twin): both stay, as before.
 void FullMenuEndForSplit(bool keep_local = false); // coop-016: keep_local, this copy's own local menu goes on (option A)
 // coop-pt1106-lockup: the sender's own retail floor menu goes on as a local menu as a take comes due (coop_fullmenu.cpp).
 bool FullMenuRetailToLocal(int stayer = 0);
@@ -184,8 +185,7 @@ void FullMenuCommandHandlers();
 // coop-fx51a (a warm pair's 32-row run, 2026-11-05: p2write ends on its write's pokes with player 2's menu still open, and
 // the next job's fixture load put back the game's state under a menu engine still live, which stepped a null CUserStatus,
 // copy B 0xc0000005 at CUserStatus::Step): a job's start ends any menu open beside the world the way the split does, then
-// sets the menus' own state as a new session's, as the fixture's free play had them. DC_COOP_MUTATE=job_menu_kept
-// (warm-repeat-selftest -MenuTwin): left as the last job left them.
+// sets the menus' own state as a new session's, as the fixture's free play had them.
 void FullMenuEndForJob();
 
 // coop-menudepth: a menu about to draw over the world's frame on owner's copy clears the world's depth first, as retail's
@@ -222,8 +222,6 @@ void MenuWorkCensus(std::size_t *held, std::size_t *total, std::uint32_t *own_ha
 void MenuWorkRegionsAll(void (*add)(void *at, std::size_t size, void *context), void *context);
 void OwnSoundRegionsAll(void (*add)(void *at, std::size_t size, void *context), void *context); // coop-soundset (coop_ownlook.cpp, the sound_in_set twin)
 void OwnLookRegionsAll(void (*add)(void *at, std::size_t size, void *context), void *context); // coop-wave4 (coop_ownlook.cpp, the look_in_set twin)
-// (DC_COOP_MUTATE=merge_menu_retail or scriptmenu_merge_retail, a retail menu stepped in the lockstep through a merge: their twins
-// need the menu state carried, as before)
 bool MenuRetailLockstepMutated();
 
 // coop-wepmenu: whether a menu's opening reads every character's weapons page files ahead, off the game thread (menu_misc.cpp's

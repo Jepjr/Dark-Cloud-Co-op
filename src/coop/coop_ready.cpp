@@ -21,17 +21,8 @@ bool    Mutated(const char *what);
 // coop-readylast (Jep 11-28, test_arrivals' his arrival before her hello: OUT OF SYNC at 120/180 on g_last alone): it is a close's hand-off,
 // read in the close's own call (ReadyStart, PartSceneStart: who goes along, copied into their own state) and drawn, never later. Apart a
 // check closes on one copy alone (her yes came by message), and her catch-up into his ticks replays the recorded release, not the close:
-// his kept the session, hers did not, and the checksum compared it as standing state. Carried as bytes still (harmless), summed as
-// nothing. DC_WORLDS_MUTATE=ready_last_summed (twin): its bytes summed, as before.
-std::uint32_t LastSum(int) {
-    state::Fnv sum;
-
-    if (Mutated("ready_last_summed")) {
-        sum.Bytes(&g_last, sizeof g_last);
-    }
-    return sum.value;
-}
-COOP_SHARED_SUM(g_last, LastSum);
+// his kept the session, hers did not, and the checksum compared it as standing state. v04-carrylint: this copy's own, in no set and no sum.
+COOP_LOCAL(g_last, "a close's hand-off: read in the close's own call and drawn, never later");
 
 // DC_WORLDS_MUTATE (the twins'): ready_no_autostart (every accept does not start it by itself), ready_start_now_off (START NOW
 // takes nothing), ready_cancel_starts (CANCEL starts with the accepted, as a START NOW), ready_status_frozen (no answer changes a
@@ -52,7 +43,9 @@ void Say(const char *line) {
 std::string RowsText(const Session &s) {
     std::string text;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         if (p == s.initiator || s.status[p] == kNotAsked) {
             continue;
         }
@@ -68,11 +61,6 @@ void SetStatus(int player, Status status, const char *how) {
 
     char line[200];
 
-    if (Mutated("ready_status_frozen")) {
-        std::snprintf(line, sizeof line, "player %d %s: the row is left as it was (twin ready_status_frozen)", player, how);
-        Say(line);
-        return;
-    }
     if (g_session.status[player] == status) {
         return;
     }
@@ -106,13 +94,12 @@ bool Open(Kind kind, int initiator, const bool linked[kMaxPlayers + 1]) {
 
     s.kind = kind;
     s.initiator = initiator;
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         if (p != initiator && linked[p]) {
             s.status[p] = kPending;
             s.question[p] = true;
-            if (Mutated("ready_two_players")) {
-                break;
-            }
         }
     }
     if (RowsText(s) == "nobody") {
@@ -199,7 +186,9 @@ void QuestionComesUp(int player) {
 }
 
 int FirstAsked() {
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         if (Asking(p)) {
             return p;
         }
@@ -246,7 +235,9 @@ Outcome Decide(Pick pick) {
 
     bool all = true;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         all = all && (p == g_session.initiator || g_session.status[p] == kNotAsked || g_session.status[p] == kAccepted);
     }
 
@@ -264,13 +255,11 @@ Outcome Decide(Pick pick) {
     } else if (pick == kPickStartNow) {
         if (!g_session.start_now) {
             Say("START NOW is not offered: the box waits (coop-firstvisit: player 1 neither started it nor accepted)");
-        } else if (Mutated("ready_start_now_off")) {
-            Say("START NOW does nothing (twin ready_start_now_off)");
         } else {
             outcome = kStartNow;
             why = "START NOW";
         }
-    } else if (all && !Mutated("ready_no_autostart")) {
+    } else if (all) {
         outcome = kStartAll;
         why = "every other player accepted: it starts by itself";
     }
@@ -282,7 +271,9 @@ Outcome Decide(Pick pick) {
     std::string with = "player " + std::to_string(g_session.initiator);
     std::string behind;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         if (p == g_session.initiator || g_session.status[p] == kNotAsked) {
             continue;
         }
@@ -311,7 +302,9 @@ bool Accepted(int player) {
 int CountAccepted() {
     int count = 0;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         count += Get().status[p] == kAccepted ? 1 : 0;
     }
     return count;
@@ -334,7 +327,9 @@ int Rows(int players[kMaxPlayers]) {
     const Session &s = Get();
     int            count = 0;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum who : coop::Players()) {
+        const int p = coop::PlayerToWire(who); // (the session's tables and entries are by number: coop_worlds' int ones)
+
         if (p != s.initiator && s.status[p] != kNotAsked) {
             players[count++] = p;
         }
@@ -380,7 +375,7 @@ void TableTest() {
             Say(line);
             continue;
         }
-        std::snprintf(line, sizeof line, "table: %s: asked %d", c.name, [] { int n = 0; for (int p = 1; p <= kMaxPlayers; p++) { n += Asking(p) ? 1 : 0; } return n; }());
+        std::snprintf(line, sizeof line, "table: %s: asked %d", c.name, [] { int n = 0; for (const coop::PlayerNum who : coop::Players()) { n += Asking(coop::PlayerToWire(who)) ? 1 : 0; } return n; }());
         Say(line);
 
         Outcome outcome = kWaiting;

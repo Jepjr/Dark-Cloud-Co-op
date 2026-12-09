@@ -25,6 +25,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <filesystem>
 #include <memory>
 #include <fstream>
@@ -39,6 +40,7 @@
 #include "camerafollow.hpp"
 #include "character.hpp"
 #include "cloth.hpp" // repin: ClothForgetSettled (StateSetAfterApply)
+#include "coop/coop_steps.hpp" // coop-v04-steps: TakeWhy (LeaveForState, TakeState, StateSetApplyCore)
 #include "coop/coop.hpp"
 #include "platform/input.hpp" // coop-mousecam: InputGetMouseSettings
 #include "platform/mouse.hpp" // coop-mousecam: MouseHandleEvent, MouseInputLive
@@ -81,6 +83,7 @@ void EditMenuSetCursor(int selection);
 #include "coop/coop_pause.hpp"     // coop-pause
 #include "coop/coop_town.hpp"      // coop-uinotice: CoopTownPartnerMember
 #include "coop/netplay_cmd.hpp" // coop-localmenu: commands
+#include "coop/coop_bits.hpp" // coop-v04-flagbits: COOP_BITS_APART
 #include "coop/coop_actor.hpp" // coop-localmenu: the in-menu bits
 #include "coop/coop_opener.hpp" // coop-opt7: the presentations
 #include "coop/coop_town.hpp"
@@ -233,7 +236,6 @@ struct StallWatch {
 };
 extern StallWatch g_stall_watch;
 void StallWhere(const char *where);
-bool StallWatchOn();
 
 // The link's settings: config.json's game.netplay*, each replaced by its environment variable when
 // set, so the online launchers (Play Dark Cloud Online (host|join).cmd) choose them without editing
@@ -318,7 +320,7 @@ extern bool g_join_picked;
 int ActivePad();
 int OwnPad(int player);
 bool UpnpOn();
-void SetWaiting(char *status, std::size_t size, int player);
+void SetWaiting(PeerIx px, char *status, std::size_t size, int player);
 
 constexpr std::uint32_t kMagic = 0x44434F51;       // "QOCD": the tick packet
 constexpr std::uint32_t kChunkMagic = 0x44435253;  // "SRCD": a piece of the host's resync state
@@ -346,14 +348,17 @@ void BlankOwnSaveParts(unsigned char *save);
 // pad DunMoveChara and a duel read) and every copy reads the same. Each player's copy sends its own row as a command
 // (kCmdOwnOptions) whenever the table's row differs from its config (a link, a take, a change in its Options), and every copy
 // sets it on that command's tick. Before, the three were shared: the joiner played by the host's, her own change snapped back.
+// coop-v04-flagbits: the row's bits, one block with its check (kOptCharaQuick was netplay.cpp's own constant, out of this list's sight).
 constexpr std::uint8_t kOptQuickSelect = 1;
 constexpr std::uint8_t kOptKeepsLock = 2;
 constexpr std::uint8_t kOptQteWin = 4;
+constexpr std::uint8_t kOptCharaQuick = 8; // coop-dpadwheel: game.chara_quick_select (D-pad Down, the character ring)
 // coop-wave2 (Jep's 5.4, 11-17: own-talk message speed): game.message_speed is each player's own for their own talks (a talk's window
 // steps on every copy, so every copy reads its talker's row: CoopMessagesFastFor); the windows every player shares (a scene's, an
 // event's) run at player 1's (CoopSharedMessagesFast). Before, Message Speed was a shared key: player 1's for every window.
 constexpr std::uint8_t kOptFastMessages = 16;
 constexpr std::uint8_t kOptInGame = 128; // always in a player's row once their copy sent it: the player came into this game (NetplayPlayerInGame)
+COOP_BITS_APART("a player's own options (kCmdOwnOptions' a)", kOptQuickSelect, kOptKeepsLock, kOptQteWin, kOptCharaQuick, kOptFastMessages, kOptInGame);
 extern std::uint8_t           g_player_options[coop::kMaxPlayers];
 extern std::int64_t           g_own_options_sent;
 extern char                   g_player_names[coop::kMaxPlayers][17];
@@ -362,7 +367,11 @@ std::uint8_t OwnOptionBits();
 void KeepOwnOptions(const char *why);
 int FirstWaitMs();
 bool SplitSkippedInReplay(); // R1 step 4's twin (netplay_catchup.cpp)
-bool StartSetWait(); // R1 step 3: a joiner linked at the start waits for the host's start set before tick 0 (netplay_wire.cpp)
+bool StartSetWait(PeerIx px); // R1 step 3: a joiner linked at the start waits for the host's start set before tick 0 (netplay_wire.cpp)
+double StartTripMs(PeerIx px);  // coop-v04-firsttick: the round trip the link starts from, from Hellos (netplay_link.cpp); -1 unknown
+int    StartTripDelay(double); // coop-v04-firsttick: the input delay that trip wants (AdaptDelay's: its half and a tick to spare)
+void   HelloTripTake(PeerIx px); // coop-v04-firsttick: a Hello just heard from peer px: its stamp kept, its echo's trip
+void   StartHold(const CatchRef &cx, PeerIx px, std::int64_t tick); // coop-v04-firsttick: the leader's tick 0 held half the trip, after its first packet
 constexpr int kLoadWaitMs = 120000;
 
 // A resync starts this many ticks (beyond the input delay) after the host sees the copies part, so
@@ -375,23 +384,21 @@ constexpr int kResyncWaitMs = 10000;
 // is overdue (the round trip and
 // a margin). Every missing piece every 30 ms, as before, put hundreds of datagrams on the wire at once: past a
 // 64 KB receive buffer (the other copy's, a relay's) most were lost, and the next 30 ms sent the same ones again
-// before any acknowledgement could come back. DC_NETPLAY_MUTATE=no_retransmit: a piece never goes again, from the second
-// blob on (the first link's own resync goes over as usual, so the twin fails on the merge's);
-// DC_NETPLAY_MUTATE=burst_pieces: the old way (the A/B run).
+// before any acknowledgement could come back.
 // The window starts at kPieceWindowStart, grows by one for each piece acknowledged (it doubles each round trip while
 // the link keeps up) up to kChunks, and halves (once a round trip) when a piece's acknowledgement is overdue: the link
 // is full. A fixed pace of 2 pieces a ms (2 MB/s, train 2) was far too slow for a catch-up's 2 MB snapshot parts
 // (i-bag-screen -Case p2: 2 of 9 parts before the joiner's frames ran out); DC_NETPLAY_MUTATE=fixed_pace keeps it
 // (that test's twin).
 constexpr int kPieceWindowStart = 32;
-bool OwnWindowLink();
-int PieceWindowFirst();
+bool OwnWindowLink(PeerIx px);
+int PieceWindowFirst(PeerIx px);
 // coop-steamjoin: over Steam the pieces wait in Steam's own send queue, paced at its send rate, before they reach the wire,
 // and the window above never sees that wait. Jep's 2026-10-27 Steam join: Steam paced at 256 KB/s, the window let up to
 // 105 pieces out a round trip (400 ms of Steam's queue), each went again once 110 ms passed without its acknowledgement
 // while it still sat in the queue, and two in three pieces sent were again (2 MB parts in 27 s, 8 MB in 2 minutes behind
 // the splash). So over Steam the host hands it pieces only while its queue holds under kSteamQueueMs of sending, and a
-// piece is overdue only that much later. DC_NETPLAY_MUTATE=steam_queue_blind (the twin): the queue is not looked at.
+// piece is overdue only that much later.
 constexpr int kSteamQueueMs = 40;
 constexpr int kFixedPerMs = 2;  // fixed_pace
 constexpr int kFixedBurst = 32;
@@ -412,10 +419,26 @@ void RttLargestNote(double rtt);
 // resent catch-up pieces (fixed in 3c3ab464), each "a piece dropped" line some 45 ms there; both copies waited 18.5 s.
 constexpr int kReceivePassMs = 50;
 
-// coop-six wave 3 (T1/T5): the link's sends go to the peer in scope (PeerScope; peer 0 outside any, the one peer a two-player
-// link has), so a star host answers the joiner it is serving; what every joiner needs goes to each by name (LinkSendAll).
-int  LinkSocketPeer();
-bool LinkSend(const void *data, std::size_t size);
+// coop-six wave 3 (T1/T5): the link's sends go to the peer named (a star host answers the joiner it is serving); what every joiner
+// needs goes to each by name (LinkSendAll). coop-peerargs (fable-netreview row 5): the peer is always the caller's argument; the swapped
+// global (PeerScope, Link::cur_peer, LinkPeer() with no peer) is gone, so a call can't act on a peer its caller didn't name.
+bool LinkSend(PeerIx px, const void *data, std::size_t size);
+// coop-v04-answered (netplay_ctl.cpp): a control word to the copy at px, on its answered channel (the only way one goes)
+using CtlTicket = NetplayCtlTicket; // (netplay.hpp: a word's place on its channel, for the worlds layer's queue)
+constexpr int kCtlWaiting = 0, kCtlAnswered = 1, kCtlGone = 2;
+CtlTicket CtlSend(PeerIx px, const void *word, std::size_t size, bool lose_first = false);
+int       CtlState(CtlTicket ticket);    // kCtlWaiting, kCtlAnswered, kCtlGone (its outbox gone: say it again if still meant)
+void      CtlWithdraw(CtlTicket ticket); // a word no longer meant: it goes on as a void word, taken as nothing
+void CtlTick();                // each Receive's end: answers due, words due again
+bool CtlFlush(int wait_ms);     // a quit or an exit: every word out answered, or wait_ms; true: all answered
+// The receive pass's: a Ctl from peer `from_peer` (as read, -1 none) is taken (its words, in order, wait for CtlNext); true: taken
+bool CtlReceive(PeerIx px, int from_peer, const unsigned char *data, int got);
+int  CtlNext(void *data, std::size_t size, int &from_peer); // a word the channel delivered (0: none)
+void CtlAnswerLeft(const unsigned char *data, int got);     // coop-v04-quitack: a leaver's word (its peer forgotten): answered to its sender, not taken
+std::uint32_t CtlInner(const void *data, int got);          // a Ctl's word's magic (0: an answer alone, or no Ctl)
+std::uint8_t  CtlTo(const void *data, int got);             // an answer's player (0: a word for the copy at the far end)
+// The peer of a call's root (a tick, a game hook, a thread): peer 0, the one peer of a two-player link, by name.
+inline PeerIx RootPeer() { return PeerIx::Zero(); }
 } // namespace netplay_internal
 namespace {
 #pragma pack(push, 1)
@@ -481,8 +504,7 @@ struct Chunk {
 // 1.25 times it (probing); a round with more than 2% of its pieces sent again backs it off to that round's delivery.
 // Filling ends on such a round or after three rounds that did not grow the delivery by a quarter. The pace starts at
 // kPaceStart (the 1 MB/s that joined cleanly over Steam, coop-steamjoin) and a catch-up's blobs keep it, as the window.
-// game.netplay_steam_rate a number: a fixed rate, no pacer (Steam's pace alone). DC_NETPLAY_MUTATE=steam_pace_off (twin):
-// no pacer, the 40 MB/s ceiling the pace.
+// game.netplay_steam_rate a number: a fixed rate, no pacer (Steam's pace alone).
 constexpr int kPaceStart = 1024 * 1024;
 constexpr int kPaceMin = 64 * 1024;
 constexpr int kPaceSampleMs = 50;
@@ -572,11 +594,11 @@ void ExitCountSend();
 
 // coop-starfirstlink (a star's first link under load, PC-02 11-23: the host's state went to player 2's copy whole and player 3's
 // got none; the resync did not complete in 10 s and the host dropped both): a job's pieces went by LinkSend on this thread, to the
-// peer the GAME thread's PeerScope named when the thread came to send them (LinkPeer is the game thread's g_link.cur_peer). The
+// peer the GAME thread's PeerScope named when the thread came to send them (LinkPeer was the game thread's g_link.cur_peer). The
 // host's SendPieces for each joiner runs in that joiner's scope and hands its pieces here; sent at once they mostly went in the
 // scope, but on a loaded PC this thread came later, outside it (peer 0, player 2's copy), so player 3's pieces went to player 2.
-// Now each job carries its peer, taken in the caller's scope. DC_NETPLAY_MUTATE=piece_thread_cur_peer (twin): the game thread's
-// peer at send time, as before. DC_NETPLAY_TEST_PIECE_THREAD_LATE_MS=N (tests): this thread waits N ms before each job, as on
+// Now each job carries its peer, taken in the caller's scope. DC_NETPLAY_MUTATE=piece_thread_cur_peer (twin): peer 0, where the late
+// thread's pieces went before (coop-peerargs: there is no game thread's scope left to read). DC_NETPLAY_TEST_PIECE_THREAD_LATE_MS=N (tests): this thread waits N ms before each job, as on
 // a loaded PC.
 class PieceSendThread {
   public:
@@ -623,7 +645,7 @@ class PieceSendThread {
     };
     void Run() {
         static const int  late_ms = TestEnvInt("DC_NETPLAY_TEST_PIECE_THREAD_LATE_MS", 0);
-        static const bool cur_peer = NetplayMutated("piece_thread_cur_peer");
+        static const bool to_zero = NetplayMutated("piece_thread_cur_peer");
 
         for (;;) {
             Job job;
@@ -643,11 +665,7 @@ class PieceSendThread {
             for (const Chunk &chunk : job.chunks) {
                 ExitCountSend();
                 // (UDP: always true; Steam's sends never come here)
-                if (cur_peer) {
-                    LinkSend(&chunk, sizeof chunk);
-                } else {
-                    NetSocketSendTo(job.peer, &chunk, sizeof chunk);
-                }
+                NetSocketSendTo(to_zero ? 0 : job.peer, &chunk, sizeof chunk);
             }
             pending_--;
         }
@@ -799,22 +817,39 @@ struct Slot {
     NetCommand    command; // coop-localmenu
 };
 
-// coop-playerno-a3 (Jep 12-02: "make the player-number mistake impossible"): the one place the link names player 2 before anyone is heard:
-// the seat a host's first joiner takes (the lobby's first joiner seat), the player its peer 0 waits for at Open and the pair partner before
-// any link. Every other read names the peer's player by its own Hello (Peer::player, nobody until then): never "peer 0 is player 2".
-constexpr coop::PlayerNum FirstJoinerSeat() {
-    return coop::PlayerNum{2}; // sixlint: the host's first joiner's seat before any Hello (the one named fixed seat of the link)
-}
-// A joiner past that seat: the old "player >= 3" reads, each a rule for players 3-6 apart from player 2 kept as it was (seat runs, B, check
-// them): one name, so every such read is in one list (grep PastFirstSeat), never a number.
-constexpr bool PastFirstSeat(coop::MaybePlayer p) {
-    return p.joiner() && p != FirstJoinerSeat();
-}
+// (FirstJoinerSeat and PastFirstSeat: player_no.hpp, beside the players' other named edges)
+using coop::FirstJoinerSeat;
+using coop::PastFirstSeat;
+
+// coop-v04-answered (v0.4 item 5A, designs.md part A): ONE answered channel for every control word (an event: happens once: a Leave, a
+// join given up, an ask for a fresh state set, a refused state set, a member out of the host-less group, a wait to join, the worlds'
+// leaving), per other copy: numbered, answered, resent till answered, delivered in order and once (netplay_ctl.cpp). A state (latest wins:
+// Busy, Caught, presence, pads) stays a plain datagram. The channel is the Peer's own, so a peer forgotten (Peer{}) settles it: no time
+// limit of its own (the link is dead only by drop detection). debug\build\ctllint.py refuses a control word sent outside it.
+constexpr std::uint32_t kCtlMagic = 0x4443544Cu; // "LTCD": a control word on the channel, or its answer
+struct CtlOut {
+    std::uint32_t                         seq = 0;
+    std::vector<unsigned char>            bytes; // (the whole word, as it went alone before)
+    std::chrono::steady_clock::time_point first{}, sent{};
+    int                                   sends = 0;
+};
+struct CtlIn { // (one sender's words to this copy, by its player)
+    std::uint32_t                                         epoch = 0, next = 1, before = 0; // (before: the outbox ahead of this one)
+    std::map<std::uint32_t, std::vector<unsigned char>>   held; // (ahead of next: kept till the gap is filled)
+    bool                                                  ack_due = false;
+};
+struct CtlChannel {
+    std::uint32_t      epoch = 0; // (this copy's outbox to the peer: begun afresh for each player at it)
+    coop::MaybePlayer  to;
+    std::uint32_t      next = 1;
+    std::deque<CtlOut> out;
+    CtlIn              in[coop::kMaxPlayers + 1]; // by the sender's wire player (0: a copy with none yet)
+};
 
 // coop-six wave 3 (T3, the star: six-players.md D1): what a link knows of one other copy, a Peer each (g_link.peers, by peer
 // index: netplay_socket.hpp's). A joiner has one, the host; the host one per joiner. Every line of the link that reads "the other
-// copy" reads LinkPeer(): peer 0 outside any PeerScope, the one peer a link always had, so two players' links are exactly as
-// before. The fields keep their names (peer_hello: this peer's Hello).
+// copy" reads LinkPeer(px) for the peer its caller names (peer 0, RootPeer, at a call's root: the one peer a link always had, so
+// two players' links are exactly as before). The fields keep their names (peer_hello: this peer's Hello).
 struct Peer {
     std::chrono::steady_clock::time_point peer_busy_at{}; // the other copy's last Busy
     std::chrono::steady_clock::time_point word_at{}; // coop-falsedrop: the other copy's last datagram of this link, any kind (LinkedCheckIn)
@@ -850,6 +885,14 @@ struct Peer {
     double                                rtt_ms = -1.0;
     double                                rtt_avg_ms = -1.0;
     std::chrono::steady_clock::time_point rtt_quiet_until{}; // no round-trip samples before this (a stall)
+    // coop-v04-firsttick: the round trip from Hellos (NetplayHello::echo_ms), known before tick 0; this peer's last Hello stamp and when it came
+    double                                hello_rtt_ms = -1.0;
+    // coop-v04-lonejoin: its last few Hello trips (the least of them is hello_rtt_ms; -1 none): a Hello read late, on a game thread held
+    // by its load on either copy, counts the wait as trip (1-2 s on 127.0.0.1), and its link started at delay 30
+    double                                hello_trips[6] = {-1.0, -1.0, -1.0, -1.0, -1.0, -1.0};
+    int                                   hello_trip_next = 0;
+    std::uint32_t                         hello_heard_ms = 0;
+    std::chrono::steady_clock::time_point hello_heard_at{};
     long long                             resends = 0;
     long long                             received = 0;
     // coop-six wave 3 (T5): the resync state's pieces this peer holds (the host: each joiner's; a joiner: its own, peer 0's)
@@ -858,14 +901,15 @@ struct Peer {
     // star host's joiners 1 up set as each links), 0 for a peer slot no copy holds.
     // coop-playerno-a3: a MaybePlayer (nobody until a Hello names it, never a slot's guess): no compare with a bare number compiles.
     coop::MaybePlayer                     player{};
+    CtlChannel                            ctl; // coop-v04-answered: this peer's control words, both ways
 };
 
 struct Link {
     Peer          peers[kNetSocketPeers];
-    int           cur_peer = 0; // coop-six wave 3: the peer LinkPeer() is (PeerScope), 0 outside any
     bool          started = false;
     bool          up = false;
     std::uint32_t told_session = 0;       // coop-catchupdrop: this copy's session a Leave last went under (SayLeaving)
+    std::uint32_t closed_session = 0;     // coop-v04-closeinwait: the session the last Close ended (it takes a new one)
     std::int64_t  loaded_tick = -1;  // the host loaded save 0 on this tick (DC_NETPLAY_LOAD_AT); its next resync says so
     bool          menu_load = false; // coop-saveload: player 1 loaded a save from his menu; the next resync is its
     coop::MaybePlayer player{}; // this copy's player on the link, nobody with no netplay (coop-playerno-a3: typed, host() for player 1)
@@ -952,6 +996,7 @@ struct Link {
     bool                       restart_took_own = false; // coop-debugsolo: the restart NetplayTakeRestart took last was one of those
     int                        resync_target = -1; // the map the last resync sent both copies to
     bool                       state_due = false;  // TakeState waits for the mode to end
+    std::uint8_t               state_why = 0;      // (coop-v04-steps: the take it is, a coop::TakeWhy: LeaveForState says it)
     // coop-stable1: the unified zone-load log ("zone:" lines, both copies). resync_cause: why the host set resync_tick
     // (ResyncCause: the code path that asked, in words, and where); it travels in ResyncHeader::cause. leave_cause and
     // leave_site: what LeaveForState logged, for the mode's end to name (ZoneModeEnded), cleared there.
@@ -978,6 +1023,7 @@ struct Link {
     coop::MaybePlayer stayer;
     InputPadState     stayer_pad{};
     int           least_delay = 2;
+    int           start_hold_ms = 0; // coop-v04-firsttick: the leader's tick 0 held this long after its first packet (half the slowest trip)
     bool          adaptive = true;
     std::int64_t  newest = -1;
     InputPadState last_input;
@@ -1058,8 +1104,27 @@ std::uint8_t MembersNowAndNext(); // the set in force and the first change due t
 extern std::int64_t g_test_split_tick; // (tests: the last star split's tick on this copy)
 // R1 (Jep 11-27): each set's how, a part of the schedule (recorded, summed): the players a join's command brought in (bits 0-5), a pair's
 // catch-up's J (kHowPair), by a snapshot (kHowSnap). The reads of "how did this link come up" ask the set at the tick (MembersHowAt).
-constexpr std::uint8_t kHowPair = 0x40;
-constexpr std::uint8_t kHowSnap = 0x80;
+enum : std::uint8_t { kHowPlayers = 0x3F, kHowPair = 0x40, kHowSnap = 0x80 };
+COOP_BITS_APART("a set's how", kHowPlayers, kHowPair, kHowSnap);
+// coop-v04-flagbits: kCmdMembers' words, each one block with its check (coop_bits.hpp). a = the players in (kMembersCopies). b = the players
+// out, a joiner's first input delay and the player whose own pads start. c has three forms, told apart by a and b: a join's (an own player
+// and players in: the ticks till its own pads and its lobby pick), a live word's (an own player, nobody in or out: a whole tick, no bits)
+// and an out command's (no own player: its bits). A join's pick field holds an out command's catch-up bit, so each form's reader asks the
+// own player first (MembersCommandApply).
+constexpr int kMembersDelayShift = 6, kMembersOwnShift = 12, kOwnPickShift = 28;
+enum : std::uint16_t { kMembersCopies = 0x3F, kMembersDelay = 63 << kMembersDelayShift, kMembersOwn = 7 << kMembersOwnShift };
+COOP_BITS_APART("kCmdMembers' b", kMembersCopies, kMembersDelay, kMembersOwn);
+enum : std::uint32_t {
+    kOwnAfter = 0x0FFFFFFF,          // a join's: how many ticks after the change its player's own pads start
+    kOwnPick = 7u << kOwnPickShift,  // a join's (coop-bodyload): the joiner's lobby pick (the member + 1, 0 none), so its body loads once, as that member
+    kCatchUpOut = 0x40000000u,       // an out command's (coop-catchupone, below)
+    kOutApart = 0x80000000u,         // an out command's (coop-hostsilent, below)
+    kOutGone = 0x20000000u,          // an out command's (coop-stardropnotice: its player is gone from the game, named on every stayer)
+    kOutLeft = 0x10000000u,          // an out command's, with kOutGone: its own copy said so (its Leave), not a drop
+};
+COOP_BITS_APART("kCmdMembers' c in a join's command", kOwnAfter, kOwnPick);
+COOP_BITS_APART("kCmdMembers' c in an out command", kCatchUpOut, kOutApart, kOutGone, kOutLeft);
+
 std::uint8_t MembersHowAt(std::int64_t tick);
 // A pair's catch-up's ticks both copies step alike (no lockstep: the empty set, its how kHowPair and the sender's player): the sender's from
 // its state set's take (or the catch-up's start with none), the taker's as it replays them (from the set's tick, or tick 0 with none).
@@ -1079,7 +1144,7 @@ std::vector<MembersEntry> MembersEntries();
 void          CopySetTake(std::vector<unsigned char> &out, std::int64_t at); // R2 registry: the copy set block (netplay_members.cpp)
 void          CopySetPut(const unsigned char *data, std::size_t size, std::int64_t at);
 std::uint32_t CopySetSum();
-void MembersRecorded(const std::int32_t value[5]); // a star join's recorded kWhatHostCopies, on the joiner
+void MembersRecorded(const CatchRef &cx, const std::int32_t value[5]); // a star join's recorded kWhatHostCopies, on the joiner
 bool MembersOutQueued(coop::PlayerNum player);                // R1: a kCmdMembers taking player out waits in this copy's queue
 // kCmdMembers (step 2): the lockstep source's queue of them (taken before its player's own commands, one a frame), the command for a
 // player's join (in from the next tick, its own pads that many ticks on), and its application on every copy.
@@ -1088,21 +1153,24 @@ bool       MembersCommandQueued();
 bool       MembersCommandTake(NetCommand &command);
 NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay = 0, int pick = -1);
 std::int64_t MembersOwnAfter(const NetCommand &command); // a join's: its player's own pads start that many ticks after J
-void       JoinPickApply(coop::PlayerNum from, int player, int member, std::int64_t tick); // a joiner's lobby pick, the host's word, on its tick
+void       JoinPickApply(const CatchRef &cx, coop::PlayerNum from, int player, int member, std::int64_t tick); // a joiner's lobby pick, the host's word, on its tick
 NetCommand MembersLiveCommand(coop::PlayerNum player, std::int64_t first); // coop-joinresend
 bool       MembersLiveOnly(const NetCommand &command);
 // apart (coop-hostsilent): the player's copy plays on apart (StarDrop's apart): every stayer syncs with it as a split's leaver on the command's tick.
 // gone (coop-stardropnotice): the player is gone from the game (StarDrop's drop, close or quit): every stayer names it on the command's tick;
 // left: its own copy said so (its Leave).
 NetCommand MembersOutCommand(coop::PlayerNum player, bool apart = false, bool gone = false, bool left = false);
+// coop-catchupone (v0.4 item 4): the leader's word that player's copy differs: out of the lockstep from the next tick on every copy, not gone (its
+// seat, member and body kept); its own copy goes apart and comes back by a star join (the group plays on). Due: this copy's own player was named.
+NetCommand MembersCatchUpCommand(coop::PlayerNum player);
+bool       MembersCatchUpApartDue(bool take);
 void       HoldDropPlaced(coop::PlayerNum player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
 extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
-void                HostlessHeldRest(); // coop-pt33dun (netplay_hold.cpp)
 void                RelayNewestReset(); // coop-relaythread: g_relayed_newest and the reader's own, -1 (a new link)
 void                RelayNewestFold();  // coop-relaythread: the reader's relayed frames into g_relayed_newest (Receive)
 void                RelayPlanPublish(); // coop-relaythread: the relay plan the socket reader relays tick packets by (netplay_wire.cpp)
-void       MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
-Peer &LinkPeer();
+void       MembersCommandApply(const CatchRef &cx, PeerIx px, coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
+Peer &LinkPeer(PeerIx px);
 } // namespace netplay_internal
 namespace {
 static_assert(kNetSocketPeers == coop::kMaxPlayers - 1, "a peer per other player");
@@ -1126,23 +1194,8 @@ bool Leads();
 void GroupsSet(const std::uint8_t group_of[coop::kMaxPlayers], const char *whose);
 std::string GroupsTextOf(const std::uint8_t group_of[coop::kMaxPlayers]); // "led by 1: 1 2; ..." (netplay_wire.cpp)
 
-// Points LinkPeer() at peer `peer` for its lifetime, then back (as coop's BodyScope does for bodies). Never across a frame.
-class PeerScope {
-public:
-    explicit PeerScope(int peer) : was_(g_link.cur_peer) {
-        g_link.cur_peer = peer >= 0 && peer < kNetSocketPeers ? peer : 0;
-    }
-    ~PeerScope() {
-        g_link.cur_peer = was_;
-    }
-    PeerScope(const PeerScope &) = delete;
-    PeerScope &operator=(const PeerScope &) = delete;
-
-private:
-    int was_;
-};
-coop::MaybePlayer LinkPeerPlayer(); // the link's peer's player (its Hello's), nobody for an unnamed peer
-coop::MaybePlayer CatcherPlayer();
+coop::MaybePlayer LinkPeerPlayer(PeerIx px); // the link's peer's player (its Hello's), nobody for an unnamed peer
+coop::MaybePlayer CatcherPlayer(PeerIx px);
 
 InputPadState Neutral();
 bool          SeatsOn(); // coop-six wave 2b (below, beside Send)
@@ -1151,14 +1204,65 @@ std::uint32_t SeatsHash();
 bool          StarCopiesAt(std::int64_t tick); // coop-six wave 3 (below)
 std::uint8_t  CopiesAt(std::int64_t tick);     // (below)
 std::uint8_t  CopiesWere(std::int64_t tick);   // DCO-733: as CopiesAt, a tick before the set in force too (netplay_members.cpp)
+
+// coop-v04-roster (design A, debug\scratch\v04\membership.md): the players whose copies stepped in this copy's lockstep at one tick, the one
+// membership a judgment over "the other players" reads (whose sum is weighed, who leads, who catches up). Made only by RosterAt, RosterNowOrNext or RosterHostless (the schedule
+// with its past sets, alike on every copy of the lockstep); a judge takes it as an argument and never builds one from a mask, a peer, a role
+// or a partner (rosterlint.py refuses the raw reads in the judges rosterlint.txt names).
+class Roster {
+  public:
+    std::int64_t tick() const {
+        return at;
+    }
+    bool has(coop::PlayerNum player) const {
+        return (set & CopyBit(player)) != 0;
+    }
+    bool has(coop::MaybePlayer player) const {
+        return (set & CopyBit(player)) != 0;
+    }
+    bool empty() const {
+        return set == 0;
+    }
+    int count() const {
+        int n = 0;
+
+        for (const coop::PlayerNum p : coop::Players()) {
+            n += has(p) ? 1 : 0;
+        }
+        return n;
+    }
+    coop::MaybePlayer leader() const { // the lowest member (D2: the group's lowest player leads), nobody for an empty set
+        for (const coop::PlayerNum p : coop::Players()) {
+            if (has(p)) {
+                return p;
+            }
+        }
+        return {};
+    }
+    std::uint8_t bits() const { // (the log and the wire only: a judge asks has())
+        return set;
+    }
+
+  private:
+    Roster(std::int64_t tick, std::uint8_t copies) : at(tick), set(copies) {}
+    friend Roster RosterAt(std::int64_t tick);
+    friend Roster RosterNowOrNext();
+    friend Roster RosterHostless();
+
+    std::int64_t at;
+    std::uint8_t set;
+};
+Roster RosterAt(std::int64_t tick); // (netplay_members.cpp) CopiesWere's set, the tick kept with it
+Roster RosterNowOrNext(); // (netplay_members.cpp) the members in force with the first change due (MembersNowAndNext's set), this link tick
+Roster RosterHostless();  // (netplay_members.cpp) the host-less group the host relays (g_link.hostless), this link tick
 std::uint8_t  MembersGone();                   // coop-starleave: the players out by a members command (a leave, a drop, a quit), not back
 void          MembersGoneTake(std::uint8_t gone); // coop-starleave: a star joiner's, the group's with the town's state set
 void LinkPadsRest(bool routed);
-bool SendsState();
-bool TakesState();
+bool SendsState(const CatchRef &cx);
+bool TakesState(const CatchRef &cx);
 bool SourceIsJoiner();
 int SourceLane();
-const InputPadState &SoloPadAt(std::int64_t tick, int lane); // coop-mergepads: the recording's pad of a tick (at rest past its end)
+const InputPadState &SoloPadAt(const CatchRef &cx, std::int64_t tick, int lane); // coop-mergepads: cx's recording's pad of a tick (at rest past its end)
 
 // coop-p2skin: NetplayHoldsJoinFrame's state: the tick the first state of the host was taken at (-1 not yet), and the
 // ticks held and shown before it, logged once.
@@ -1209,7 +1313,6 @@ struct Solo {
     std::size_t        next_delta = 0;
     bool               place = false; // coop-bldgsnap: the checkpoint is a place checkpoint (Checkpoint's place): snapshot only
 };
-extern Solo g_solo;
 
 // coop-replaysums (rca-1125.md step 1): the host's checksums of the group's ticks a star join's recording carries (a delta of this kind on
 // the tick: [1] the sum, [2-4] its stage parts), kept by the joiner's replay for its own sum of the tick.
@@ -1275,7 +1378,6 @@ constexpr int           kEdgeWordTicks = 1;
 // ticks (at most kFallbackGapTicks of his replay, some 0.3-0.5 s on a slow PC), and only in the fallback. The planned removal
 // of that wait (his first pads Neutral through his arrival's black, his input delay stepping down after) is in
 // debug\scratch\reds2\report.md. Per joiner: the state lives in the catch-up (Catch), one per link.
-// DC_NETPLAY_MUTATE=no_replay_fallback (twin): no ask, no fresh set, as before (he stays black).
 constexpr std::uint32_t kRestartMagic = 0x44435352; // "RSCD": the joiner asks for a fresh state set (a Busy, unused his tick)
 // coop-six wave 3 (T10, the queue): "QWCD": the host to a joiner past player 2 whose Hello came while the game runs: wait (a Busy,
 // unused the player told). Joining a running game by catch-up comes with wave 4's per-group join (six-players.md); until then a
@@ -1301,8 +1403,6 @@ struct Catch {
     std::chrono::steady_clock::time_point piece_at{};     // coop-catchupdrop: the joiner's last piece of it (NetplayCatchMoving)
     std::chrono::steady_clock::time_point replay_began{}; // the joiner's tick 0
     std::chrono::steady_clock::time_point closing_from{}; // coop-localfix2: the sender's first blob of pads after the state set
-    std::int64_t                          replay_frame = -1; // GameFrameCount() as last given back (ReplayFree)
-    std::int64_t                          replay_free = 0;   // the frames given back
     // coop-shotthread (the load-side lockgap): where the joiner's replay time goes, said at the lockstep: the wait for her
     // next pads (and how many waits) and the rest of each frame outside the netplay tick (the game's own tick, any drawing).
     double                                replay_wait_ms = 0.0, replay_rest_ms = 0.0;
@@ -1375,9 +1475,11 @@ struct Catch {
     std::int64_t                          lag_at_from = -1;
     int                                   restarts_asked = 0;
     bool                                  restart_waiting = false;
-    std::chrono::steady_clock::time_point restart_said{};
     int                                   restarts = 0;
     std::int64_t                          restart_tick = -1;
+    bool                                  restart_ask = false;    // coop-v04-answered: (the sender) the joiner's ask, held till it can be taken
+    std::int64_t                          restart_ask_tick = -1;  // ... his tick as he asked
+    std::uint32_t                         restart_ask_player = 0; // ... his player (the wire's number, for the line)
 };
 
 // coop-reds2: the sender's waits on the other copy's pads over the first ticks after its catch-up's close (its one wait in
@@ -1388,12 +1490,11 @@ struct CloseWatch {
     double longest = 0.0, total = 0.0;
 };
 extern CloseWatch g_close_watch;
-extern Catch g_catch;
 
 // coop-six wave 4 (4f, below with StarJoinServe): a joiner past player 2 joining a running group by a catch-up of its own.
-bool StarJoinWant(int from);
+bool StarJoinWant(const CatchRef &cx, PeerIx px, int from);
 void StarJoinRecord(std::int64_t tick);
-void StarJoinServe();
+void StarJoinServe(PeerIx px);
 void StarJoinWaitServe(std::int64_t tick); // coop-joinresend: and while this copy waits for a tick's pads
 int  JoinRoom(); // coop-neverwait: the ticks past its J in which a joiner may start
 bool JoinRoomOver(coop::PlayerNum player); // coop-neverwait: ... and they went by on the clock too
@@ -1402,25 +1503,12 @@ void StarJoinsSayGaveUp();
 void StarJoinsForget();
 void StarJoinsRestartForHostLeave(const char *how = "left its group"); // coop-joinreroute (coop-replayown: and its copy going apart)
 void StarJoinFrameStart();
-int  JoinFirstDelay();
-bool LoneJoinRests(); // coop-onesender: this copy came to a player alone and its pads don't count yet
+int  JoinFirstDelay(const CatchRef &cx);
+bool LoneJoinRests(const CatchRef &cx); // coop-onesender: this copy came to a player alone and its pads don't count yet
 void LoneJoinLive(coop::PlayerNum joiner, std::int64_t join, bool sends); // coop-onesender
 void StarJoinRecordCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
-bool StarJoinSwapIn(int from);
-void StarJoinSwapOut();
-struct StarJoinDatagram {
-    explicit StarJoinDatagram(int from) : in_(StarJoinSwapIn(from)) {}
-    ~StarJoinDatagram() {
-        if (in_) {
-            StarJoinSwapOut();
-        }
-    }
-    StarJoinDatagram(const StarJoinDatagram &) = delete;
-    StarJoinDatagram &operator=(const StarJoinDatagram &) = delete;
-
-private:
-    bool in_;
-};
+// coop-peerargs: the catch-up a datagram from peer `from` goes to: its star join's while one is served (its words go to its own catch-up), else own
+CatchRef StarJoinCatch(int from, const CatchRef &own);
 extern int   g_catches_begun;
 extern std::int64_t g_tick0_made_up;
 
@@ -1439,7 +1527,6 @@ constexpr std::size_t   kSnapPartBytes = (std::size_t) kChunks * kChunkBytes - 6
 // for a part of the sender's page list (SnapshotPageList) and for a part of the pages the taker needs (the whole state set's
 // parts keep kSnapMark). The taker's word of the pages it needs (PageNeed, kPageNeedWords * 32 pages a packet, sent again
 // every kPageAgainMs until the pages come) and its ask for the whole set (a Busy, likewise) go the other way.
-// DC_NETPLAY_MUTATE=no_pagediff: the whole state set, as before.
 constexpr std::uint32_t kPageListMark = 0xFFFFFFFCu;
 constexpr std::uint32_t kPageDiffMark = 0xFFFFFFFBu;
 // coop-joinstuck (the developer's 11-18 rc4 multi-screen join, "Joining player 1..." for good): a blob's from word for a part of a catch-up blob
@@ -1473,7 +1560,7 @@ struct PageNeed {
 // copy, then the packing and the page list) and its frames then waited up to 276 ms a tick on the parts' sends: a join
 // affected the player already there (merge-no-wait). Only the copy reads the game's memory, so only the copy stays on the
 // tick; the packing, the page list and the pages' diff run on a thread of their own (SnapJob), and the game thread picks up
-// what they made at a later frame (SnapJobPoll). DC_NETPLAY_MUTATE=pack_on_tick (twin): all of it on the game thread, as before.
+// what they made at a later frame (SnapJobPoll).
 struct SnapJob {
     int                                         kind = 0; // 1 the take's pack and page list, 2 the pages the taker needs
     std::atomic<bool>                           done{false};
@@ -1523,6 +1610,7 @@ struct Snap {
     bool                       apply_due = false;
     bool                       applied = false;
     bool                       said_refused = false;
+    bool                       refused_told = false; // coop-v04-answered: ... and told the sender (once: the channel answers)
     bool                       expected = false; // coop-floorjoin2: the host said its state set follows the checkpoint (kSnapFollows)
     // coop-pagediff, the host: what its parts carry (mark), the step (0 the whole set or done, 1 the list going, 2 waiting
     // for the taker's need, 3 the pages going), its state set as taken (raw) and the taker's need.
@@ -1547,7 +1635,6 @@ struct Snap {
     bool                       asked_whole = false;
     std::chrono::steady_clock::time_point said_at{};
 };
-extern Snap g_snap;
 extern NetplayCostTotals g_costs;
 
 // coop-ws5left: adds the scope's time to a NetplayCostTotals field.
@@ -1563,11 +1650,11 @@ void ResyncCause(const char *cause, const char *site);                          
 extern int g_test_epoch, g_test_epoch_resyncs;                                         // coop-stable1: the menu presses' clock (below)
 extern std::int64_t g_test_press_start, g_test_press_adopt; // coop-presshook: its start, and a star joiner's from the host (below)
 void ZoneLeaveLog(int target, const char *cause, const char *site, bool no_load);      // coop-stable1
-bool SnapshotJoinOn();
+bool SnapshotJoinOn(const CatchRef &cx, PeerIx px);
 // pt4-dungeon-tps: a catch-up this copy is about to take starts with nothing of the last one it took (its pieces, blobs, replay and
 // state set): a link's Begin and Close, and player 1 taking a host-less group's state on a link that stays up (CatchTakeFresh).
-void CatchTakeFresh();
-bool StayerMergeOn();
+void CatchTakeFresh(const CatchRef &cx);
+bool StayerMergeOn(PeerIx px);
 } // namespace netplay_internal
 namespace dc::dialog {
 
@@ -1583,16 +1670,18 @@ void CustomShopWrite(std::string &out);     // quest/custom_shop.cpp (coop-pt111
 bool CustomShopRead(std::string_view data);
 } // namespace dc::quest
 namespace netplay_internal {
-bool SnapshotQuietTick(bool menu_ok = false);
+bool SnapshotQuietTick(const CatchRef &cx, PeerIx px, bool menu_ok = false);
 bool SnapshotJoinHere();
 
-bool Catchup();
+bool Catchup(const CatchRef &cx);
 extern int g_test_scene_state;
 void TestSceneAtJoin(bool join_began);
 extern std::atomic<bool>          g_keepalive_on;
 extern std::atomic<std::uint32_t> g_keepalive_player;
 extern std::atomic<std::uint32_t> g_keepalive_session;
 extern std::atomic<std::int64_t>  g_last_tick_ms;
+extern std::atomic<std::uint32_t> g_keepalive_peers; // coop-v04-busykeep
+void KeepalivePeersTick();
 extern std::atomic<bool>          g_in_link_wait;
 
 struct LinkWaitScope {
@@ -1613,22 +1702,21 @@ long long LogMs();
 extern std::thread             g_keepalive_thread;
 extern std::atomic<std::int64_t> g_test_frozen_until_ms;
 void Keepalive();
-void SayLeaving(std::int64_t apart_at = -1, bool ended = false, bool ending = false);
-void SayGaveUp(bool went_on = false);
+void SayLeaving(PeerIx px, std::int64_t apart_at = -1, bool ended = false, bool ending = false);
+void SayGaveUp(const CatchRef &cx, PeerIx px, bool went_on = false);
 void ControllersOnly();
 
 InputPadState Neutral();
-InputPadState OwnInput(int player);
+InputPadState OwnInput(const CatchRef &cx, int player);
 std::int32_t OwnSteer(int port);
 std::uint32_t NewSession();
 
 // (Jep 11-22) a party row's notice words: a join or arrival, a leave of the area, a leave of the game
 constexpr const char *kRowJoined = "Joined Area";
 constexpr const char *kRowLeftGame = "Left Game";
-std::string PeerName(const NetplayHello &peer);
+std::string PeerName(PeerIx px, const NetplayHello &peer);
 extern coop::MaybePlayer g_apart_mover;
 extern coop::MaybePlayer g_merge_mover;
-extern bool g_handed_title_pressed;
 bool HandedWindow();
 
 // coop-areanotice (the developer 11-18: "When P1 enters the town, it still says 'P1 (Toan) has entered the area' to P1. P1 doesn't need to
@@ -1646,9 +1734,9 @@ struct AreaLine {
     int         member = -1;
     int         player = 0; // (coop-six5 U6: the mover, whose party row shows it)
 };
-AreaLine AreaNotice(bool entered, coop::MaybePlayer mover);
+AreaLine AreaNotice(const CatchRef &cx, PeerIx px, bool entered, coop::MaybePlayer mover);
 extern std::string g_known_names[coop::kMaxPlayers];
-void RememberPeerName();
+void RememberPeerName(PeerIx px);
 extern std::string g_adopt_note;
 extern bool g_last_close_apart;
 void SetNotice(const std::string &text);
@@ -1659,14 +1747,14 @@ void SetAreaNotice(const AreaLine &line);
 // waiting unlinked by a code (the joiner's Hellos, the host's punches), and the screen says so while both go on: the
 // joiner's title line becomes the note, the host gets it as a notice (again each minute). Logged once as a "netplay:
 // punch:" line and a netplay-diag.jsonl event. No fallback: NAT > Steam is the way that has one. Once per join (a link
-// up, or NAT left, ends it). DC_NETPLAY_MUTATE=nat_no_wait_note (twin): never shown or logged.
+// up, or NAT left, ends it).
 constexpr const char *kNatWaitNote = "No answer yet. If this keeps up, use Steam instead"; // (coop-mainmenu: the menu's Steam row)
 void NatCodeWaitTick();
 
 // coop-floorsnap: Close() takes a checkpoint on a floor (both halves of this unnamed namespace are one).
-void Checkpoint(int floor = -1, bool building = false, bool place = false);
+void Checkpoint(const CatchRef &cx, PeerIx px, int floor = -1, bool building = false, bool place = false);
 int  RestartTarget(int at_mode, int map_no, int select_map_no);
-bool CatchupArmed();
+bool CatchupArmed(const CatchRef &cx);
 extern bool g_floor_started;
 extern std::uint32_t g_floor_build_rand;
 extern int           g_floor_builds;
@@ -1694,8 +1782,6 @@ extern std::filesystem::file_time_type g_ending_state_was;
 // same (by its player id; the link has two copies today, the decision table is per id: design for 3).
 // The one exception (Jep 11-11): a new copy of a player who dropped while on player 1's floor, back while he is still on that
 // floor's same build (g_join_drops, by player id), links as before (the floor's state set, beside him).
-// DC_NETPLAY_MUTATE=join_beside (the rows' twin): every join links as before (the host's place, beside him).
-// DC_NETPLAY_MUTATE=rejoin_forgets_floor (the rejoin row's twin): no drop is kept, so a rejoin to his floor loads in town too.
 constexpr std::uint8_t  kJoinAsks = 1;   // the joiner's Hello: at its title, asking to join a game in progress
 constexpr std::uint8_t  kJoinLoads = 2;  // the host's Hello: load in from my pieces (no link)
 constexpr std::uint8_t  kJoinLoaded = 3; // the joiner's Hello: loaded in, apart
@@ -1741,15 +1827,14 @@ extern std::map<std::uint64_t, JoinDrop> g_join_drops;
 std::vector<unsigned char> TakeState(bool keep_stands);
 void QuestsPartTake(std::vector<unsigned char> &out);
 void QuestsPartPut(const unsigned char *data, std::size_t size);
-void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic);
+void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic);
 std::uint32_t SaveSum(const unsigned char *bytes);
-void JoinLoadNoteDropOf(std::uint64_t id);
-void JoinLoadNoteDrop(bool apart_split);
-bool JoinLoadException(std::uint64_t id);
-void JoinLoadTestTable();
+void JoinLoadNoteDropOf(PeerIx px, std::uint64_t id);
+void JoinLoadNoteDrop(PeerIx px, bool apart_split);
+bool JoinLoadException(PeerIx px, std::uint64_t id);
 int JoinerPlayer();
-void JoinLoadHostTick();
-void JoinLoadPiece(const Chunk &chunk);
+void JoinLoadHostTick(PeerIx px);
+void JoinLoadPiece(const CatchRef &cx, PeerIx px, const Chunk &chunk);
 void JoinLoadAck(const Ack &ack);
 constexpr std::uint8_t  kJoinStill = 6;       // coop-splitcard: the window's Hello: standing still on the checkpoint's load (fresh, its digest)
 constexpr std::uint32_t kPreloadBlobTick = 2; // the pieces' tick word on the join's load channel
@@ -1780,51 +1865,58 @@ extern std::int64_t g_mode_frames;
 
 bool StateReads(const std::vector<unsigned char> &state); // coop-badpackets: what came as a state is one
 bool PieceFits(const Chunk &chunk, const char *what);
-void LeaveForState(const std::vector<unsigned char> &state, const char *cause, const char *site);
-bool PreloadOn();
-bool PreloadWaitsLink();
+void LeaveForState(const CatchRef &cx, const std::vector<unsigned char> &state, const char *cause, const char *site, coop::TakeWhy why);
+bool PreloadWaitsLink(PeerIx px);
 bool PreloadBlack();
 
 void          CarriedTake(std::vector<unsigned char> &state);       // (below, with the list)
 void          CarriedPut(const std::vector<unsigned char> &state);  // (below)
 std::uint32_t CarriedHash(std::uint32_t *each);                     // (below)
-void          CarriedSay(long long frame, const std::uint32_t *each); // (below)
+void          CarriedSay(const CatchRef &cx, long long frame, const std::uint32_t *each); // (below)
 std::uint64_t StillDigest();
-bool PreloadHostAnswers();
-void PreloadHostTick();
-void PreloadPiece(const Chunk &chunk);
-NetplayHello HelloMake(bool fresh); // (below)
-void PreloadAck(const Ack &ack);
+bool PreloadHostAnswers(PeerIx px);
+void PreloadHostTick(PeerIx px);
+void PreloadPiece(const CatchRef &cx, PeerIx px, const Chunk &chunk);
+NetplayHello HelloMake(const CatchRef &cx, PeerIx px, bool fresh); // (below)
+void PreloadAck(PeerIx px, const Ack &ack);
 extern std::vector<unsigned char> g_preload_star_out;
 void PreloadStarTick();
-std::uint8_t JoinLoadHelloWord();
-void Close(const char *why);
-void CloseGroupOver(const char *why); // coop-pt4-p2drop: a host-less group's end: apart, no player gone
-void CloseSilentApart(const char *why); // coop-hostsilent: a silence's apart in place: no player gone
-bool SilentApartAllowed(std::int64_t tick);                // coop-hostsilent: a joiner's wait on a silent host may go apart in place (below)
-void SilentApartBegin(std::int64_t tick, long long quiet); // coop-hostsilent (below)
-void SilentApartFromHold(const char *why);                 // coop-silencehold: a held copy that played past its hold: the same close
-void SilentApartTick();
-bool SilentApartRelinkSession(std::uint32_t session);
-bool SilentApartRelinkSessionIs(std::uint32_t session); // (coop-silentrejoin: the session alone, no twin)                                    // coop-hostsilent: each tick of a copy apart from a silent host (below)
-void StallNotice(coop::MaybePlayer player);                // coop-hostsilent (R5): player not heard (none: no one is), this tick
-void StallNoticeTick();                                    // coop-hostsilent (R5): a notice no longer said goes
+std::uint8_t JoinLoadHelloWord(const CatchRef &cx, PeerIx px);
+// (coop-v04-steps: what a close's site says of it. forget: the link's session is forgotten with it, so its next link under that session is
+// taken (a catch-up given up, a join that never started, a lone link); apart_why: a split's close (NetplayGoApart), its session's line;
+// catch_up: that split is a catch-up's leaver's)
+struct CloseHow {
+    bool        forget = false;
+    const char *apart_why = nullptr;
+    bool        catch_up = false;
+};
+void Close(const CatchRef &cx, PeerIx px, const char *why, const CloseHow &how = CloseHow{});
+void CloseGroupOver(const CatchRef &cx, PeerIx px, const char *why, bool forget = false); // coop-pt4-p2drop: a host-less group's end: apart, no player gone
+void CloseSilentApart(const CatchRef &cx, PeerIx px, const char *why); // coop-hostsilent: a silence's apart in place: no player gone
+bool SilentApartAllowed(PeerIx px, std::int64_t tick); // coop-hostsilent: a joiner's wait on a silent host (px: its peer 0) may go apart in place
+void SilentApartBegin(const CatchRef &cx, PeerIx px, std::int64_t tick, long long quiet); // coop-hostsilent (netplay_link.cpp)
+void SilentApartFromHold(const CatchRef &cx, PeerIx px, const char *why); // coop-silencehold: a held copy that played past its hold: the same close
+void SilentApartTick(); // coop-hostsilent: each tick of a copy apart from a silent host (its peer 0, the root peer)
+bool SilentApartRelinkSession(PeerIx px, std::uint32_t session); // coop-hostsilent: px's catch-up pieces of the session it merges back under
+bool SilentApartRelinkSessionIs(PeerIx px, std::uint32_t session); // (coop-silentrejoin: the session alone, no twin)
+void StallNotice(coop::MaybePlayer player); // coop-hostsilent (R5): player not heard (none: no one is), this tick
+void StallNoticeTick();                     // coop-hostsilent (R5): a notice no longer said goes
 
-void Receive();
-void CatchReceiverTick(); // coop-joinbudget (below, with Receive)
-void TakePrelinkPieces(); // coop-small1b (below, with the receiver)
+void Receive(const CatchRef &cx, PeerIx px);
+void CatchReceiverTick(const CatchRef &cx, PeerIx px); // coop-joinbudget (below, with Receive)
+void TakePrelinkPieces(const CatchRef &cx, PeerIx px); // coop-small1b (below, with the receiver)
 extern std::vector<Chunk> g_prelink_pieces;
 extern std::uint32_t      g_prelink_session;
 extern int                g_prelink_seen;
 extern bool               g_hello_asked;
-void Diagnose();
+void Diagnose(PeerIx px);
 
-NetplayHello HelloMake(bool fresh); // (below; coop-linkdir's line in Begin)
+NetplayHello HelloMake(const CatchRef &cx, PeerIx px, bool fresh); // (below; coop-linkdir's line in Begin)
 } // namespace netplay_internal
 
-void JoinGiveUp(const char *how, const char *note); // (below, outside this file's anonymous namespace)
+void JoinGiveUp(PeerIx px, const char *how, const char *note); // (below, outside this file's anonymous namespace)
 void JoinReset(const char *how, const char *note);  // coop-joinagain: its first half (the title menu's reset)
-void SessionForget();                               // coop-joinagain: its second: all that belonged to the session
+void SessionForget(PeerIx px);                               // coop-joinagain: its second: all that belonged to the session
 extern int g_sessions_over;                         // coop-joinagain
 namespace netplay_internal {
 extern bool g_test_take_held;
@@ -1832,22 +1924,20 @@ int TakeHeldTestTick();
 bool CatchServeHeldTest(std::int64_t tick); // coop-joinsums (tests: DC_NETPLAY_TEST_TAKE_AT_MERGE)
 int LateJoinTestTick();
 int LoneRestTestTicks(); // coop-sixdesync (tests: DC_NETPLAY_TEST_LONE_REST)
-bool LoneRestTestHolds();
+bool LoneRestTestHolds(const CatchRef &cx);
 void JoinsForget(); // coop-joinagain
-bool PadsHoldTest(); // coop-catchuploss (tests: DC_NETPLAY_TEST_PADS_HOLD_MS)
-bool JoinByHostTest();
+bool PadsHoldTest(PeerIx px); // coop-catchuploss (tests: DC_NETPLAY_TEST_PADS_HOLD_MS)
 bool QaStopSeen();
 bool QaStopInWait();
-bool StarRefusalSettingsOnly(const NetplayHello &mine, coop::PlayerNum p, const std::string &refusal);
-void StarRefuse(coop::PlayerNum p, const std::string &refusal);
-bool Handshake();
+bool StarRefusalSettingsOnly(PeerIx px, const NetplayHello &mine, coop::PlayerNum p, const std::string &refusal);
+void StarRefuse(PeerIx px, coop::PlayerNum p, const std::string &refusal);
+bool Handshake(PeerIx px);
 bool StartByStateTest();
 
-void Listen();            // (below)
+void Listen(PeerIx px);            // (below)
 bool AtCheckpointPlace(); // (below)
-void PreloadStandStill();
-void UnderCardTick();
-void HubUnderLoadTick(); // (pt4-areasplash: the host-less group's relay under the hub's own load)
+void PreloadStandStill(PeerIx px);
+void UnderCardTick(PeerIx px);
 void HoldBudgetForJoin();
 extern std::int64_t g_serve_input_base;
 
@@ -1870,7 +1960,7 @@ extern bool                   g_input_holds_read;
 void NetplayTestInputMark(const char *event);
 extern std::int64_t g_script_frame;
 
-void HostlessOutHeard(coop::MaybePlayer p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
+void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
 std::uint8_t HostlessGroupOf(coop::MaybePlayer player); // coop-zonegroups (netplay_hold.cpp)
 void         HostlessGroupAdd(std::uint8_t group);
 bool         HostlessLeads(coop::MaybePlayer player);
@@ -1878,31 +1968,47 @@ std::uint8_t HostlessPairGroup();
 int  HostlessLowest(std::uint8_t members);              // R1: the host-less group's lowest player of members (netplay_hold.cpp)
 coop::MaybePlayer HostlessFirst(); // (coop-zonegroups)
 coop::MaybePlayer LowestOf(std::uint8_t members);
-bool HostlessMemberOut(coop::PlayerNum p, const char *whose);       // R1: p out of the host-less group on this copy; false: this copy left alone
+bool HostlessMemberOut(const CatchRef &cx, PeerIx px, coop::PlayerNum p, const char *whose);       // R1: p out of the host-less group on this copy; false: this copy left alone
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers]; // (below)
-void HostlessWatch();         // (ditto)
+void HostlessWatch(PeerIx px);         // (ditto)
 void HostlessGroupEnd();      // (onepath S7d, coop-pairstar3)
 void HostlessOneEnd(coop::PlayerNum player); // (coop-zonegroups)
 namespace netplay_internal {
 // coop-zonegroups (netplay_meet.cpp): two players apart from player 1 meet, their datagrams passed on by his copy
 constexpr std::uint32_t kViaMagic = 0x44435649;
 bool ViaTake(unsigned char *buffer, int &got);                   // a wrapped datagram: passed on (false), or unwrapped here
-bool ViaPassBack(int from, std::uint32_t magic, const void *data, int got); // the host: a served player's own, to the copy that serves it
+bool ViaPassBack(PeerIx px, int from, std::uint32_t magic, const void *data, int got); // the host: a served player's own, to the copy that serves it
+// coop-v04-relay (design part 6, step 6.3): what the passing on of meetings and Vias reads, as the relay plan carries it to the socket
+// reader (MeetPlanNow, the game thread's); the passing itself (MeetPassBy) sends from the reader, by the plan, never from the game thread
+// (save a datagram the plan could not judge: kNetRxStale). ViaTake / ViaPassBack keep the game thread's bookkeeping alone.
+struct MeetPlan {
+    bool              up = false;
+    coop::MaybePlayer lone_other[coop::kMaxPlayers];          // (by player) the other one of the lone pair's merge it is in, none
+    bool              lone_joined[coop::kMaxPlayers] = {};     // (by player) that merge's arriver plays with the first already
+    bool              via_on[coop::kMaxPlayers] = {};          // (by arriver) its meeting on, a group's (not lone): its own words behind a Via
+    coop::MaybePlayer served_by[coop::kMaxPlayers];           // (by arriver) the first, whose copy serves it (Link::served_by)
+    std::uint32_t     hello_session[kNetSocketPeers] = {};     // (each peer's last Hello's session: a lone pair's words of an earlier link stay)
+};
+void MeetPlanNow(MeetPlan &plan);
+// One datagram (from peer from_peer, its joiner sender) passed on by plan as this copy's own (session; the peers by player, peer_of); false:
+// none of it to pass. heard_session: the reader's own last Hello session from that peer (a Hello read since the plan was made).
+bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], std::uint32_t session, int from_peer, coop::MaybePlayer sender,
+                std::uint32_t heard_session, const unsigned char *data, int got);
 coop::MaybePlayer MeetOther();                                   // (a joiner) the other player of the merge this link began for, else nobody
-void HostlessFromHere(const char *why);                          // (a joiner) its lockstep's set is a group without player 1
+void HostlessFromHere(PeerIx px, const char *why);                          // (a joiner) its lockstep's set is a group without player 1
 void MeetOver(coop::PlayerNum player);
-void MeetServe();
+void MeetServe(PeerIx px);
 void MeetByHost(coop::PlayerNum first);
 bool ComingTo(coop::PlayerNum player); // (the host: that lone player leads a group of one till it has taken him in)
 void MeetForget();
 void ThereWatch();                                               // (each tick) the one there while another joins: its worst gap, its pad's rests
-void MeetStranded(coop::PlayerNum player, std::uint8_t copies);     // (netplay_meet.cpp) a joiner that says it plays with player 1, who plays without it
-void JoinGaveUpSay();                                             // (netplay_join.cpp) the peer in scope hears that its join is given up
+void JoinGaveUpSay(PeerIx px);                                             // (netplay_join.cpp) the peer in scope hears that its join is given up
 void BeginRelay(int k);                                          // (netplay_link.cpp) the host apart opens his link to pass datagrams on
-void PeerLinkFresh(); // (netplay_join.cpp) the scope's peer, as its link to this copy begins
+void PeerLinkFresh(PeerIx px); // (netplay_join.cpp) the scope's peer, as its link to this copy begins
+void LoadReturnRun(PeerIx px, bool host); // (netplay_join.cpp) coop-v04-steps: a join's load's return on this copy (the host's side or the joiner's)
 
 void CatchReceiverStopAtExit(); // (coop-quitcrash: below, beside the receiver)
-bool Open();
+bool Open(PeerIx px);
 
 // The parts of the checksum, logged when the copies part so the two logs show which differed first.
 struct Parts {
@@ -1987,7 +2093,7 @@ extern std::vector<unsigned char> g_status;
 std::uint32_t SaveSum(const unsigned char *bytes = nullptr);
 
 std::uint32_t CarriedHash(std::uint32_t *each = nullptr); // coop-carried (below, with the list)
-void          CarriedSay(long long frame, const std::uint32_t *each); // coop-choosing: each carried part's hash, said with a desync (below)
+void          CarriedSay(const CatchRef &cx, long long frame, const std::uint32_t *each); // coop-choosing: each carried part's hash, said with a desync (below)
 std::uint32_t Checksum();
 
 // coop-six wave 2b (tests; six-players.md D4, "seats per copy"): DC_COOP_TEST_SEATS="3=1,4=2" makes player 1's copy play seat 3
@@ -2022,8 +2128,11 @@ void HoldFilter(Packet &packet); // coop-dropfreeze (below, with LinkedCheckIn)
 struct HoldView {
     bool         on = false;
     std::int64_t from = -1, release = -1, trips_from = -1;
+    bool         rest = false; // coop-v04-relay: held on in the host-less group, its rest the socket reader's (HostlessRestBy)
 };
 void HoldViewsNow(HoldView (&views)[coop::kMaxPlayers]);
+void HostlessRestBy(const HoldView (&views)[coop::kMaxPlayers], std::uint8_t hostless, int delay, std::uint32_t session,
+                    const int (&peer_of)[coop::kMaxPlayers], const std::int64_t (&newest_of)[coop::kMaxPlayers]); // (netplay_hold.cpp)
 void HoldFilterBy(const HoldView (&views)[coop::kMaxPlayers], Packet &packet);
 bool PadsHave(std::int64_t tick);
 
@@ -2033,12 +2142,12 @@ extern std::int64_t g_test_six_from;
 extern std::int64_t g_test_state_set_from;
 extern std::int64_t g_test_copies_from[]; // coop-jointick (netplay_members.cpp)
 extern std::int64_t g_test_copies_back[]; // (netplay_members.cpp: NetplayTestCopiesBack)
-void CopiesCommit(std::int64_t tick);
+void CopiesCommit(PeerIx px, std::int64_t tick);
 
-void CompareChecksum(std::int64_t frame, std::uint32_t theirs, coop::MaybePlayer from); // (below; from: whose sum)
-void SayOwnPartsAt(std::int64_t frame, const char *why);
+void CompareChecksum(const CatchRef &cx, const Roster &at, std::uint32_t theirs, coop::MaybePlayer from); // (below; at: the sum's tick's Roster; from: whose sum)
+void SayOwnPartsAt(const CatchRef &cx, std::int64_t frame, const char *why);
 bool DesyncFilesStop(); // coop-desyncfiles: netplay's exit: the desync file writer stopped and joined; true if it ran
-void Send(std::int64_t newest = -1, Packet *kept = nullptr);
+void Send(const CatchRef &cx, PeerIx px, std::int64_t newest = -1, Packet *kept = nullptr);
 
 // coop-gatelost (w-world-next-floor-harsh, 1 run in 3): the copy that goes apart at a split sent its last inputs twice and
 // went quiet (NetplayGoApart). The other copy, a few ticks behind, still needs them to play on to the split; at 10% loss
@@ -2051,19 +2160,18 @@ struct Linger {
     std::uint32_t                         peer_session = 0;
     std::int64_t                          split = -1;
     std::vector<Packet>                   packets;
-    Busy                                  leave{};
     std::chrono::steady_clock::time_point until{}, last{};
     int                                   answered = 0;
 };
 extern Linger g_linger;
-void HostLeftKeep(std::uint8_t to); // player 1 leaving a group linked: his last inputs kept for it,
+void HostLeftKeep(PeerIx px, std::uint8_t to); // player 1 leaving a group linked: his last inputs kept for it,
 void HostLeftSend();                // and sent again for a while (he sends it no ticks after)
 extern std::int64_t g_test_compared;
 
 // coop-ackbatch: the joiner's acknowledgements go once a pass of Receive, not once a piece. Each carries every piece held
 // (its bitmap), so the last of a pass tells the host all the others would; once a piece, a real Steam join's joiner sent
 // 8,382 of them (2.3 MB, run log 2026-10-28a) for some 8,300 pieces. The pieces of one pass came in together, so none is
-// acknowledged later than before. DC_NETPLAY_MUTATE=ack_per_piece (twin): one a piece, as before.
+// acknowledged later than before.
 struct AckDue {
     bool          resync = false;
     std::uint32_t resync_tick = 0;
@@ -2072,9 +2180,9 @@ struct AckDue {
     bool          catch_all = false;
 };
 extern AckDue g_ack_due;
-void SendAckNow(std::uint32_t tick);
-void SendAck(std::uint32_t tick);
-bool AllHeld(std::uint32_t count);
+void SendAckNow(PeerIx px, std::uint32_t tick);
+void SendAck(PeerIx px, std::uint32_t tick);
+bool AllHeld(PeerIx px, std::uint32_t count);
 bool RttSpiked();
 double RttSpikeMs(std::int64_t tick);
 
@@ -2101,22 +2209,22 @@ struct SlackState {
 extern SlackState g_slack;
 int SlackTrip();
 InputPadState LinkPad(const InputPadState &pad);
-void SteamLinkLine(const char *what, std::uint32_t id);
-extern bool         g_star_blob;
-void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows = false);
-void SnapDeltasSkip(const char *when);
-void SnapBlob(std::size_t part, std::size_t parts, const unsigned char *data, std::size_t length, std::uint32_t mark = kSnapMark);
-int PieceOverdueMs();
-void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic = kChunkMagic);
-bool CatchOutHeld();
-void CatchSend();
+void SteamLinkLine(PeerIx px, const char *what, std::uint32_t id);
+void CatchBlob(const CatchRef &cx, PeerIx px, std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows = false);
+void SnapDeltasSkip(const CatchRef &cx, const char *when);
+void SnapBlob(const CatchRef &cx, PeerIx px, std::size_t part, std::size_t parts, const unsigned char *data, std::size_t length, std::uint32_t mark = kSnapMark);
+int PieceOverdueMs(PeerIx px);
+void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic = kChunkMagic);
+bool CatchOutHeld(const CatchRef &cx, PeerIx px);
+void CatchSend(const CatchRef &cx, PeerIx px);
+void RestartAskServe(const CatchRef &cx); // coop-v04-answered: (netplay_wire.cpp) a joiner's held ask for a fresh state set, taken once it can be
 void ApplyPrepareOnce();
-void SendAcksDue();
+void SendAcksDue(const CatchRef &cx, PeerIx from);
 bool      CatchReceiverOn();
 long long CatchReceiverPieceMs();                   // coop-small1 (below)
 void CatchReceiverStopAtExit();
-void ReceiveChunk(const Chunk &chunk);
-void ReceiveAck(const Ack &ack);
+void ReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk);
+void ReceiveAck(const CatchRef &cx, PeerIx px, const Ack &ack);
 
 // coop-joinbudget (her late floor join under 100 ms of lag, paced: 6.7 s black against Jep's 4.9 s budget): the host's
 // checkpoint came as her copy loaded its floor, one frame of some 1.3 s, and the game thread read nothing in it (3
@@ -2127,13 +2235,13 @@ void ReceiveAck(const Ack &ack);
 // touches only the socket, the queue and its own record of the blob's pieces; the game thread does all the rest, the pads
 // and the game state included, so the lockstep is the same. It stops once the catch-up is over; the game thread reads the
 // queue to its end before the socket again, so nothing is lost or reordered at either end. Direct links only (Steam's own
-// queue holds its messages). DC_NETPLAY_MUTATE=catch_receive_inline (twin): no thread, as before.
+// queue holds its messages).
 // coop-small1 (coop-offthread's open: "her parts all go and are acknowledged within ~170 ms, but his game thread takes them
 // 400-600 ms later"): the game thread read every piece the thread had read and acknowledged again, one datagram at a time
 // (13-26 us each quiet, some 400 us beside a busy PC), in Receive's passes of kReceivePassMs once a frame, so a whole part
 // waited 96-130 ms quiet, and up to some 900 ms under load, for the frames to get through its 2048 pieces. The thread puts a
 // catch-up blob together itself and queues it whole (one item, in its place among the datagrams: where its last piece came);
-// the game thread takes it in one (CatchReceiveWhole). DC_NETPLAY_MUTATE=rx_pieces_to_game (twin): each piece queued, as before.
+// the game thread takes it in one (CatchReceiveWhole).
 struct RxItem {
     std::vector<unsigned char> bytes; // a datagram as read; or, whole, a blob's bytes (the thread's own, moved: no copy)
     bool                       whole = false;
@@ -2153,6 +2261,7 @@ struct CatchReceiver {
     // acknowledgement wants them.
     std::uint32_t player = 0, session = 0, peer_session = 0;
     std::uint32_t peer_player = 0; // coop-foldlink: the link's peer, the pieces' sender (LinkPeerPlayer when the job is set)
+    PeerIx        peer = PeerIx::Zero(); // coop-peerargs: that peer, the thread's acks' (was the game thread's scope as it sent)
     std::uint32_t id = 0, done = 0, count = 0;
     std::uint32_t held[kChunks / 32] = {};
     std::uint32_t acks = 0, datagrams = 0;
@@ -2169,7 +2278,7 @@ struct CatchReceiver {
     std::uint32_t              wholes = 0, pieces_out = 0, part_out = 0;
 };
 extern CatchReceiver g_rx;
-void CatchReceiveWhole(RxItem &item);
+void CatchReceiveWhole(const CatchRef &cx, PeerIx px, RxItem &item);
 
 // coop-small1: a whole blob from the thread is not a datagram: it goes to g_rx_whole and ReceiveNext says kRxWholeGot.
 constexpr int kRxWholeGot = -2;
@@ -2187,19 +2296,20 @@ namespace netplay_internal {
 std::vector<unsigned char> TakeState(bool keep_stands = true);
 int PlaceNow(char *out, std::size_t size);
 void ZoneModeEnded();
-void TakeState(const std::vector<unsigned char> &state, bool own = false, bool raw_put = false);
+void TakeState(const std::vector<unsigned char> &state, bool own = false, bool raw_put = false, coop::TakeWhy why = coop::TakeWhy::CatchUp);
 // mainred-4: a resync's raw blocks (the host's, as it took the state), put as the mode ends, before its own resets (NetplayModeEnded)
 bool PutResyncRaw(const std::vector<unsigned char> &state);
-bool Resync();
+bool Resync(PeerIx px);
 extern int g_test_epoch;
 extern int g_test_epoch_resyncs;
 extern std::int64_t g_test_press_since;
+extern std::int64_t g_test_gate_put; // (coop-v04-apartback: NetplayTestGatePut)
+extern int          g_test_gate_epoch;
 extern std::int64_t g_test_press_start;
 extern std::int64_t g_test_press_adopt;
 extern std::string g_test_shot;
 extern long        g_test_series_frame;
 extern long        g_test_series_mark;
-extern bool        g_test_series_moved;
 extern long        g_test_series_count;
 extern long        g_test_series_from;
 extern std::int64_t g_shot_due;
@@ -2248,7 +2358,7 @@ void MesPresses();
 namespace netplay_internal {
 extern std::vector<NetCommand> g_command_queue;
 void CommandsEnd(bool closed); // coop-cmdqueue
-void CommandsLand();
+void CommandsLand(PeerIx px);
 
 // coop-stabfix1 (soak seed 1342, join: OUT OF SYNC at 660 on random and stages): the sender of a catch-up records a command
 // of its own on g_link.tick, which SoloTick has already moved on to the next tick as the game's step runs, and the joiner's
@@ -2264,8 +2374,8 @@ struct RecordedCommand {
     std::int64_t tick;
 };
 extern std::vector<RecordedCommand> g_recorded_commands;
-void ApplyCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
-void Route(bool presses_done = false); // (coop-join120b: the lockstep tick applies the test presses before its recordings)
+void ApplyCommand(const CatchRef &cx, PeerIx px, coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
+void Route(PeerIx px, bool presses_done = false); // (coop-join120b: the lockstep tick applies the test presses before its recordings)
 
 // DC_NETPLAY_TEST_PRESS_FRAMES=1 (load-input-drift): each button this copy's pad starts to press, with the frame it is
 // given to; a script's presses keep their spacing in frames whatever the delay did.
@@ -2290,7 +2400,6 @@ struct GlobalsDump {
 };
 extern GlobalsDump g_globals;
 void GlobalsDumpAfterLoad();
-void TownAgainFrame();
 void GlobalsDumpFrame();
 extern std::int64_t g_state_file_applied;
 extern bool g_building_started;
@@ -2301,12 +2410,12 @@ std::uint32_t TripChecksum();
 void TickTrace(std::int64_t tick, const char *kind);
 void SumLog(std::int64_t tick, std::uint32_t sum);
 void TestTickDump(std::int64_t tick, const char *how);
-void ApplyRecordedCommands(const char *where);
-void SoloTick();
+void ApplyRecordedCommands(PeerIx px, const char *where);
+void SoloTick(PeerIx px);
 void TripFrameStart();
 extern std::int64_t g_log_hold_tick, g_log_hold_by;
 void LogHoldEnd();
-bool PlaysOnToSplit();
+bool PlaysOnToSplit(PeerIx px);
 
 // coop-catchupdrop test hook (DC_NETPLAY_TEST_CATCH_GIVE_UP=P:MS[:N]): player P's copy gives its Nth catch-up (1: the
 // first) up MS ms after it began there (closes, as its quiet clock would after kLoadWaitMs), once a run; the copy that
@@ -2319,13 +2428,13 @@ struct CatchGiveUp {
     bool          log_from_set = false;
 };
 CatchGiveUp &GiveUpTest();
-bool PageDiffLink();
-void PageWhole();
+bool PageDiffLink(PeerIx px);
+void PageWhole(const CatchRef &cx);
 
-void SnapJobPoll();
-void SnapJobStart(const std::shared_ptr<SnapJob> &job);
-bool PageStep();
-bool CatchHostTick();
+void SnapJobPoll(const CatchRef &cx);
+void SnapJobStart(const CatchRef &cx, const std::shared_ptr<SnapJob> &job);
+bool PageStep(const CatchRef &cx);
+bool CatchHostTick(PeerIx px);
 // coop-onesender: what ServeArriver came to this tick.
 enum class Served {
     kOnTheWay,  // the place to land, the state set or its wait
@@ -2335,9 +2444,9 @@ enum class Served {
     kNoSet,     // no state set can be taken here
     kRefused,   // the arriver could not take the set
 };
-Served ServeArriver(const NetplayHello &hello, std::int64_t tick);
-bool   ServePadsDue(std::int64_t tick); // coop-onesender: the buttons pressed since: some due now
-bool   JoinNear(std::int64_t tick);     // coop-onesender: the arriver near enough for J
+Served ServeArriver(const CatchRef &cx, PeerIx px, const NetplayHello &hello, std::int64_t tick);
+bool   ServePadsDue(const CatchRef &cx, PeerIx px, std::int64_t tick); // coop-onesender: the buttons pressed since: some due now
+bool   JoinNear(const CatchRef &cx, std::int64_t tick);     // coop-onesender: the arriver near enough for J
 void StallWatchStart();
 
 struct StallWatchScope {
@@ -2347,19 +2456,19 @@ struct StallWatchScope {
     }
     ~StallWatchScope() { g_stall_watch.inside = false; }
 };
-bool CatchJoinTick();
+bool CatchJoinTick(PeerIx px);
 } // namespace netplay_internal
 bool NetplaySnapshotAvailable();
 bool NetplayPeerLinking();
-bool StarApplyWaits();
+bool StarApplyWaits(const CatchRef &cx);
 bool NetplayCatchingUp();
 extern int g_own_black_key;
 int OwnFloorKey();
 int OwnArrivalPhase();
 void FakeSteamPad();
 
-void NatSteamTick();
-void PunchLogTick();
+void NatSteamTick(PeerIx px);
+void PunchLogTick(PeerIx px);
 
 // coop-snapshot stage 4: the co-op modules' heap objects the snapshot carries beside the state set, by id: the partner's
 // camera (coop_camera.cpp; the lockstep's checksum reads its angle).
@@ -2388,12 +2497,11 @@ void OwnLookApplyBefore(); // coop-wave4 (coop_ownlook.cpp): the message look, e
 void OwnLookApplyAfter();
 void OwnLookFrame();
 } // namespace coop
-bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &why, std::size_t *regions, std::size_t *bytes);
-void StateSetAfterApply();
-void ForeignClutTestTick();
-void SnapFrameStart();
+bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &why, std::size_t *regions, std::size_t *bytes, coop::TakeWhy take);
+void StateSetAfterApply(const CatchRef &cx, PeerIx px, coop::TakeWhy take);
+void SnapFrameStart(const CatchRef &cx, PeerIx px);
 
-void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why, bool apart = false); // coop-six wave 4 (4f): wave 3's T9 (below), for StarJoinEnd
+void StarDrop(PeerIx px, coop::PlayerNum player, std::int64_t tick, const char *why, bool apart = false); // coop-six wave 4 (4f): wave 3's T9 (below), for StarJoinEnd
 namespace netplay_internal {
 
 void NatCodecCheck(); // coop-natcode (tests)
@@ -2403,6 +2511,16 @@ struct CatchCtx {
     Snap  s;
     Solo  so;
 };
+
+// coop-peerargs (fable-netreview row 5): the catch-up a function serves is its argument, never globals a caller swaps in (the old CatchScope
+// and StarJoinDatagram did; a call in the wrong scope served the wrong player's). The own lockstep's (RootCatch) or a star join's (its CatchCtx, star: true).
+struct CatchRef {
+    Catch &c;
+    Snap  &s;
+    Solo  &so;
+    bool   star; // a star join's (was g_star_blob)
+};
+CatchRef RootCatch(); // the own lockstep's (code that serves no join's catch-up)
 
 // How late a joiner's pads come: the tick they were last nearer, and how many ticks behind they were then.
 struct JoinLate {
@@ -2438,16 +2556,33 @@ bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame); // R1
 
 // The host, no join served and no load going: the first joiner waiting in T10's queue is taken at once (its load if it asks one, else its
 // star join), not at its next Hello (twice a second: four joins in turn lost up to 2 s that way, past the lobby 3+3's budget). One that
-// is gone or in the lockstep already leaves the queue. DC_NETPLAY_MUTATE=star_queue_by_hello (twin): at its next Hello, as before.
-bool JoinLoadHostAnswers(const NetplayHello &mine);
+// is gone or in the lockstep already leaves the queue.
+bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine);
 bool LoneHostLoads();   // coop-seattwo
 void JoinLoadStarTick(); // coop-seattwo
-NetplayHello HelloMake(bool fresh);
-void ServeFrameStart();
+NetplayHello HelloMake(const CatchRef &cx, PeerIx px, bool fresh);
+void ServeFrameStart(PeerIx px);
 extern bool g_state_load_pending;
 bool dc_coop_ring_chooser_up();
 void TestHostMenuFrame();
-void StateFileFrameStart();
+void StateFileFrameStart(PeerIx px);
+// coop-v04-steps (slice 1): a leave on this copy alone of a player gone from its link (netplay_link.cpp: Close, NetplayPeerGoneApart): the
+// site's facts its steps read. quit: their word they are gone (Quit: their member free), else a drop.
+struct AloneLeave {
+    const CatchRef *cx = nullptr;          // (the catch-up it serves; kept alive by the site across LeaveAlone)
+    PeerIx          px = PeerIx::Zero();   // the link whose player is gone (its hello: the notice's name)
+    const char     *why = "";
+    const char     *release_how = "";      // (a quit's member release, its log)
+    bool            opener = false;        // its opening ends here
+    bool            forget = false;        // its per-player tables (PlayerForget)
+    bool            seat = false;          // the host's lobby frees its seat
+    bool            seat_keep = true;      // (kept for its player to take back while free; a Quit Game's outright)
+    bool            apart_dropped = false; // the session Dropped from Apart (no link to close: NetplayPeerGoneApart)
+};
+void LeaveAlone(const AloneLeave &a, bool quit, std::uint8_t players, const char *site); // (players: bit player - 1; none: its session alone)
+// coop-v04-steps (slice 4, netplay_link.cpp): the host's link of a joiner past the pair as a return (ReturnPart::StarLinks): the peer's
+// session, and by its site the player's seat (seat_player, 0 none), its quit forgotten and its split pane back.
+void LinkReturnStar(PeerIx px, int player, int seat_player, bool quit_back, bool pane, const char *site);
 } // namespace netplay_internal
 bool NetplayStateFileLoaded();
 bool NetplayStateFileChecked();
@@ -2456,10 +2591,10 @@ extern std::string                           g_title_note;
 extern std::chrono::steady_clock::time_point g_title_note_until;
 void ApplyQuit(coop::PlayerNum player, const NetCommand &, std::int64_t tick);
 extern std::uint8_t g_quit_out; // coop-quitgone (netplay_hold.cpp)
-void ReleaseGoneMember(coop::PlayerNum player, const char *how); // coop-quitgone (netplay_hold.cpp)
+void ReleaseGoneMember(const CatchRef &cx, coop::PlayerNum player, const char *how); // coop-quitgone (netplay_hold.cpp)
 extern bool g_quit_at_title_due;
 void QuitAtTitleTick();
-void JoinCancelTick();
+void JoinCancelTick(PeerIx px);
 void NatLostTick();
 
 // coop-falsedrop (a landing's 17 copies at once: copy A dropped copy B at tick 181 while B's game was held by its state set's
@@ -2482,19 +2617,20 @@ struct LinkCheck {
     std::chrono::steady_clock::time_point next{}, heard_at{}, began{};
 };
 // probes false (coop-hostsilent: a copy apart from a silent host, its link down): no probe sent, its Hellos the probe; the rest alike.
-bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, bool probes = true);
+bool LinkedCheckIn(PeerIx px, LinkCheck &c, std::int64_t tick, long long quiet, int after, bool probes = true);
 
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,
 // its silence and the check-in's probes, as the one peer's are below). True when one is gone (the set changed: look again).
-bool HoldAllowed(coop::PlayerNum player, std::int64_t tick);                                          // coop-dropfreeze (below)
+bool HoldAllowed(PeerIx px, coop::PlayerNum player, std::int64_t tick);                                          // coop-dropfreeze (below)
 void HoldBegin(coop::PlayerNum player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1, long long talking_ms = -1,
                long long own_paused_ms = 0); // (below; v03pt2 G9e: own_paused_ms, this copy's own pauses in the wait)
-bool PeerLoading();
+bool PeerLoading(PeerIx px);
 long long HeardQuietMs(std::chrono::steady_clock::time_point since, std::chrono::steady_clock::time_point now);
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks);
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers];
 extern std::int64_t g_test_command_placed_tick;
 void FreezeTest(std::int64_t tick);
+void HubFreezeTest(); // coop-v04-relay (DC_NETPLAY_TEST_FREEZE=hub:MS, from Receive)
 constexpr int kHoldWires = 40;
 #pragma pack(push, 1)
 struct HoldWire {
@@ -2545,21 +2681,21 @@ void HoldReset();
 bool HostHolds(coop::MaybePlayer player, std::int64_t tick);
 std::uint32_t HostHave(coop::MaybePlayer player);
 void HoldBeat();
-void HostHasHeard(std::uint32_t have, std::uint16_t silence_ms);
-// coop-silencehold: a datagram of the link's came from the copy in scope (before its word_at moves); that copy's silence time now; a link's start
-void SilenceGapNote(std::chrono::steady_clock::time_point now);
-int  SilenceHoldMs();
-void SilenceGapReset();
-void SilenceSay();
+void HostHasHeard(const CatchRef &cx, PeerIx px, std::uint32_t have, std::uint16_t silence_ms);
+// coop-silencehold: a datagram of px's link came (before its word_at moves); px's silence time now; a link's start; a hold's or apart's log line
+void SilenceGapNote(PeerIx px, std::chrono::steady_clock::time_point now);
+int  SilenceHoldMs(PeerIx px);
+void SilenceGapReset(PeerIx px);
+void SilenceSay(PeerIx px);
 bool HostHasBehind();
-bool HoldWordDue(std::int64_t tick);
+bool HoldWordDue(PeerIx px, std::int64_t tick);
 InputPadState HoldPadOf(const Entry &entry);
 void HoldRecordPlayed(std::int64_t tick, std::uint8_t copies, const NetCommand *commands);
-bool HoldsTick(std::int64_t tick);
+bool HoldsTick(PeerIx px, std::int64_t tick);
 void HoldsServe();
 void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int from);
 bool HeldSkipsInput(std::int64_t frame);
-bool HeldTick(std::int64_t tick, bool &link_down);
+bool HeldTick(PeerIx px, std::int64_t tick, bool &link_down);
 const PlayedTick *HeldPlayed(std::int64_t tick);
 bool NetplayHeldReplaying();
 void NetplayTiming(const char *what);
@@ -2576,7 +2712,7 @@ void NetplayResyncEntranceMerge(bool merge);
 int MarkFloorScenesSeen(int map, int up_to);
 bool NetplayLinkedByCatchup();
 bool NetplayCatchupSetting();
-bool NetplayArrivalHold();
+bool NetplayArrivalHold(PeerIx px);
 void NetplayGoToFloor(int map, int floor);
 void NetplayGoToTown(int map);
 void NetplayStopThreads();
@@ -2620,8 +2756,8 @@ const char *NetplayTitleNote();
 namespace netplay_internal {
 extern dc::platform::Config g_shared;
 } // namespace netplay_internal
-void NetplayProfileNameTick(std::int64_t tick);
-void NetplayOwnOptionsTick(std::int64_t tick);
+void NetplayProfileNameTick(PeerIx px, std::int64_t tick);
+void NetplayOwnOptionsTick(PeerIx px, std::int64_t tick);
 void NetplaySharedSettingsLinked();
 void NetplaySharedSettingsEnded();
 void NetplayAdoptSession(bool on);

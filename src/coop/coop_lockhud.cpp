@@ -93,14 +93,14 @@ void LockHudLog() {
     std::printf("coop-lockhud: player %d hud name %d bar %d, corners p1 %d p%d %d, preview %d (p1 lock %d, p%d lock %d); colours bar %s, "
                 "corners p1 %s p%d %s\n",
                 coop::LinkPlayer().n(), s.name, s.bar, s.player_marker, TestJoinerPlayer(), s.partner_marker, s.preview, lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
-                TestJoinerPlayer(), (int) CurCombat().lock, s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
+                TestJoinerPlayer(), (int) CurLock(), s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
                 TestJoinerPlayer(), s.partner_marker < 0 ? "-" : s.partner_teal ? "teal" : "retail");
 }
 
 // The partner's lock's name and bar where setTargetCursor puts the player's: the name 10 above the lock-on point, the
 // bar 42 pixels under it.
 void DrawPartnerName() {
-    int lock = CurCombat().lock;
+    int lock = CurLock();
 
     if (lock < 0 || NowMonstorUnit == nullptr) {
         return;
@@ -142,8 +142,7 @@ void DrawPartnerName() {
     const spRGBA    low = ELife1;
     const spRGBA    high = ELife2;
     // Jep 11-09: a monster's life is not a player's, so the bar is retail's colour for both players on both copies; only the corners
-    // are the player's colour. DC_COOP_MUTATE=barcolour (twin): her lock's bar teal, as coop-lockcolour had it.
-    const bool      teal = LockHudP2Teal() && Mutated("barcolour");
+    // are the player's colour.
 
     EnemyLifeGage.life_max = monster.max_hp;
     EnemyLifeGage.life = monster.hp;
@@ -152,15 +151,10 @@ void DrawPartnerName() {
     EnemyLifeGage.on = 1;
     EnemyLifeGage.draw = player.draw;
 
-    if (teal) {
-        ELife1 = kTealLow;
-        ELife2 = kTealHigh;
-    }
-
     if (EnemyLifeGage.draw != 0) {
         DrawTargetLife();
         g.shown.bar = lock;
-        g.shown.bar_teal = teal;
+        g.shown.bar_teal = false;
     }
 
     EnemyLifeGage = player;
@@ -297,7 +291,7 @@ void DrawLockCorners(float *world, float width, float height, int alpha, coop::M
 
     // Untinted is 0x80 grey, what the alpha-only set2DSprite draws with.
     const bool          tinted = player.joiner(); // (player 1 untinted)
-    const PlayerRgb     colour = PlayerColour(player.n()); // coop-six: the one table (player 2's: kTealHigh's)
+    const PlayerRgb     colour = PlayerColour(player); // coop-six: the one table (player 2's: kTealHigh's)
     const unsigned char red = tinted ? colour.r : 0x80;
     const unsigned char green = tinted ? colour.g : 0x80;
     const unsigned char blue = tinted ? colour.b : 0x80;

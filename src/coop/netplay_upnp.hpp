@@ -14,8 +14,7 @@
 // takes only permanent leases (error 725) gets one, re-added every half hour, and the copy removes it when it quits.
 //
 // Tests: DC_NETPLAY_UPNP_SSDP=address:port sends the M-SEARCH there (qa\relay\upnp_mock.py) instead of the multicast
-// group; DC_NETPLAY_UPNP_LEASE_S sets the lease. Twins: DC_NETPLAY_MUTATE=upnp_no_renew (never renewed),
-// upnp_no_remove (left on the router at exit), upnp_ignore_forward (a port forwarded by hand not read).
+// group; DC_NETPLAY_UPNP_LEASE_S sets the lease.
 
 // Starts the mapping of UDP port (this PC's) once, in the background; a second call does nothing.
 void NetUpnpStart(int port);

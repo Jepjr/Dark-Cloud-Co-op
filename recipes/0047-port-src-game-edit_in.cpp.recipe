@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to a5b576a74ffef64b895405fbb4c00833e83e0112
+to 7c7c6d6a124869f16086dbe3a02e466a4fd794cd
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -608,7 +608,7 @@ to a5b576a74ffef64b895405fbb4c00833e83e0112
 @@ -1295,1 +1769,1
 - 0e3fc2716e5349bb
 +    if (coop::CameraOn(0, GamePad.On(PAD_L1), coop::kCameraL1) != 0) {
-@@ -1473,0 +1948,180
+@@ -1473,0 +1948,198
 +// coop-inbuild: the interior's camera markers as SetCameraPos reads them (up to eight, in its order), for player 2's own
 +// camera indoors; SetCameraPos's own state (active_camera, camera_change_count) is left alone.
 +int InteriorCameras(INTERIOR_CAMERA *cameras) {
@@ -724,6 +724,24 @@ to a5b576a74ffef64b895405fbb4c00833e83e0112
 +    return false;
 +}
 +
++// v0.4 item 14: every door's landing spot in the room, where GetMapJumpPos puts one who comes in by it (the room's own data, every copy
++// alike); returns how many (at most `most`).
++int EdInLandings(float (*out)[3], int most) {
++    EPARTS_FUNC_DATA *point = func_point;
++    int               count = 0;
++
++    for (int i = 0; i < func_num && count < most; i++, point++) {
+=1321 e5376d11c9eb2d5e
++            out[count][0] = point->position[0];
++            out[count][1] = point->position[1];
++            out[count][2] = point->position[2];
++            count++;
++        }
++    }
++
++    return count;
++}
++
 +// coop-p2doors: DC_COOP_DEBUG, every door of the room once (where SearchMapJump finds it, its facing and link).
 +void EdInDoorsLog() {
 +    EPARTS_FUNC_DATA *point = func_point;
@@ -789,7 +807,7 @@ to a5b576a74ffef64b895405fbb4c00833e83e0112
 +
 +namespace {
 +
-@@ -2181,0 +2836,5
+@@ -2181,0 +2854,5
 +// coop-wave3 test hook (coop_camera.cpp's camera scramble): the room's own follow camera.
 +CCameraFollow *CoopRoomCamera() {
 +    return &EdIn_MainCamera;

@@ -6,6 +6,8 @@
 // wish, written through SetPick alone: her member first, then the body's wish; a role swap sets the body alone (SetPartnerBody).
 #pragma once
 
+#include "coop/player_no.hpp"
+
 namespace coop {
 
 // Why a member is written: the log's word, and the refusal rule's exemptions.
@@ -34,10 +36,10 @@ int ShownMember(int player);
 // v0.3 playtest 2 (G2 round 3, Jep 11-30; same rules for players 1-6, R3 S11's who-is-resident): the member player's body is on this
 // copy now: the resident's (the game's player here: ResidentPlayer()) from the game's globals (cur_chara), every other player's from its
 // own body slot (whether it is down: coop_player's DownOf, the same rule). Not "player 1 by number": player 1 is a body on a copy whose resident is another
-// (her copy apart, a group led by player 2, her floor's scene). DC_COOP_MUTATE=body_member_player1 (twin): player 1 the globals' by
-// number, as before.
+// (her copy apart, a group led by player 2, her floor's scene).
 bool BodyIsGlobals(int player); // (whether player is the one whose body is the game's globals here: the resident)
 int  BodyMember(int player);
+int  BodyMember(coop::MaybePlayer player);
 
 // Whether player may take chara for why: no other player holds it, or why is one the rule exempts (a trade, a floor's rule,
 // another copy's word, a load, a test hook).
@@ -85,7 +87,7 @@ void SetPartnerBody(int chara);
 // coop-memberstage4 (item 3): apart, another copy's presence names its player's member (player 1-based, member -1 none): written
 // to Members as its word (why net) when it differs, so a member changed apart reaches every copy (its asks, the floor fences'
 // holder, the merge's state set). This copy's own player is never moved by it: a word naming his member is an older one (a
-// presence sent before a trade's apply), kept out, said once. DC_COOP_MUTATE=heard_member_unwritten (twin): heard, not written.
+// presence sent before a trade's apply), kept out, said once.
 void MembersHeard(int player, int member);
 
 // The picker's side of a refusal: the refuse sound on their screen.
@@ -99,7 +101,6 @@ void MembersSelfTest();
 // they were. With DC_COOP_TEST_MEMBERS it is said, so a log's play-back starts again from them.
 void MembersStateSetApplied();
 
-// DC_COOP_MUTATE=member_dup (t-memberowner's twin): the invariant broken on purpose, a member written beside the rule.
 void MemberBreakForTest(int player, int chara);
 
 } // namespace coop

@@ -1,5 +1,6 @@
 // netplay_hold.cpp: drops and holds: a quit, the link's check-ins, a dropped seat and the host's hold of a silent copy.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
+#include "coop/coop_steps.hpp" // coop-v04-steps
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
@@ -11,7 +12,7 @@ COOP_LOCAL(g_sessions_over, "this copy's link: how many of its sessions are over
 // times): what belongs to one session ends with it, all of it here, so the next one starts as at this copy's boot. The friend's copy still said
 // it had loaded in from the host's game (g_joinload) and had linked before (g_links_up), so its next join asked for nothing. The link's record
 // (g_link) holds whatever else a session knows: a new field needs no line here. DC_NETPLAY_MUTATE=session_kept (twin): kept, as before.
-void SessionForget() {
+void SessionForget(PeerIx px) {
     if (g_links_up > 0) {
         g_sessions_over++;
     }
@@ -28,7 +29,6 @@ void SessionForget() {
     fresh->epoch = g_link.epoch; // (the log's clock)
     fresh->diag = g_link.diag;
     fresh->dead = g_link.dead;   // (a refused join's, till the next one: NetplayTick)
-    fresh->cur_peer = g_link.cur_peer; // (its scope's)
     fresh->session = NewSession();
     g_link = std::move(*fresh);
 
@@ -75,9 +75,9 @@ void JoinReset(const char *how, const char *note) {
     g_join_peer.clear();
 }
 
-void JoinGiveUp(const char *how, const char *note) {
+void JoinGiveUp(PeerIx px, const char *how, const char *note) {
     JoinReset(how, note);
-    SessionForget();
+    SessionForget(px);
 }
 
 // coop-quittitle (Jep's rule, 2026-11-10): Quit Game from the in-game menu is a command (kCmdQuit) every linked copy applies on
@@ -93,7 +93,7 @@ COOP_LOCAL(g_quit_out, "the link's machinery: the players who quit (a command ev
 
 void ApplyQuit(coop::PlayerNum player, const NetCommand &, std::int64_t tick) {
     const coop::PlayerNum local = g_link.player.or_host(); // (no link: the game's own player 1, as before)
-    const bool ends = (player == coop::kHost && !NetplayMutated("quit_host_alone")) || NetplayMutated("quit_ends_all");
+    const bool ends = (player == coop::kHost && !NetplayMutated("quit_host_alone"));
 
     if (ends) {
         std::fprintf(stderr, "netplay: quit: %s (player %d) quit at link tick %lld: the session ends for every player; this copy (player %d) goes to the title\n",
@@ -147,7 +147,7 @@ bool NetplayLinkGone(coop::MaybePlayer player) {
 // coop-quitgone: player p (2-6) said they are gone (their Quit Game, or their Leave): their member is free for the others to pick (Jep: "Ruby is
 // taken" otherwise), their pick none. Called where every copy left does it alike: a pair's host alone (Close), the lockstep's own change of the
 // copies (MembersCommandApply), a copy alone apart (NetplayPeerGoneApart). DC_NETPLAY_MUTATE=quit_member_kept (twin): kept, as before.
-void ReleaseGoneMember(coop::PlayerNum player, const char *how) {
+void ReleaseGoneMember(const CatchRef &cx, coop::PlayerNum player, const char *how) {
     coop::PresentPlayerGone(player.n(), how); // coop-v03pt2-chests2: their opening ends with them (before their member goes)
     if (player.host() || NetplayMutated("quit_member_kept")) {
         return;
@@ -167,19 +167,19 @@ void ReleaseGoneMember(coop::PlayerNum player, const char *how) {
 
 // coop-hostquit: netplay.hpp. The host's quit as Close takes a Leave that says it ended the session (kLeaveEnded); another
 // player's as Close takes a Leave or a drop: the notice, and this copy plays on alone, the pair as a dropped link leaves it.
-void NetplayPeerLeftWord(coop::MaybePlayer player, int ended) {
+void NetplayPeerLeftWord(PeerIx px, coop::MaybePlayer player, int ended) {
     // sixlint: the link's other end (a link joins two copies)
-    if (!g_link.up || player != LinkPeerPlayer() || LinkPeer().peer_left) {
+    if (!g_link.up || player != LinkPeerPlayer(px) || LinkPeer(px).peer_left) {
         return;
     }
-    LinkPeer().peer_left = true;
-    LinkPeer().peer_ended = ended == 1 && player == coop::kHost;
-    LinkPeer().peer_ending = ended == 2 && player == coop::kHost; // coop-apartending: as its Leave's kLeaveEnding
+    LinkPeer(px).peer_left = true;
+    LinkPeer(px).peer_ended = ended == 1 && player == coop::kHost;
+    LinkPeer(px).peer_ending = ended == 2 && player == coop::kHost; // coop-apartending: as its Leave's kLeaveEnding
     std::fprintf(stderr, "netplay: player %d's leaving heard on the worlds channel at tick %lld: taken as its Leave\n", player.n(), (long long) g_link.tick);
     std::fflush(stderr);
 }
 
-void NetplayPeerQuitApart(coop::MaybePlayer player, int ended, const char *why) {
+void NetplayPeerQuitApart(PeerIx px, coop::MaybePlayer player, int ended, const char *why) {
     // coop-apartending (the handoff of 11-21, from coop-savelocal): the host's game reached the ending while this copy was apart (another
     // zone). Apart, only the worlds channel crosses, and his leaving's word said a Quit Game (ended 1): this copy went to its title with
     // "The host quit", no ending save screen of its own. Now his ending says so (2) and this copy goes to its own ending save screen
@@ -210,40 +210,38 @@ void NetplayPeerQuitApart(coop::MaybePlayer player, int ended, const char *why) 
         std::fflush(stderr);
         return;
     }
-    NetplayPeerGoneApart(player, why);
+    NetplayPeerGoneApart(px, player, why);
 }
 
-void NetplayPeerGoneApart(coop::MaybePlayer player, const char *why) {
+void NetplayPeerGoneApart(PeerIx px, coop::MaybePlayer player, const char *why) {
     if (g_link.up) {
         return;
     }
     // coop-quitgone (the same rules as beside him, Close and ApplyQuit): their seat freed on the host (outright for a Quit Game, else kept for
     // them to take back), and a player who said they left (quit or closed) is gone: member free. This copy plays alone here (no link).
     // DC_NETPLAY_MUTATE=apart_gone_kept (twin): neither, as before.
-    if (!NetplayMutated("apart_gone_kept")) {
+    // coop-v04-steps (slice 1): one leave on this copy alone (LeaveAlone: its member, seat, forget and notice steps).
+    // (slice 5: its session Dropped is that leave's Session step, AloneSession; a word that names no player: the session alone)
+    {
+        const bool kept = NetplayMutated("apart_gone_kept");
         const bool quit = std::strcmp(why, "quit their game") == 0;
+        const CatchRef root = RootCatch();
+        AloneLeave a;
 
-        if (quit || std::strcmp(why, "closed their game") == 0) {
-            g_quit_out |= CopyBit(player.get());
-            if (const coop::MaybePlayer p = player; p.has()) {
-                ReleaseGoneMember(p.get(), why);
-            }
-        }
-        if (g_link.player.host()) {
-            coop::lobby::SeatFreed(player.n(), !quit, why);
-        }
+        a.cx = &root;
+        a.px = px;
+        a.why = why;
+        a.release_how = why;
+        a.forget = true; // (coop-rejoin: a joiner's)
+        a.seat = !kept;
+        a.seat_keep = !quit;
+        a.apart_dropped = true;
+        LeaveAlone(a, player.has() && !kept && (quit || std::strcmp(why, "closed their game") == 0), player.has() ? CopyBit(player.get()) : (std::uint8_t) 0,
+                   "NetplayPeerGoneApart");
     }
-    if (player.joiner()) {
-        coop::PlayerForget(player.get()); // coop-rejoin
-    }
-    SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
-    SplitPlayerGone(player.n(), why, LinkPeer().peer_left); // coop-splitscreen
     std::fprintf(stderr, "netplay: apart: player %d left (%s) %lld ticks after the split, the link's last tick %lld; this copy plays on alone and waits for player %d\n",
                  player.n(), why, CoopWorldsApartTicks(), (long long) g_link.tick, player.n());
     std::fflush(stderr);
-    if (NetSessionNow() == NetSession::Apart) {
-        NetSessionTo(NetSession::Dropped, why);
-    }
     CoopWorldsPeerGone();
 }
 
@@ -281,26 +279,24 @@ void QuitAtTitleTick() {
 // still a listening player 2 that picked Join, and her Circle or Triangle in her own town menu gave the join up: her copy then
 // hosted alone as player 1 and never merged again. coop-session: the session says so (Joining, never linked).
 // Her apart presses in tests (DC_WORLDS_TEST_APART_PRESS_P2) come in as her controller's (CoopWorldsTestPadButtons, 0 otherwise).
-// DC_NETPLAY_MUTATE=cancel_apart (twin): any listening join, as before.
 // coop-lobbyleave (LAN pack 8, 2026-11-04): nor in a host's lobby (coop_lobby.hpp GuestIn), whose link comes up only at the
 // host's start: his Circle there is the lobby's (its Leave? question), and only a Yes there leaves (NetplayLobbyLeaveJoin).
-// The friend's Circle gave the join up unseen and the host dropped his seat 10 s later. DC_NETPLAY_MUTATE=lobby_cancel
-// (l-lobby -Case guest-pad's twin): cancelled in the lobby too, as before.
-void JoinCancelTick() {
+// The friend's Circle gave the join up unseen and the host dropped his seat 10 s later.
+void JoinCancelTick(PeerIx px) {
     COOP_LOCAL_FN(own) static std::uint16_t last = 0;
-    const std::uint16_t  buttons = (std::uint16_t) (OwnInput(2).buttons | CoopWorldsTestPadButtons());
+    const std::uint16_t  buttons = (std::uint16_t) (OwnInput(RootCatch(), 2).buttons | CoopWorldsTestPadButtons());
     const std::uint16_t  down = buttons & ~last;
 
     last = buttons;
-    if (!JoinMenu() || !g_join_picked || !g_link.started || g_link.up || !g_link.listening || g_role != 2 || g_catch.active ||
-        (NetSessionNow() != NetSession::Joining && !NetplayMutated("cancel_apart") && !NetSessionOff()) || (down & (kInputCircle | kInputTriangle)) == 0 ||
-        NetplayMutated("join_no_cancel") || (coop::lobby::GuestIn() && !NetplayMutated("lobby_cancel"))) {
+    if (!JoinMenu() || !g_join_picked || !g_link.started || g_link.up || !g_link.listening || g_role != 2 || RootCatch().c.active ||
+        (NetSessionNow() != NetSession::Joining) || (down & (kInputCircle | kInputTriangle)) == 0 ||
+        coop::lobby::GuestIn()) {
         return;
     }
     // coop-p2boot (Jep's rc3 playtest 11-13): the lobby's handed window is the seat itself, not a join its player picked: her
     // Circle there gave the join up and left her window on a title that takes none of her presses (the lobby's Quit or P1's
-    // Quit Game ends the seat). DC_NETPLAY_MUTATE=handed_live_title (twin): cancelled, as before.
-    if (HandedWindow() && !NetplayMutated("handed_live_title")) {
+    // Quit Game ends the seat).
+    if (HandedWindow()) {
         COOP_LOCAL_FN(log) static bool said = false;
 
         if (!said) {
@@ -309,23 +305,15 @@ void JoinCancelTick() {
         }
         return;
     }
-    JoinGiveUp("cancelled", nullptr);
+    JoinGiveUp(px, "cancelled", nullptr);
 }
 
 // coop-natonly: a NAT join's guest (code or Steam) whose direct link dropped and which has heard nothing at all from the
 // host for 30 s: the host is gone or the way is shut (a network change). It keeps saying Hello (the host may come back), and
 // says so on screen, again each minute, rather than linking by Steam (Jep, 2026-10-29: Steam is the NAT handoff only).
 // Test hook DC_NETPLAY_TEST_NAT_CUT=T: every datagram dropped from link tick T on (NetSocketTestCut).
-// DC_NETPLAY_MUTATE=nat_lost_silent (twin): no note, as before.
 void NatLostTick() {
-    static const int cut_at = TestEnvInt("DC_NETPLAY_TEST_NAT_CUT", -1);
     COOP_LOCAL_FN(test) static bool      cut = false;
-
-    if (cut_at >= 0 && !cut && g_link.up && g_link.tick >= cut_at) {
-        cut = true;
-        NetSocketTestCut();
-        std::fprintf(stderr, "netplay: test: NAT cut at link tick %lld: every datagram dropped from now on\n", (long long) g_link.tick);
-    }
 
     COOP_LOCAL_FN(own) static long long                             heard_was = -1;
     COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point heard_at{}, next_note{};
@@ -333,7 +321,7 @@ void NatLostTick() {
     const char                                  *from = "";
     const auto                                   now = std::chrono::steady_clock::now();
 
-    if ((g_nat != 2 && g_nat != 4) || g_role != 2 || g_links_up == 0 || g_link.up || NetplayMutated("nat_lost_silent")) {
+    if ((g_nat != 2 && g_nat != 4) || g_role != 2 || g_links_up == 0 || g_link.up) {
         heard_was = -1;
         return;
     }
@@ -359,9 +347,9 @@ constexpr int kCheckGapMs[kCheckProbes] = {500, 1000, 2000, 4000, 2000}; // afte
 constexpr int kCheckUnknownSilentMs = 30000;
 
 // True: the other copy is gone (said why). quiet: ms since its last word (a datagram of the link's, or its Busy).
-bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, bool probes) {
+bool LinkedCheckIn(PeerIx px, LinkCheck &c, std::int64_t tick, long long quiet, int after, bool probes) {
     // sixlint: the link's other end (a link joins two copies)
-    const int  other = LinkPeerPlayer().n();
+    const int  other = LinkPeerPlayer(px).n();
     const auto now = std::chrono::steady_clock::now();
     const auto since = [&](std::chrono::steady_clock::time_point at) {
         return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - at).count();
@@ -376,15 +364,15 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, 
         return false;
     }
     if (c.probes == 0 && c.rounds == 0) {
-        NetSocketPeerTransportOf(LinkSocketPeer(), c.resets, c.heard);
+        NetSocketPeerTransportOf(px.k(), c.resets, c.heard);
         c.began = now;
         c.heard_at = now - std::chrono::milliseconds(quiet);
         c.next = now;
         std::fprintf(stderr, "netplay: player %d not heard for %lld ms in the wait for its tick %lld: checking in\n", other, quiet, (long long) tick);
     }
-    if (LinkPeer().peer_hello.session != 0 && LinkPeer().peer_hello.session != LinkPeer().last_peer_session) {
+    if (LinkPeer(px).peer_hello.session != 0 && LinkPeer(px).peer_hello.session != LinkPeer(px).last_peer_session) {
         std::fprintf(stderr, "netplay: player %d's Hellos say a new session (%08x, the link's %08x): its side of the link closed: gone\n", other,
-                     (unsigned) LinkPeer().peer_hello.session, (unsigned) LinkPeer().last_peer_session);
+                     (unsigned) LinkPeer(px).peer_hello.session, (unsigned) LinkPeer(px).last_peer_session);
         return true;
     }
     if (now < c.next) {
@@ -392,8 +380,8 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, 
     }
     if (c.probes < kCheckProbes) {
         if (probes) {
-            CatchSend();
-            Send();
+            CatchSend(RootCatch(), px);
+            Send(RootCatch(), px);
         }
         c.next = now + std::chrono::milliseconds(kCheckGapMs[c.probes]);
         c.probes++;
@@ -402,7 +390,7 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, 
 
     // Every probe unanswered: what the transport says.
     long long  resets = 0, heard = 0;
-    const int  steam = NetSocketPeerTransportOf(LinkSocketPeer(), resets, heard);
+    const int  steam = NetSocketPeerTransportOf(px.k(), resets, heard);
     const bool reset = resets > c.resets;
 
     if (heard != c.heard) {
@@ -434,8 +422,8 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, 
     c.probes = 1; // (that round's first probe counts as sent now: the gaps go on from the longest)
     c.next = now + std::chrono::milliseconds(kCheckGapMs[kCheckProbes - 2]);
     if (probes) {
-        CatchSend();
-        Send();
+        CatchSend(RootCatch(), px);
+        Send(RootCatch(), px);
     }
     return false;
 }
@@ -459,13 +447,14 @@ COOP_LOCAL(g_apart_silent, "this copy's link: the host: the players out of its l
 // coop-hostsilent (netfail R1): apart, the player's own copy plays on apart (it went on alone through a silence of the host's: its Hellos came
 // under a session of its own): out of the lockstep as a drop is, but nobody is named gone (no notice, its seat and peer kept), and it is a
 // player apart from the host's group (star_left), taken back by the star's way back (StarBack) once it is in the group's place.
-void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why, bool apart) {
+void StarDrop(PeerIx px, coop::PlayerNum player, std::int64_t tick, const char *why, bool apart) { // (px: the peer its caller serves; the twin's Close)
     if (NetplayMutated("star_drop_ends_link")) {
-        Close("a joiner of the star is gone (star_drop_ends_link)");
+        Close(RootCatch(), px, "a joiner of the star is gone (star_drop_ends_link)");
         return;
     }
     int                k = PeerOfPlayer(player);
     const std::uint8_t left = (std::uint8_t) (CopiesAt(tick) & ~CopyBit(player));
+    const bool         said_leave = k >= 0 && g_link.peers[k].peer_left; // (coop-v04-quitack: its own word, not a drop found by the check-in)
 
     HoldDropBegin(player, tick);
     // coop-stardropnotice: not apart, the player is gone: the command says so, and every copy that stays (this one too) names it on the
@@ -493,14 +482,14 @@ void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why, bool a
         return;
     }
     if (k > 0) {
-        NetSocketForgetPeer(k);
+        NetSocketForgetPeer(k, said_leave);
         g_link.peers[k] = Peer{};
     }
     coop::lobby::SeatFreed(player.n(), true, why); // coop-playseatfree: its seat free again (its owner may take it back while free)
 }
 // coop-talkhold: the copy in scope (LinkPeer) is loading: its Busy is fresh and does not say its game waits on the link.
-bool PeerLoading() {
-    return std::chrono::steady_clock::now() - LinkPeer().peer_busy_at < std::chrono::milliseconds(500) && !LinkPeer().busy_waiting;
+bool PeerLoading(PeerIx px) {
+    return std::chrono::steady_clock::now() - LinkPeer(px).peer_busy_at < std::chrono::milliseconds(500) && !LinkPeer(px).busy_waiting;
 }
 // coop-r3-holdrace: how long since this copy has heard nothing, as far as it knows: up to its last receive pass that emptied the socket
 // (heard_all_at), never past it. The host's own stall (a slow datagram's handling, then the pass cut at kReceivePassMs with the rest
@@ -529,19 +518,19 @@ constexpr int kSilenceLearnMs = 3000, kSilenceBlockMs = 5000, kStaleFloorMs = 60
 
 // What a silence seen on one copy may be shorter by than the same one seen on the other: the link's longest ordinary gap, with room
 // (350 at most: kHoldAfterMs less kHaveStaleMs, the allowance at the top as before).
-static int SilenceAllowMs() {
-    return std::clamp(std::max(LinkPeer().gap_now_ms, LinkPeer().gap_before_ms) + 30, 50, 350);
+static int SilenceAllowMs(PeerIx px) {
+    return std::clamp(std::max(LinkPeer(px).gap_now_ms, LinkPeer(px).gap_before_ms) + 30, 50, 350);
 }
 
-void SilenceGapReset() {
-    Peer &p = LinkPeer();
+void SilenceGapReset(PeerIx px) {
+    Peer &p = LinkPeer(px);
 
     p.gap_now_ms = p.gap_before_ms = p.silence_said_ms = 0;
     p.gap_block_at = p.gap_since = {};
 }
 
-void SilenceGapNote(std::chrono::steady_clock::time_point now) {
-    Peer &p = LinkPeer();
+void SilenceGapNote(PeerIx px, std::chrono::steady_clock::time_point now) {
+    Peer &p = LinkPeer(px);
 
     if (!g_link.up || p.word_at == std::chrono::steady_clock::time_point{}) {
         p.gap_block_at = p.gap_since = now; // (the link's first word: gaps count from here)
@@ -558,7 +547,7 @@ void SilenceGapNote(std::chrono::steady_clock::time_point now) {
     // (The log names each link's time once it is learned and, at a block's turn, whenever it has moved 20 ms: a playtest's log shows a link's
     // time without a hold, and the rows read it.)
     if ((turned || p.silence_said_ms == 0) && now - p.gap_since >= std::chrono::milliseconds(kSilenceLearnMs) && p.rtt_avg_ms >= 0.0) {
-        const int time = SilenceHoldMs();
+        const int time = SilenceHoldMs(px);
 
         if (time - p.silence_said_ms >= 20 || p.silence_said_ms - time >= 20) {
             p.silence_said_ms = time;
@@ -573,8 +562,8 @@ void SilenceGapNote(std::chrono::steady_clock::time_point now) {
     p.gap_now_ms = std::max(p.gap_now_ms, gap);
 }
 
-int SilenceHoldMs() {
-    const Peer &p = LinkPeer();
+int SilenceHoldMs(PeerIx px) {
+    const Peer &p = LinkPeer(px);
     const auto  now = std::chrono::steady_clock::now();
 
     if (NetplayMutated("silence_hold_750") || p.gap_since == std::chrono::steady_clock::time_point{} || p.rtt_avg_ms < 0.0 ||
@@ -585,16 +574,16 @@ int SilenceHoldMs() {
     // (The stale-word bound that follows this time, HostHasHeard, must stay over the link's round trip: a joiner stopped by it makes the host wait,
     // the host's word then stands still a round trip later and stops the joiner again. The first cut, 150 ms on every link: a 250 ms link stood
     // 0.2 s every half second, 75 waits in 25 s against 17. So a slow link keeps kHoldAfterMs, as before; DC_NETPLAY_MUTATE=silence_under_trip (twin).)
-    const int trip = NetplayMutated("silence_under_trip") ? 0 : (int) p.rtt_avg_ms + kStaleFloorMs + SilenceAllowMs();
+    const int trip = NetplayMutated("silence_under_trip") ? 0 : (int) p.rtt_avg_ms + kStaleFloorMs + SilenceAllowMs(px);
 
     return std::clamp(std::max(kSilenceTimes * worst, trip), kSilenceFloorMs, kHoldAfterMs);
 }
 
 // A silence's hold or apart began: the time it waited and what set it (a playtest's log: a false one names its link's gaps).
-void SilenceSay() {
-    const Peer &p = LinkPeer();
+void SilenceSay(PeerIx px) {
+    const Peer &p = LinkPeer(px);
 
-    std::fprintf(stderr, "netplay: silence: that copy's silence time is %d ms (its link's longest gap %d ms, round trip %.0f ms)\n", SilenceHoldMs(),
+    std::fprintf(stderr, "netplay: silence: that copy's silence time is %d ms (its link's longest gap %d ms, round trip %.0f ms)\n", SilenceHoldMs(px),
                  std::max(p.gap_now_ms, p.gap_before_ms), p.rtt_avg_ms);
 }
 
@@ -616,18 +605,18 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
             checks[k] = LinkCheck{};
             continue;
         }
-        PeerScope scope(k);
+        [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
 
-        if (LinkPeer().peer_left) {
-            StarDrop(p, tick, LinkPeer().peer_left_done ? "it left at the end of its run" : "it left");
+        if (LinkPeer(px).peer_left) {
+            StarDrop(px, p, tick, LinkPeer(px).peer_left_done ? "it left at the end of its run" : "it left");
             return true;
         }
-        const auto      word = std::max(LinkPeer().peer_busy_at, LinkPeer().word_at);
+        const auto      word = std::max(LinkPeer(px).peer_busy_at, LinkPeer(px).word_at);
         const long long quiet = HeardQuietMs(word, now);
 
         // coop-dropfreeze: quiet for kHoldAfterMs, it is held (the host and every other joiner play on; its check-in goes on in
         // HoldsTick): its pad of this tick is the hold's, so the wait looks again. DC_NETPLAY_MUTATE=star_hold_off (twin): as before.
-        if (quiet > SilenceHoldMs() && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) { // (coop-silencehold: its link's own silence time)
+        if (quiet > SilenceHoldMs(px) && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) { // (coop-silencehold: its link's own silence time)
             HoldBegin(p, tick, quiet, checks[k]);
             checks[k] = LinkCheck{};
             return true;
@@ -637,27 +626,27 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         // player 2, whose own wait for it ends at 10 s, left the group. DC_NETPLAY_MUTATE=joiner_busy_wait (twin).
         const bool  starting = tick > 0 && tick == g_link.live_from[p.slot()] && !NetplayMutated("joiner_busy_wait") && JoinNotLevel(p, tick);
 
-        if (const long long waited = HeardQuietMs(g_wait_began, now); starting && waited > kJoinerHoldMs && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+        if (const long long waited = HeardQuietMs(g_wait_began, now); starting && waited > kJoinerHoldMs && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) {
             HoldBegin(p, tick, quiet, checks[k], -1, waited);
             checks[k] = LinkCheck{};
             return true;
         }
         // coop-talkhold: or heard with no pad for this tick through kHoldAfterMs of the wait, not loading (twin talking_wait)
         if (const long long waited = HeardQuietMs(g_wait_began, now); // (coop-r3-holdrace: the wait as far as this copy listened)
-            waited > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+            waited > kHoldAfterMs && !PeerLoading(px) && !NetplayMutated("talking_wait") && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) {
             HoldBegin(p, tick, quiet, checks[k], -1, waited);
             checks[k] = LinkCheck{};
             return true;
         }
         // coop-dropfreeze2: or saying Busy through a wait past the longest real load (kBusyHoldMs)
         if (const long long waited = HeardQuietMs(g_wait_began, now);
-            waited > BusyHoldMs() && !NetplayMutated("busy_wait_long") && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+            waited > BusyHoldMs() && !NetplayMutated("busy_wait_long") && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) {
             HoldBegin(p, tick, quiet, checks[k], waited);
             checks[k] = LinkCheck{};
             return true;
         }
-        if (LinkedCheckIn(checks[k], tick, quiet, kCheckInAfterMs)) {
-            StarDrop(p, tick, "it answered none of the check-in's probes");
+        if (LinkedCheckIn(px, checks[k], tick, quiet, kCheckInAfterMs)) {
+            StarDrop(px, p, tick, "it answered none of the check-in's probes");
             return true;
         }
     }
@@ -746,7 +735,7 @@ void HostlessGroupAdd(std::uint8_t group) {
 }
 
 // Player p out of the host-less group on this copy (its membership, the group table); false when this copy is left alone (its link ends).
-bool HostlessMemberOut(coop::PlayerNum p, const char *whose) {
+bool HostlessMemberOut(const CatchRef &cx, PeerIx px, coop::PlayerNum p, const char *whose) {
     std::uint8_t made[coop::kMaxPlayers];
 
     g_link.hostless &= (std::uint8_t) ~CopyBit(p);
@@ -759,17 +748,18 @@ bool HostlessMemberOut(coop::PlayerNum p, const char *whose) {
         char why[96];
 
         std::snprintf(why, sizeof why, "player %d is gone: the host-less group is this copy alone", p.n());
-        CloseGroupOver(why); // coop-pt4-p2drop: the host, this link's peer, is not gone: every player apart
+        CloseGroupOver(cx, px, why); // coop-pt4-p2drop: the host, this link's peer, is not gone: every player apart
         return false;
     }
     return true;
 }
 
-void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
+void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer said, std::int64_t at, bool drop) {
     if (g_link.player.host() || !said.joiner() || (g_link.hostless & CopyBit(said.get())) == 0 || (g_link.hostless & CopyBit(g_link.player.get())) == 0) {
         return;
     }
     const coop::PlayerNum p = said.get();
+    bool                  named = false; // (S10: the host found it gone: the source's command names it on every member)
     // (R1 step 3: a member gone, the host's word stamped with its out tick: past the last frame of it the host relayed, so no member has
     // played that tick (each waits for its pad, which never comes); every member takes it out from there, the same set on each. It was the
     // leader's word from the tick it heard, relayed to the rest as they came.)
@@ -777,10 +767,10 @@ void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
         // coop-a3-close (the p2drop rule on every member, Jep 12-02): the host found that member gone (its check-in, not a split): this member
         // names it as the host does (HostlessWatch): its notice and its opening ended. Once: past this the copies hold it out from at. A member
         // said nothing: its player vanished from its group with no word. DC_NETPLAY_MUTATE=member_drop_unsaid (twin): nothing, as before.
-        if (!NetplayMutated("member_drop_unsaid")) {
-            SetPlayerNotice(p.n(), NetplayShownName(p) + " has left", kRowLeftGame);
-            coop::PresentPlayerGone(p.n(), "its copy was found gone (the host's word)");
-        }
+        // coop-v04-steps (slice 1, S10): said by the group's leave, not here: the source's command below carries that the player is gone
+        // (kOutGone), and every member names it and ends its opening on that command's tick (MembersCommandApply's leave: LeaveGoneNotice,
+        // LeaveGoneOpener, with its forget). It was said here, as the word came: each member on the tick it happened to be at.
+        named = !NetplayMutated("member_drop_unsaid");
         MembersChange((std::uint8_t) (CopiesAt(at) & ~CopyBit(p)), at);
         std::fprintf(stderr, "netplay: star: player %d is out of the host-less group's lockstep from tick %lld, the host's stamped word: the copies %02x [link tick %lld]\n",
                      p.n(), (long long) at, (unsigned) CopiesAt(at), (long long) g_link.tick);
@@ -803,13 +793,13 @@ void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
         const int stamper = HostlessLowest((std::uint8_t) (g_link.hostless & ~CopyBit(p)));
 
         if (g_link.player == coop::PlayerFromWire(stamper) && !MembersOutQueued(p)) {
-            MembersCommandQueue(MembersOutCommand(p));
+            MembersCommandQueue(MembersOutCommand(p, false, named));
             std::fprintf(stderr, "netplay: star: player %d is out of the host-less group, the host's word: this copy (its source now) stamps it on its "
                                  "next frame [link tick %lld]\n", p.n(), (long long) g_link.tick);
         }
         return;
     }
-    if (!HostlessMemberOut(p, "the host's word")) {
+    if (!HostlessMemberOut(cx, px, p, "the host's word")) {
         return;
     }
     if ((CopiesAt(g_link.tick) & CopyBit(p)) != 0) { // (a quit with no split of its own: out on every member, from the tick it is applied after)
@@ -822,7 +812,7 @@ void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
 // coop-six wave 4 (the host-less group, H4): the host relaying its members' group watches each as it does a joiner of its own lockstep: one
 // whose copy left, or that answered none of the check-in's probes, is out of the group; the rest hear it (kHostlessOutMagic). Under two
 // left, the group is over: this copy's link ends (every player apart, as before the group). DC_NETPLAY_MUTATE=hostless_watch_off (twin).
-static bool HostlessHeldSpoke(coop::PlayerNum player); // coop-pt33dun (below, beside the holds)
+static bool HostlessHeldSpoke(PeerIx px, coop::PlayerNum player); // coop-pt33dun (below, beside the holds)
 
 // The host's word that player p is out of the host-less group (drop: its copy gone; at: the tick it is out at, -1 none), and the word to player q.
 static Busy HostlessOutWord(coop::PlayerNum p, bool drop, std::int64_t at) {
@@ -830,14 +820,12 @@ static Busy HostlessOutWord(coop::PlayerNum p, bool drop, std::int64_t at) {
 }
 
 static void HostlessOutSay(coop::PlayerNum q, const Busy &out) {
-    const int k = PeerOfPlayer(q);
-
-    for (int i = 0; k >= 0 && i < 5; i++) {
-        NetSocketSendTo(k, &out, sizeof out);
+    if (const int k = PeerOfPlayer(q); k >= 0) {
+        CtlSend(PeerIx::Of(k), &out, sizeof out); // (coop-v04-answered: answered, not said 5 times)
     }
 }
 
-void HostlessWatch() {
+void HostlessWatch(PeerIx px) {
     COOP_LOCAL_FN(own) static LinkCheck checks[kNetSocketPeers];
     const auto       now = std::chrono::steady_clock::now();
 
@@ -850,7 +838,7 @@ void HostlessWatch() {
         if ((g_link.hostless & CopyBit(p)) == 0 || k < 0) {
             continue;
         }
-        PeerScope   scope(k);
+        [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
         const char  *why = nullptr;
         std::int64_t at = -1; // (an orderly leave's own tick, its split's: the rest take it out there, as their own split does)
         bool         gone = false; // coop-pt4-p2drop: its copy found gone (the check-in), not apart
@@ -859,17 +847,17 @@ void HostlessWatch() {
         // copy his check-in found gone. Now a leaver is named as a drop is. DC_NETPLAY_MUTATE=group_quit_unsaid (twin): not named, as before.
         bool         left = false;
 
-        if (LinkPeer().peer_left) {
+        if (LinkPeer(px).peer_left) {
             why = "its copy left";
-            left = LinkPeer().peer_apart_at < 0 && !NetplayMutated("group_quit_unsaid");
-            at = NetplayMutated("hostless_out_at_once") ? -1 : LinkPeer().peer_apart_at;
-        } else if (HostlessHeldSpoke(p)) {
+            left = LinkPeer(px).peer_apart_at < 0 && !NetplayMutated("group_quit_unsaid");
+            at = NetplayMutated("hostless_out_at_once") ? -1 : LinkPeer(px).peer_apart_at;
+        } else if (HostlessHeldSpoke(px, p)) {
             why = "held as the host left, it speaks again but cannot play the group's ticks";
         } else {
-            const auto      word = std::max(LinkPeer().peer_busy_at, LinkPeer().word_at);
+            const auto      word = std::max(LinkPeer(px).peer_busy_at, LinkPeer(px).word_at);
             const long long quiet = HeardQuietMs(word, now);
 
-            if (LinkedCheckIn(checks[k], g_link.tick, quiet, kCheckInAfterMs)) {
+            if (LinkedCheckIn(px, checks[k], g_link.tick, quiet, kCheckInAfterMs)) {
                 why = "it answered none of the check-in's probes";
                 gone = true;
             }
@@ -880,22 +868,40 @@ void HostlessWatch() {
         // coop-pt4-p2drop: a member found gone is named here, by its own number, as a star joiner's drop is (StarDrop): its notice, its
         // opening ended, its seat free for its player to take back. A split's leaver, or a held member heard again, is apart: nobody's gone.
         // (Before, only the group's end named anyone, and named the host's peer 0, player 2, whoever it was: CloseGroupOver.)
-        // coop-hostlessnotice (Jep 12-08, the steps audit's S10): with another player in player 1's own lockstep beside that group, this
-        // named the gone member on his copy alone, off any tick: the player beside him was told nothing, and neither copy forgot the
-        // member (PlayerForget). Now player 1, his lockstep's source, stamps an out command that says the player is gone (kOutGone, as a
-        // drop beside him: StarDrop's): every copy of his lockstep names it, ends its opening and forgets it on that command's tick
-        // (MembersCommandApply). The member is in none of its copies' set, so the set stays. Alone in his lockstep he says it here, as
-        // before. DC_NETPLAY_MUTATE=group_drop_host_said (twin): here on his copy alone with company too, as before.
+        // coop-v04-steps (slice 1, S10, the host's side): with nobody else in the host's own lockstep it is one leave on this copy alone, as a
+        // player gone from its link is (LeaveAlone: the opening's end, the forget, the seat, the notice and its split pane). With another
+        // player in his lockstep it is his lockstep's own leave: he, its source, stamps the out command that says the player is gone
+        // (kOutGone), and every copy of his lockstep runs the leave's steps on that command's tick (MembersCommandApply: the opening's end,
+        // the forget, the notice and its split pane), as a drop beside him is. The player is in none of its copies' set, so the set stays.
+        // It was said here on his copy alone, off any tick, with no forget, and the players beside him were told nothing.
+        // DC_NETPLAY_MUTATE=group_drop_host_said (twin): said here on his copy alone, as before.
+        // coop-hostlessquit (main, S10): a member whose copy said it leaves the game (its Leave, no split of its own) is named as a drop is.
+        // Alone in his lockstep its link's own close names it (NetplayPeerGoneApart: its leave alone, a quit's), so here only a drop's; with
+        // company the out command says it left (kOutLeft). (Both here and at the close, player 1 named it twice: its merge, job
+        // 00639323350992435707-44872.)
         if ((gone || left) && !NetplayMutated("group_over_as_drop")) {
-            if ((CopiesAt(g_link.tick) & ~CopyBit(coop::kHost)) == 0 || NetplayMutated("group_drop_host_said")) {
-                SetPlayerNotice(p.n(), PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
-                coop::PresentPlayerGone(p.n(), why);
-            } else if (!MembersOutQueued(p)) {
-                MembersCommandQueue(MembersOutCommand(p, false, true, left));
-                std::fprintf(stderr, "netplay: star: player %d, gone from the host-less group, leaves this copy's own lockstep's game by its command on its "
-                                     "next frame [link tick %lld]\n", p.slot() + 1, (long long) g_link.tick);
+            if (RosterAt(g_link.tick).count() <= 1 && !gone) {
+                // (a leaver: named once, by its link's close)
+            } else if (RosterAt(g_link.tick).count() <= 1) { // (his lockstep: himself alone)
+                const CatchRef root = RootCatch(); // (kept across LeaveAlone)
+                AloneLeave     a;
+
+                a.cx = &root;
+                a.px = px;
+                a.why = why;
+                a.opener = a.forget = a.seat = true;
+                LeaveAlone(a, false, CopyBit(p), "HostlessWatch");
+            } else {
+                if (NetplayMutated("group_drop_host_said")) {
+                    SetPlayerNotice(p.n(), PeerName(px, LinkPeer(px).peer_hello) + " has left", kRowLeftGame);
+                    coop::PresentPlayerGone(p.n(), why);
+                } else if (!MembersOutQueued(p)) {
+                    MembersCommandQueue(MembersOutCommand(p, false, true, left));
+                    std::fprintf(stderr, "netplay: star: player %d, gone from the host-less group, leaves this copy's own lockstep's game by its command on its "
+                                         "next frame [link tick %lld]\n", p.slot() + 1, (long long) g_link.tick);
+                }
+                coop::lobby::SeatFreed(p.n(), true, why); // (his own table, as a drop beside him: StarDrop's)
             }
-            coop::lobby::SeatFreed(p.n(), true, why);
         }
         checks[k] = LinkCheck{};
         const std::uint8_t group = HostlessGroupOf(p); // (coop-zonegroups: the rest of its own group hear it)
@@ -904,13 +910,13 @@ void HostlessWatch() {
         CoopWorldsGroupLeft(p);
         // coop-sixregroup: a member whose own split took it out is a player apart from the host, as one out of the host's own lockstep is
         // (NetplayGoApart, star_left_forgotten): unmarked, the host's next link stopped its presence to it and it never came back
-        if (!gone && (!LinkPeer().peer_left || LinkPeer().peer_apart_at >= 0) && !NetplayMutated("star_left_forgotten")) {
+        if (!gone && (!LinkPeer(px).peer_left || LinkPeer(px).peer_apart_at >= 0) && !NetplayMutated("star_left_forgotten")) {
             g_link.star_left |= CopyBit(p);
         }
         std::fprintf(stderr, "netplay: star: player %d is out of the host-less group (%s): the group %02x [link tick %lld]\n", p.n(), why,
                      (unsigned) g_link.hostless, (long long) g_link.tick);
         // (R1 step 3: a member gone with no orderly leave: out past the last frame of it relayed, stamped, every member alike)
-        const bool drop = at < 0 && !NetplayMutated("hostless_drop_unstamped");
+        const bool drop = at < 0;
 
         if (drop) {
             at = g_relayed_newest[p.slot()] + 1;
@@ -934,7 +940,7 @@ void HostlessWatch() {
         }
     }
     if (g_link.hostless == 0 && (CopiesAt(g_link.tick) & ~CopyBit(coop::kHost)) == 0) {
-        CloseGroupOver("the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
+        CloseGroupOver(RootCatch(), px, "the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
     } else if (had && g_link.hostless == 0) {
         std::fprintf(stderr, "netplay: star: the last group without player 1 is over: his own lockstep plays on [link tick %lld]\n", (long long) g_link.tick);
     }
@@ -1044,7 +1050,13 @@ bool ApartSilentOut() {
     if (!g_link.up) {
         g_apart_silent = 0;
     }
-    g_apart_silent &= (std::uint8_t) (g_link.star_left | ~CopiesAt(g_link.tick)); // (out: star_left, then its join; back: in the copies)
+    const Roster roster = RosterAt(g_link.tick);
+
+    for (const coop::PlayerNum p : coop::Joiners()) { // (out: star_left, then its join; back: in the copies)
+        if ((g_link.star_left & CopyBit(p)) == 0 && roster.has(p)) {
+            g_apart_silent &= (std::uint8_t) ~CopyBit(p);
+        }
+    }
     return g_apart_silent != 0;
 }
 
@@ -1077,80 +1089,87 @@ static bool HoldsInLockstep() {
 // (twin): the hold ends at the split, as before. False: no such hold (it ends).
 Entry HoldEntryOf(const InputPadState &pad, const NetCommand &command, std::int64_t tick); // (below)
 
-static bool HostlessHoldRelay(coop::PlayerNum player, SeatHold &h, bool fresh_only = false) {
+// coop-v04-relay (design part 6): the rest goes from the socket reader (HostlessRestBy, as each member's tick packet is relayed), not from
+// this copy's ticks: player 1's own load or hang no longer stands the group. Here the hold's decision alone (the plan's HoldView::rest).
+std::atomic<std::int64_t> g_rest_sent[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (each held player's newest rest frame sent; the reader's)
+COOP_LOCAL(g_rest_sent, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
+
+static bool HostlessHoldRelay(coop::PlayerNum player, SeatHold &h) {
     if ((g_link.hostless & CopyBit(player)) == 0 || h.dropping || NetplayMutated("hostless_hold_dropped")) {
         return false;
     }
-    std::int64_t newest = -1;
-
-    for (const coop::PlayerNum q : coop::Joiners()) {
-        if (q != player && (g_link.hostless & CopyBit(q)) != 0) {
-            newest = std::max(newest, g_relayed_newest[q.slot()]);
-        }
-    }
     if (!h.hostless) {
         h.hostless = true;
+        g_rest_sent[player.slot()] = -1;
         std::fprintf(stderr, "netplay: star: player %d (held from tick %lld) stays held in the host-less group this copy left: its rest relayed to "
                              "the group [link tick %lld]\n", player.n(), (long long) h.from, (long long) g_link.tick);
     }
-    if (newest < 0 || (fresh_only && newest <= h.rest_sent)) {
-        return true;
-    }
-    // (every frame a member may still need: past the last sent, or back the input delay and a packet from its newest: one lost is a wait)
-    const std::int64_t low = std::max<std::int64_t>(h.from, h.rest_sent >= 0 ? std::min(h.rest_sent + 1, newest - g_link.delay - kResend)
-                                                                            : newest - kHoldBackTicks);
-
-    for (std::int64_t top = newest; top >= low; top -= kResend) {
-        Packet out{};
-
-        out.magic = kMagic;
-        out.player = (std::uint32_t) player.n();
-        out.session = g_link.session;
-        out.checksum_frame = kNone;
-        out.resync_tick = kNone;
-        out.echo_ms = kNone;
-        out.send_tick = kNone; // (the host's, no trip: HoldRelayRest's)
-        for (std::int8_t &trip : out.trip) {
-            trip = (std::int8_t) kSlackNone;
-        }
-        for (int i = 0; i < kResend; i++) {
-            const std::int64_t frame = top - i;
-
-            out.entries[i].frame = kNone;
-            if (frame >= low) {
-                out.entries[i] = HoldEntryOf(Neutral(), NetCommand{}, frame);
-            }
-        }
-        for (const coop::PlayerNum q : coop::Joiners()) {
-            const int k = PeerOfPlayer(q);
-
-            if (q != player && k >= 0 && (g_link.hostless & CopyBit(q)) != 0) {
-                NetSocketSendTo(k, &out, sizeof out);
-            }
-        }
-    }
-    h.rest_sent = std::max(h.rest_sent, newest);
-    g_relayed_newest[player.slot()] = std::max(g_relayed_newest[player.slot()], newest); // (HostlessWatch's out stamp: past its rest)
+    g_relayed_newest[player.slot()] = std::max(g_relayed_newest[player.slot()], g_rest_sent[player.slot()].load()); // (HostlessWatch's out stamp: past its rest)
     return true;
 }
 
-// coop-pt33dun: from the relay (RelayTick), as a member's newer frame goes on: the held players' rest keeps the group's own pace, not
-// the host's ticks (his copy may be loading a floor of its own while the group plays on).
-void netplay_internal::HostlessHeldRest() {
+// The socket reader's (RelayBy, the relay plan's views): each held player left in the host-less group, its rest to the group's other members
+// up to the newest frame any of them sent (newest_of), every frame a member may still need: past the last sent, or back the input delay and a
+// packet from its newest (one lost is a wait, so each member packet relayed sends the last window again).
+void netplay_internal::HostlessRestBy(const HoldView (&views)[coop::kMaxPlayers], std::uint8_t hostless, int delay, std::uint32_t session,
+                                      const int (&peer_of)[coop::kMaxPlayers], const std::int64_t (&newest_of)[coop::kMaxPlayers]) {
     for (const coop::PlayerNum player : coop::Joiners()) {
-        SeatHold &h = g_holds[player.slot()];
+        const HoldView &v = views[player.slot()];
+        std::int64_t    newest = -1;
 
-        if (h.on && h.hostless) {
-            HostlessHoldRelay(player, h, true);
+        if (!v.rest) {
+            continue;
+        }
+        for (const coop::PlayerNum q : coop::Joiners()) {
+            if (q != player && (hostless & CopyBit(q)) != 0) {
+                newest = std::max(newest, newest_of[q.slot()]);
+            }
+        }
+        if (newest < 0) {
+            continue;
+        }
+        std::int64_t       sent = g_rest_sent[player.slot()].load();
+        const std::int64_t low = std::max<std::int64_t>(v.from, sent >= 0 ? std::min(sent + 1, newest - delay - kResend) : newest - kHoldBackTicks);
+
+        for (std::int64_t top = newest; top >= low; top -= kResend) {
+            Packet out{};
+
+            out.magic = kMagic;
+            out.player = (std::uint32_t) player.n();
+            out.session = session;
+            out.checksum_frame = kNone;
+            out.resync_tick = kNone;
+            out.echo_ms = kNone;
+            out.send_tick = kNone; // (the host's, no trip: HoldRelayRest's)
+            for (std::int8_t &trip : out.trip) {
+                trip = (std::int8_t) kSlackNone;
+            }
+            for (int i = 0; i < kResend; i++) {
+                const std::int64_t frame = top - i;
+
+                out.entries[i].frame = kNone;
+                if (frame >= low) {
+                    out.entries[i] = HoldEntryOf(Neutral(), NetCommand{}, frame);
+                }
+            }
+            for (const coop::PlayerNum q : coop::Joiners()) {
+                const int k = peer_of[q.slot()];
+
+                if (q != player && k >= 0 && (hostless & CopyBit(q)) != 0) {
+                    NetSocketSendTo(k, &out, sizeof out);
+                }
+            }
+        }
+        while (sent < newest && !g_rest_sent[player.slot()].compare_exchange_weak(sent, newest)) {
         }
     }
 }
 
 // coop-pt33dun: a host-less group's held player heard again (HostlessWatch: out of the group)
-static bool HostlessHeldSpoke(coop::PlayerNum player) {
+static bool HostlessHeldSpoke(PeerIx px, coop::PlayerNum player) {
     const SeatHold &h = g_holds[player.slot()];
 
-    return h.on && h.hostless && std::max(LinkPeer().peer_busy_at, LinkPeer().word_at) > h.began;
+    return h.on && h.hostless && std::max(LinkPeer(px).peer_busy_at, LinkPeer(px).word_at) > h.began;
 }
 
 void HoldReset() {
@@ -1242,7 +1261,7 @@ void HoldBeat() {
 }
 
 // A gap in the host's word: a load's forgiven, else the host must have a pad this copy has yet to read.
-static void HostHasGap(std::int64_t now) {
+static void HostHasGap(PeerIx px, std::int64_t now) {
     HostHas &has = g_host_has;
 
     if (now - has.grew_ms <= g_have_stale_ms.load() || has.need >= 0) {
@@ -1251,7 +1270,7 @@ static void HostHasGap(std::int64_t now) {
     const bool away = now - has.pass_ms > g_have_stale_ms.load();
     const bool stood = away && (now - g_beat_ms > g_have_stale_ms.load() || g_stood_ms >= has.pass_ms);
 
-    if (!stood && (away || PeerLoading())) {
+    if (!stood && (away || PeerLoading(px))) {
         has.grew_ms = now;
         return;
     }
@@ -1261,17 +1280,17 @@ static void HostHasGap(std::int64_t now) {
 }
 
 // The host's tick packet came: it has this copy's pads up to have.
-void HostHasHeard(std::uint32_t have, std::uint16_t silence_ms) {
+void HostHasHeard(const CatchRef &cx, PeerIx px, std::uint32_t have, std::uint16_t silence_ms) {
     HostHas &has = g_host_has;
 
-    g_have_stale_ms = silence_ms == 0 ? kHaveStaleMs : std::clamp((int) silence_ms - SilenceAllowMs(), kStaleFloorMs, kHaveStaleMs);
+    g_have_stale_ms = silence_ms == 0 ? kHaveStaleMs : std::clamp((int) silence_ms - SilenceAllowMs(px), kStaleFloorMs, kHaveStaleMs);
 
-    if (has.session != g_link.session || g_held.in || g_catch.active) {
+    if (has.session != g_link.session || g_held.in || cx.c.active) {
         return;
     }
     const std::int64_t now = NowMs();
 
-    HostHasGap(now);
+    HostHasGap(px, now);
     if (have == kNone || (std::int64_t) have <= has.have) {
         return;
     }
@@ -1288,18 +1307,18 @@ bool HostHasBehind() {
 }
 
 // A joiner in the host's lockstep, each pass of its wait for tick: whether it must hear from the host before it plays it.
-bool HoldWordDue(std::int64_t tick) {
+bool HoldWordDue(PeerIx px, std::int64_t tick) {
     HostHas           &has = g_host_has;
     const std::int64_t now = NowMs();
 
     if (has.session != g_link.session || (tick != has.tick && tick != has.tick + 1) || g_link.player.host() ||
-        (CopiesAt(tick) & CopyBit(coop::kHost)) == 0 || tick < g_link.live_from[g_link.player.get().slot()] || LinkPeer().peer_left ||
+        (CopiesAt(tick) & CopyBit(coop::kHost)) == 0 || tick < g_link.live_from[g_link.player.get().slot()] || LinkPeer(px).peer_left ||
         (tick < g_link.live_from[coop::kHost.slot()] && !NetplayMutated("host_word_while_host_joins")) ||
         NetplayMutated("hold_word_unasked")) {
         has = HostHas{g_link.session, tick, now, -1, now, -1};
         return false;
     }
-    HostHasGap(now);
+    HostHasGap(px, now);
     has.tick = tick;
     has.pass_ms = now;
     return has.need >= 0 && has.have < tick;
@@ -1321,6 +1340,8 @@ void HoldViewsNow(HoldView (&views)[coop::kMaxPlayers]) {
         const SeatHold &h = g_holds[p.slot()];
 
         views[p.slot()] = HoldView{h.on, h.from, h.release, g_hold_trips_from[p.slot()]};
+        // (coop-v04-relay: a hold the host-less group keeps, its rest the reader's: HostlessHoldRelay decided it)
+        views[p.slot()].rest = h.on && h.hostless && !h.dropping && (g_link.hostless & CopyBit(p)) != 0 && !NetplayMutated("hostless_hold_dropped");
     }
 }
 
@@ -1402,13 +1423,13 @@ void HoldRecordPlayed(std::int64_t tick, std::uint8_t copies, const NetCommand *
 
 // The host, in the wait for tick: whether player's silence there may become a hold (the lockstep's plain tick of a copy that has
 // spoken in this link; not a link's first tick, a catch-up, a resync on its way, a split being played to, a test seat's link).
-bool HoldAllowed(coop::PlayerNum player, std::int64_t tick) {
-    return g_link.player.host() && player.joiner() && !g_holds[player.slot()].on && LinkPeer().link_heard &&
-           tick != g_link.first_delay && !g_catch.active && g_link.resync_tick < 0 && !g_link.load_hold && !LinkPeer().peer_left && !PlaysOnToSplit() &&
+bool HoldAllowed(PeerIx px, coop::PlayerNum player, std::int64_t tick) {
+    return g_link.player.host() && player.joiner() && !g_holds[player.slot()].on && LinkPeer(px).link_heard &&
+           tick != g_link.first_delay && !RootCatch().c.active && g_link.resync_tick < 0 && !g_link.load_hold && !LinkPeer(px).peer_left && !PlaysOnToSplit(px) &&
            !SeatsOn() && !g_played.empty() && g_played.back().tick + 1 == tick && !NetplayMutated("wait_on_silence");
 }
 
-// The host begins player's hold at tick (LinkPeer() its peer's scope).
+// The host begins player's hold at tick (px: its peer).
 void HoldBegin(coop::PlayerNum player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms, long long talking_ms, long long own_paused_ms) {
     SeatHold &h = g_holds[player.slot()];
 
@@ -1434,7 +1455,9 @@ void HoldBegin(coop::PlayerNum player, std::int64_t tick, long long quiet, const
     std::fprintf(stderr, "netplay: player %d not heard for %lld ms in the wait for its tick %lld: this copy plays on, player %d held from tick %lld "
                          "(its pads at rest, its body stands) while the check-in goes on\n",
                  player.n(), quiet, (long long) tick, player.n(), (long long) tick);
-    SilenceSay();
+    if (const int k = PeerOfPlayer(player); k >= 0) { // (coop-silencehold: its link's time; coop-v04: the held player's own peer)
+        SilenceSay(PeerIx::Of(k));
+    }
 }
 
 // R1 step 3: a dropped player at rest from tick (held already, from its hold's tick), till its out command's tick names the release
@@ -1471,7 +1494,7 @@ void HoldDropPlaced(coop::PlayerNum player, std::int64_t release) {
 
 // The host: player's held pads at rest, to every other joiner of a star (its relayed ring), up to this copy's newest frame.
 static void HoldRelayRest(coop::PlayerNum player, std::int64_t tick) {
-    if (!StarCopies() || NetplayMutated("hold_rest_unrelayed")) {
+    if (!StarCopies()) {
         return;
     }
     const SeatHold    &h = g_holds[player.slot()];
@@ -1510,7 +1533,7 @@ static void HoldRelayRest(coop::PlayerNum player, std::int64_t tick) {
         for (const coop::PlayerNum p : coop::Joiners()) {
             const int k = PeerOfPlayer(p);
 
-            if (p != player && k >= 0 && (MembersNowAndNext() & CopyBit(p)) != 0) {
+            if (p != player && k >= 0 && RosterNowOrNext().has(p)) {
                 NetSocketSendTo(k, &out, sizeof out);
             }
         }
@@ -1585,11 +1608,11 @@ static bool HoldBunchedTest(int player, std::int64_t tick) {
 
 // The host, each tick (before its wait): every held player's check-in, the record to it, its rest relayed, and its release.
 // False when the link went down (a two-player link's held copy gone: Close).
-bool HoldsTick(std::int64_t tick) {
+bool HoldsTick(PeerIx px, std::int64_t tick) {
     if (!HoldsAny()) {
         return true;
     }
-    Receive();
+    Receive(RootCatch(), px);
 
     const auto   now = std::chrono::steady_clock::now();
     std::uint8_t silent = 0; // coop-hostsilent (R5): the held players not heard for 1 s
@@ -1616,9 +1639,9 @@ bool HoldsTick(std::int64_t tick) {
             h = SeatHold{}; // (it left the lockstep another way)
             continue;
         }
-        PeerScope scope(k);
-        const auto      word = std::max({h.began, LinkPeer().peer_busy_at, LinkPeer().word_at});
-        const long long quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max(LinkPeer().peer_busy_at, LinkPeer().word_at)).count();
+        [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
+        const auto      word = std::max({h.began, LinkPeer(px).peer_busy_at, LinkPeer(px).word_at});
+        const long long quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max(LinkPeer(px).peer_busy_at, LinkPeer(px).word_at)).count();
         const long long held_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - h.began).count();
         const char     *gone = nullptr;
 
@@ -1628,7 +1651,7 @@ bool HoldsTick(std::int64_t tick) {
                 return at == std::chrono::steady_clock::time_point{} ? -1LL : (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - at).count();
             };
             std::fprintf(stderr, "netplay: player %d held %lld ms (peer %d): quiet %lld ms (its last datagram %lld ms ago, its last Busy %lld ms ago), %s [link tick %lld]\n",
-                         player.n(), held_ms, k, quiet, ago(LinkPeer().word_at), ago(LinkPeer().peer_busy_at),
+                         player.n(), held_ms, k, quiet, ago(LinkPeer(px).word_at), ago(LinkPeer(px).peer_busy_at),
                          h.release >= 0 ? "released" : h.heard ? "heard again" : "not heard since", (long long) tick);
         }
 
@@ -1636,30 +1659,31 @@ bool HoldsTick(std::int64_t tick) {
         // joiner whose host is silent goes apart in place, SilentApartBegin): its Hellos come under a session of its own and say it is no new
         // copy. Its hold ends as a split's: out of the lockstep, nobody named gone, and the merge brings it back. Before, the check-in read the
         // new session as its copy gone: "has left" and a drop for a player who never left. DC_NETPLAY_MUTATE=apart_held_as_gone (twin).
-        if (!LinkPeer().peer_left && LinkPeer().peer_hello.session != 0 && LinkPeer().peer_hello.session != LinkPeer().last_peer_session &&
-            LinkPeer().peer_hello.first_link == 0 && !NetplayMutated("apart_held_as_gone")) {
+        if (!LinkPeer(px).peer_left && LinkPeer(px).peer_hello.session != 0 && LinkPeer(px).peer_hello.session != LinkPeer(px).last_peer_session &&
+            LinkPeer(px).peer_hello.first_link == 0 && !NetplayMutated("apart_held_as_gone")) {
             std::fprintf(stderr, "netplay: player %d's hold from tick %lld ends at tick %lld: its copy went on apart through the silence (its Hellos say "
-                                 "session %08x, the link's %08x; %lld ms of the hold): apart, the merge brings it back\n", (int) LinkPeer().peer_hello.player, (long long) h.from,
-                         (long long) tick, (unsigned) LinkPeer().peer_hello.session, (unsigned) LinkPeer().last_peer_session, held_ms);
+                                 "session %08x, the link's %08x; %lld ms of the hold): apart, the merge brings it back\n", (int) LinkPeer(px).peer_hello.player, (long long) h.from,
+                         (long long) tick, (unsigned) LinkPeer(px).peer_hello.session, (unsigned) LinkPeer(px).last_peer_session, held_ms);
             if (StarHostWaits()) {
                 HoldRelayRest(player, tick);
                 if (NetplayMutated("apart_out_host_only")) {
-                    CoopWorldsStarApart((int) LinkPeer().peer_hello.player); // (twin: the host alone, outside the lockstep)
+                    coop::TransitionLeave(coop::LeaveWhy::Silent, coop::Side::Stays, CopyBit(player),
+                                          "the hold's end (twin apart_out_host_only: the host alone, outside the lockstep)");
                 }
-                StarDrop(player, tick, "its copy went on apart through the silence", true);
+                StarDrop(px, player, tick, "its copy went on apart through the silence", true);
                 continue;
             }
             h = SeatHold{};
-            CloseSilentApart("went on apart through the silence (its own copy plays on)");
+            CloseSilentApart(RootCatch(), px, "went on apart through the silence (its own copy plays on)");
             return false;
         }
-        if (LinkPeer().peer_left && !PlaysOnToSplit()) {
-            gone = LinkPeer().peer_left_done ? "it left at the end of its run" : "it left";
-        } else if (LinkedCheckIn(h.check, tick, quiet, kCheckInAfterMs)) {
+        if (LinkPeer(px).peer_left && !PlaysOnToSplit(px)) {
+            gone = LinkPeer(px).peer_left_done ? "it left at the end of its run" : "it left";
+        } else if (LinkedCheckIn(px, h.check, tick, quiet, kCheckInAfterMs)) {
             gone = "it answered none of the check-in's probes";
-        } else if (h.peer_tick < 0 && held_ms > kLoadWaitMs && !NetplayMutated("busy_held_forever")) {
+        } else if (h.peer_tick < 0 && held_ms > kLoadWaitMs) {
             gone = "its game never ticked again (only its Busy) for the load wait's limit"; // (coop-dropfreeze2: as the wait's kLoadWaitMs gave up)
-        } else if (g_link.resync_tick >= 0 || g_catch.active) {
+        } else if (g_link.resync_tick >= 0 || RootCatch().c.active) {
             gone = "a resync came while it was held";
         }
         if (gone != nullptr) {
@@ -1675,7 +1699,7 @@ bool HoldsTick(std::int64_t tick) {
                 // N + 2 without them: it leaves the set there. DC_NETPLAY_MUTATE=held_drop_at_newest (twin): at N + 1, as before.
                 // (R1 step 3: at rest to the command's tick, the host's next frame + 1, newest + 2 as this was: StarDrop, HoldDropPlaced)
                 HoldRelayRest(player, tick); // (to this copy's newest frame, this tick too)
-                StarDrop(player, tick, gone);
+                StarDrop(px, player, tick, gone);
                 continue;
             }
             // coop-leaveheld (the landing's smoke test went red on PC-02: her quitting copy's teardown kept its Leave back past
@@ -1683,17 +1707,17 @@ bool HoldsTick(std::int64_t tick) {
             // while held"): a held player's Leave closes the link as the wait's does, by the same words (its quit, its run's end, a
             // given-up catch-up), so a hold never changes how a quit is told. DC_NETPLAY_MUTATE=held_leave_unnamed (twin): as before.
             h = SeatHold{};
-            if (LinkPeer().peer_left && NetplayMutated("held_leave_unnamed")) {
-                Close("the other copy left while held");
-            } else if (LinkPeer().peer_left && LinkPeer().peer_gave_up && !NetplayMutated("gave_up_as_left")) {
-                Close("the other copy gave up the catch-up");
-            } else if (LinkPeer().peer_left) {
+            if (LinkPeer(px).peer_left && NetplayMutated("held_leave_unnamed")) {
+                Close(RootCatch(), px, "the other copy left while held");
+            } else if (LinkPeer(px).peer_left && LinkPeer(px).peer_gave_up) {
+                Close(RootCatch(), px, "the other copy gave up the catch-up");
+            } else if (LinkPeer(px).peer_left) {
                 char why[64];
 
-                std::snprintf(why, sizeof why, LinkPeer().peer_left_done ? "player %d left at the end of its run" : "player %d left", player.n());
-                Close(why);
+                std::snprintf(why, sizeof why, LinkPeer(px).peer_left_done ? "player %d left at the end of its run" : "player %d left", player.n());
+                Close(RootCatch(), px, why);
             } else {
-                Close("the other copy stopped answering");
+                Close(RootCatch(), px, "the other copy stopped answering");
             }
             return false;
         }
@@ -1734,15 +1758,21 @@ bool HoldsTick(std::int64_t tick) {
     }
     // coop-hostsilent (R5): the held players' notice: one named, or none heard of two or more (this copy's own connection, as far as it can tell)
     if (silent != 0) {
-        const std::uint8_t others = (std::uint8_t) (CopiesAt(tick) & ~CopyBit(g_link.player));
-        int                count = 0;
-        coop::MaybePlayer  first;
+        // (coop-v04-roster: the others are the tick's Roster less this copy; "none heard" is every one of them silent and no one else)
+        const Roster      roster = RosterAt(tick);
+        int               count = 0;
+        bool              all = true;
+        coop::MaybePlayer first;
 
         for (const coop::PlayerNum p : coop::Joiners()) {
-            count += (others & CopyBit(p)) != 0 ? 1 : 0;
-            first = first.none() && (silent & CopyBit(p)) != 0 ? coop::MaybePlayer(p) : first;
+            const bool other = p != g_link.player && roster.has(p);
+            const bool quiet = (silent & CopyBit(p)) != 0;
+
+            count += other ? 1 : 0;
+            all = all && other == quiet;
+            first = first.none() && quiet ? coop::MaybePlayer(p) : first;
         }
-        StallNotice(silent == others && count >= 2 ? coop::MaybePlayer{} : first);
+        StallNotice(all && count >= 2 ? coop::MaybePlayer{} : first);
     }
     return true;
 }
@@ -1912,7 +1942,7 @@ bool HeldSkipsInput(std::int64_t frame) {
 
 // The held copy, each tick of the hold it plays: once the record holds the tick, true (HeldPlayed gives its pads); false when the
 // hold is over (the release: the tick waits as any) or the link went down (link_down).
-bool HeldTick(std::int64_t tick, bool &link_down) {
+bool HeldTick(PeerIx px, std::int64_t tick, bool &link_down) {
     link_down = false;
     if (!g_held.in) {
         return false;
@@ -1921,7 +1951,7 @@ bool HeldTick(std::int64_t tick, bool &link_down) {
         char why[160];
 
         std::snprintf(why, sizeof why, "this copy cannot play the host's hold: %s", g_held.why);
-        SilentApartFromHold(why); // (coop-silencehold: apart in place, nobody gone)
+        SilentApartFromHold(RootCatch(), px, why); // (coop-silencehold: apart in place, nobody gone)
         link_down = true;
         return false;
     }
@@ -1944,10 +1974,10 @@ bool HeldTick(std::int64_t tick, bool &link_down) {
     LinkWaitScope waiting; // (coop-talkhold: its Busy says it waits on the link)
 
     while (g_held.have_to < tick) {
-        Receive();
+        Receive(RootCatch(), px);
         HeldReport(false);
-        if (LinkPeer().peer_left && !PlaysOnToSplit()) {
-            Close("player 1 left");
+        if (LinkPeer(px).peer_left && !PlaysOnToSplit(px)) {
+            Close(RootCatch(), px, "player 1 left");
             link_down = true;
             return false;
         }
@@ -1956,19 +1986,19 @@ bool HeldTick(std::int64_t tick, bool &link_down) {
             return false; // (the link went down under it)
         }
         if (g_held.release >= 0 && tick >= g_held.release) {
-            return HeldTick(tick, link_down);
+            return HeldTick(px, tick, link_down);
         }
         const auto      now = std::chrono::steady_clock::now();
-        const long long quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max({start, LinkPeer().peer_busy_at, LinkPeer().word_at})).count();
+        const long long quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max({start, LinkPeer(px).peer_busy_at, LinkPeer(px).word_at})).count();
 
-        if (LinkedCheckIn(check, tick, quiet, kCheckInAfterMs)) {
-            Close("the other copy stopped answering");
+        if (LinkedCheckIn(px, check, tick, quiet, kCheckInAfterMs)) {
+            Close(RootCatch(), px, "the other copy stopped answering");
             link_down = true;
             return false;
         }
         if (QaStopInWait()) {
-            SayLeaving();
-            Close("this copy is stopping (the test's stop file)");
+            SayLeaving(px);
+            Close(RootCatch(), px, "this copy is stopping (the test's stop file)");
             link_down = true;
             return false;
         }

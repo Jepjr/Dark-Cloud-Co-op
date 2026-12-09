@@ -99,15 +99,18 @@ struct ScriptMenu {
 // coop-eventslots (Jep's 11-11 item 1: both players at the fishing board at once): one record a player, as each player's own
 // event (the town's live one, or a parked slot's) opens its menus; the running event's player picks it (CoopTownEventPadPlayer),
 // the end command its sender. Two players' menus are open at once, each made and stepped on its own opener's copy.
-// DC_COOP_MUTATE=scriptmenu_one_record (twin): one record for everyone, as before.
 ScriptMenu g_menus[coop::kMaxPlayers];
 COOP_CARRIED(g_menus, "script menu", "a menu opened apart (local), the sender's; the rest is made and stepped on its opener's copy");
 
 ScriptMenu &MenuOf(int player) {
-    if (Mutated("scriptmenu_one_record") || player < 1 || player > coop::kMaxPlayers) {
+    if (player < 1 || player > coop::kMaxPlayers) {
         player = 1;
     }
     return g_menus[player - 1];
+}
+
+ScriptMenu &MenuOf(coop::PlayerNum player) {
+    return g_menus[player.slot()];
 }
 
 ScriptMenu &CurrentMenu() {
@@ -129,7 +132,7 @@ ScriptMenu &CurrentMenu() {
 #define g_menu (CurrentMenu())
 
 bool OwnerHere() {
-    return g_menu.local && coop::LinkPlayer().n() == g_menu.owner;
+    return g_menu.local && coop::PlayerFromWire(g_menu.owner) == coop::LinkPlayer(); // (the record's number; 0 nobody)
 }
 
 // coop-storywarp (Jep's rc1 playtest 11-13, the Xiao scene in Toan's house: P2 watched it but not its name entry; the coordinator's
@@ -138,10 +141,9 @@ bool OwnerHere() {
 // (FeedPad, as the opener's copy), so its letters and cursor are the opener's, live; its own pad never reaches it (the menu's own
 // pad, PadIn), its keys write scratch names (swapped into the save around its step and draw, the save's put back), never the save (the opener's pokes write that on every copy), its sounds
 // stay the opener's, and it sends nothing: the script's result is the opener's end command, as before. Not a menu of one player's
-// own event (rule 4: the others walk on). DC_COOP_MUTATE=names_watch_off (twin): the watcher's screen shows none of it, as before.
+// own event (rule 4: the others walk on).
 bool Watching() {
-    return g_menu.local && !OwnerHere() && g_menu.kind == ED_MENU_NAME_REGISTRY && CoopWorldsLinkedTogether() && CoopTownStorySceneTogether() &&
-           !Mutated("names_watch_off");
+    return g_menu.local && !OwnerHere() && g_menu.kind == ED_MENU_NAME_REGISTRY && CoopWorldsLinkedTogether() && CoopTownStorySceneTogether();
 }
 
 // The opener's agreed pad into the menu's own pad.
@@ -181,7 +183,7 @@ const char *KindName(int kind) {
 
 // Every copy, the command's tick: the opener's menu ended with its result; the script takes it on this tick's step.
 void ApplyEnd(int player, const NetCommand &command, std::int64_t tick) {
-    ScriptMenu &menu = Mutated("scriptmenu_end_current") ? CurrentMenu() : MenuOf(player); // (twin: the record the pad player picks)
+    ScriptMenu &menu = MenuOf(player); // (twin: the record the pad player picks)
 
     if (!menu.on || !menu.local || menu.landed || player != menu.owner || command.a != menu.kind) {
         std::fprintf(stderr, "coop-scriptmenu: player %d's script menu end (kind %d) at link tick %lld finds none waiting for it: ignored\n", player, (int) command.a,
@@ -424,7 +426,7 @@ void CoopScriptMenuOver() {
 
 bool CoopScriptMenuOpenHere() {
     for (const ScriptMenu &menu : g_menus) { // coop-eventslots: any player's (this copy's own, or a retail one)
-        if (menu.on && (!menu.local || (coop::LinkPlayer().n() == menu.owner))) {
+        if (menu.on && (!menu.local || coop::PlayerFromWire(menu.owner) == coop::LinkPlayer())) {
             return true;
         }
     }
@@ -455,7 +457,7 @@ void CoopScriptMenuRetailToLocal() {
     if (!g_menu.on || g_menu.local || g_menu.landed || Mutated("scriptmenu_merge_retail")) {
         return;
     }
-    const int here = coop::LinkPlayer().has() ? coop::LinkPlayer().n() : coop::OwnPlayer().n(); // (the merge's link not up yet: its role)
+    const int here = coop::PlayerToWire(coop::LinkPlayer().has() ? coop::LinkPlayer() : coop::OwnPlayer()); // (the menu record's number; the merge's link not up yet: its role)
 
     // coop-pt1111m: apart a copy records its play as player 1 (NetplayLocalPlayer: the solo host, so a catch-up replays it alike), so
     // a menu her script opened apart named player 1 as its opener on player 2's copy: "not this copy's player's", it stayed retail's
@@ -505,10 +507,10 @@ void CoopScriptMenuSyncTake() {
     const ScriptMenu *menu = &g_menu;
 
     for (const coop::PlayerNum p : coop::Players()) {
-        if (!(!(menu->on && menu->local && !menu->landed))) {
+        if (menu->on && menu->local && !menu->landed) {
             break;
         }
-        menu = &MenuOf(p.n());
+        menu = &MenuOf(p);
     }
     if (menu->on && menu->local && !menu->landed) {
         g_menu_sync.present = 1;
@@ -538,7 +540,7 @@ void CoopScriptMenuSyncApply() {
     menu.opened = g_menu_sync.opened;
     menu.carried = true;
     g_menu_sync = ScriptMenuSync{};
-    if (menu.local && coop::LinkPlayer().n() == menu.owner) {
+    if (menu.local && coop::PlayerFromWire(menu.owner) == coop::LinkPlayer()) {
         std::fprintf(stderr, "coop-scriptmenu: the state set brings this copy's own %s open: not this copy's to make (said, left waiting)\n", KindName(menu.kind));
     }
     EdDrawOnAll(); // (the world on this screen: the menu is the opener's)

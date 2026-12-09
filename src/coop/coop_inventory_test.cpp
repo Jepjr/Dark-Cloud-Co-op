@@ -1,7 +1,7 @@
 // The co-op inventory test bot (DC_COOP_INVTEST=pickup|chest|use|send|save|linked): an in-game player
 // that steps one inventory feature through with timeouts and asserts on the game's own state, then
 // prints "RESULT: PASS <test>" or "RESULT: FAIL <test>: why" and ends the run. Its mutation twins
-// (DC_COOP_MUTATE=invpickup|invchest|invuse|invsend|invfull|invsave|invdesync) must make it fail.
+// must make it fail.
 // scenarios/inventory/run.ps1 runs them. The bot holds pad 2's buttons (InventoryTestPad) and player
 // 1's sends (SendItem) and reads only game state, so it is the same in every copy. "linked"
 // only seeds both bags alike and leaves the pads to the input script. Nothing here runs unless
@@ -590,11 +590,10 @@ void Slots() {
             int counts[3];
             int selected = 0;
             bool drawn = DrawnSlots(items, counts, &selected);
-            int player = coop::LinkPlayer().n();
-            // sixlint: a test hook's bags (player 2's own beside his)
-            const ITEM_PACK &own = player == 2 ? JBag().pack : UserStatus->item_pack;
-            // sixlint: a test hook's bags (player 2's own beside his)
-            int own_selected = player == 2 ? JBag().selected : itemNowSel;
+            const coop::MaybePlayer player = coop::LinkPlayer();
+            const bool              joiner_copy = player == coop::TestJoiner(); // (the test's joiner: JBag is its bag)
+            const ITEM_PACK        &own = joiner_copy ? JBag().pack : UserStatus->item_pack;
+            int                     own_selected = joiner_copy ? JBag().selected : itemNowSel;
             bool same = drawn && selected == own_selected;
             bool like_p1 = drawn && selected == itemNowSel;
 
@@ -604,7 +603,7 @@ void Slots() {
             }
 
             std::printf("coop-invtest: drawn slots %d x%d, %d x%d, %d x%d, selected %d on player %d's copy; P1 %d %d %d sel %d; P2 %d %d %d sel %d\n",
-                        items[0], counts[0], items[1], counts[1], items[2], counts[2], selected, player,
+                        items[0], counts[0], items[1], counts[1], items[2], counts[2], selected, player.n(),
                         UserStatus->item_pack.quick_item_slot[0], UserStatus->item_pack.quick_item_slot[1],
                         UserStatus->item_pack.quick_item_slot[2], itemNowSel, JBag().pack.quick_item_slot[0],
                         JBag().pack.quick_item_slot[1], JBag().pack.quick_item_slot[2], JBag().selected);
@@ -613,10 +612,9 @@ void Slots() {
                 std::snprintf(why, sizeof why, "pad 2's Right did not pick P2's slot 2 (selected %d)", JBag().selected);
                 Fail(why);
             } else if (!same) {
-                std::snprintf(why, sizeof why, "player %d's window drew %s slots, not its own player's", player, like_p1 ? "player 1's" : "other");
+                std::snprintf(why, sizeof why, "player %d's window drew %s slots, not its own player's", player.n(), like_p1 ? "player 1's" : "other");
                 Fail(why);
-            // sixlint: a test hook's bags (player 2's own beside his)
-            } else if (player == 2 && like_p1) {
+            } else if (joiner_copy && like_p1) {
                 Fail("player 2's window drew the same slots as player 1's");
             } else {
                 Finish(true, "");
@@ -753,7 +751,7 @@ void InventoryTestTick() {
     }
 
     g_bot.t++;
-    CurBody().invincible = std::max(CurBody().invincible, 2);
+    BodyHoldUnhurt(2);
 
     if (std::strcmp(test, "pickup") == 0) {
         Pickup();

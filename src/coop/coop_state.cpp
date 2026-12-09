@@ -15,6 +15,7 @@
 bool SnapshotStatePlace(const void *pointer, std::uint32_t &name, std::uint64_t &offset);
 bool SnapshotInImage(const void *pointer);
 void SnapshotStatePlaceNewSum();
+bool SnapshotImageOrArena(const void *pointer);
 
 namespace coop::state {
 
@@ -100,6 +101,22 @@ const Sorted &AllSorted() {
 
             if (b->carried_by != nullptr && by == out.blocks.end()) {
                 std::fprintf(stderr, "coop-state: LINT: %s (%s) is carried by \"%s\", which is no extra or carried part\n", b->name, b->file, b->carried_by);
+            }
+        }
+        for (const Block *b : out.blocks) { // (v04-addrcheck: a sum_raw block names who keeps this copy's own addresses: Block::own)
+            if (b->sum_raw == nullptr || b->at == nullptr) {
+                continue;
+            }
+            const bool image_only = b->own != nullptr && std::strcmp(b->own, kImageOnly) == 0;
+            const auto keeper = b->own == nullptr || image_only ? out.blocks.end() : std::find_if(out.blocks.begin(), out.blocks.end(), [b](const Block *o) {
+                return o->at == nullptr && std::strcmp(o->name, b->own) == 0 && (o->before_apply != nullptr || o->keep_after != nullptr);
+            });
+
+            if (b->own == nullptr || (!image_only && keeper == out.blocks.end()) || (b->carry_bytes && !image_only)) {
+                std::fprintf(stderr, "coop-state: LINT: %s (%s) keeps its own addresses by \"%s\", which is %s\n", b->name, b->file, b->own != nullptr ? b->own : "",
+                             b->carry_bytes && !image_only ? "no way for a carried block (a resync puts its bytes whole): COOP_IMAGE_ONLY"
+                                                           : "no block with a keep-own hook, nor COOP_IMAGE_ONLY");
+                std::abort();
             }
         }
         if (TestEnv("DC_COOP_TEST_STATE_LIST") != nullptr) {
@@ -464,7 +481,7 @@ int BlocksTake(std::vector<unsigned char> &packed_out, bool carried_only, std::s
 }
 
 // The blocks BlocksTake took, put back by their names; how many (unknown: not this build's). False: they do not unpack.
-bool BlocksPut(const unsigned char *wire, std::size_t wire_size, int &put, int &unknown) {
+bool BlocksPut(const unsigned char *wire, std::size_t wire_size, int &put, int &unknown, std::vector<const Block *> *written = nullptr) {
     std::vector<unsigned char> raw(wire, wire + wire_size), unpacked;
 
     put = unknown = 0;
@@ -475,6 +492,7 @@ bool BlocksPut(const unsigned char *wire, std::size_t wire_size, int &put, int &
     const std::size_t    size = unpacked.size();
     std::size_t          at = 0;
 
+    AddrBefore(); // (v04-addrcheck: the carried blocks' bytes go whole: each must hold no copy's own heap address)
     while (at + 48 + 4 <= size) {
         char          name[49] = {};
         std::uint32_t length = 0;
@@ -494,6 +512,9 @@ bool BlocksPut(const unsigned char *wire, std::size_t wire_size, int &put, int &
             if (b->at != nullptr && b->size == length && std::strcmp(mine, name) == 0) {
                 std::memcpy(b->at, data + at, length);
                 found = true;
+                if (written != nullptr) {
+                    written->push_back(b);
+                }
                 break;
             }
         }
@@ -514,13 +535,15 @@ void RawTake(std::vector<unsigned char> &packed_out) {
 }
 
 void RawPut(const unsigned char *wire, std::size_t wire_size) {
-    int put = 0, unknown = 0;
+    int                       put = 0, unknown = 0;
+    std::vector<const Block *> written; // (the blocks the put wrote: the check reads these alone)
 
-    if (!BlocksPut(wire, wire_size, put, unknown)) {
+    if (!BlocksPut(wire, wire_size, put, unknown, &written)) {
         std::fprintf(stderr, "coop-state: the resync's raw blocks do not unpack: none put\n");
         return;
     }
     std::fprintf(stderr, "coop-state: the resync's raw blocks put: %d (%d not this build's)\n", put, unknown);
+    AddrCheck("a resync's raw blocks", &written);
 }
 
 // pt0305 (Jep's v0.3 playtest, 12-05: two split players on one PC, OUT OF SYNC at the first compare on g_held, the party lists' ids):
@@ -599,8 +622,8 @@ void TestPokeRaw(long long tick) {
         std::fprintf(stderr, "coop-state: test: poked every shared raw block summed by its bytes (%d) at tick %lld\n", poked, tick);
         return;
     }
-    // coop-resyncblocks: "+<block>": that summed block's first element alone, at the last byte whose change changes its sum (a field a
-    // reset's first lines may leave: g_world's held steps, a door run's camera).
+    // v04-carrylint: "+<block>": that summed block's first element alone, at the last byte whose change changes its sum (a field a reset's
+    // first lines may leave: g_world's held steps, a door run's camera).
     if (name.size() > 1 && name[0] == '+') {
         for (const Block *b : Blocks()) {
             if (!RawSummed(b) || b->sum_raw == nullptr || b->size == 0 || name.compare(1, std::string::npos, b->name) != 0) {
@@ -628,7 +651,13 @@ void TestPokeRaw(long long tick) {
             if (!RawSummed(b) || b->sum_raw == nullptr || b->size == 0 || SumSkipped(b)) {
                 continue;
             }
+            // (v04-carrylint: a block named unsummed has nothing to poke, COOP_SHARED_UNSUMMED. DC_COOP_MUTATE=empty_sum_unnamed (twin): read
+            // as any other, as before the name: its empty sum refused below.)
+            if (b->sum_raw == &NoSum && !coop::Mutated("empty_sum_unnamed")) {
+                continue;
+            }
             const std::size_t stride = b->size / (std::size_t) RawElements(b);
+            bool              any = false;
 
             for (int k = 0; k < RawElements(b); k++) {
                 unsigned char      *element = static_cast<unsigned char *>(b->at) + stride * (std::size_t) k;
@@ -647,9 +676,28 @@ void TestPokeRaw(long long tick) {
                 RawName(name_k, sizeof name_k, b, k);
                 if (at < stride && at < 4096) {
                     std::fprintf(stderr, "coop-state: test: poked %s at byte %zu (its sum %08x -> %08x)\n", name_k, at, was, b->sum_raw(k));
+                    any = true;
+                    // v04-carrylint: and the last byte (of its last 4 KB) whose change changes the sum again: a reset that clears a record's
+                    // first field alone mends the first poke, not this one (g_world, g_doors).
+                    const std::uint32_t first = b->sum_raw(k);
+
+                    for (std::size_t last = stride; last-- > at + 1 && last + 4096 >= stride;) {
+                        element[last] ^= 1u;
+                        if (b->sum_raw(k) != first) {
+                            std::fprintf(stderr, "coop-state: test: poked %s at its last summed byte %zu too\n", name_k, last);
+                            break;
+                        }
+                        element[last] ^= 1u;
+                    }
                 } else {
                     std::fprintf(stderr, "coop-state: test: %s: no byte of its first 4 KB changes its sum (sum %08x): not poked\n", name_k, was);
                 }
+            }
+            if (!any) { // (v04-carrylint: a sum that reads no byte of its block is no sum: named so, with its reason, or made COOP_LOCAL)
+                std::fprintf(stderr, "coop-state: assertion failed: %s:%s: its sum reads no byte of it: COOP_SHARED_UNSUMMED with its reason, or COOP_LOCAL\n",
+                             BaseName(b->file), b->name);
+                std::fflush(stderr);
+                std::abort();
             }
         }
         std::fprintf(stderr, "coop-state: test: poked the shared raw blocks with sums of their own at tick %lld\n", tick);
@@ -737,3 +785,142 @@ void SayRawSums(long long tick, int player) {
 }
 
 } // namespace coop::state
+
+#ifdef DCO_QA_STAMP
+namespace coop::state {
+
+bool InImage(const void *pointer) {
+    return SnapshotInImage(pointer);
+}
+
+namespace {
+
+// v04-addrcheck: each COOP_SHARED_SUM block's bytes as an apply began (AddrBefore), read by AddrCheck once; and its element's pointer
+// fields (found once, at the first apply).
+struct AddrKept {
+    const Block                *block;
+    std::vector<std::max_align_t> bytes; // (aligned as the block's element for its fields' words)
+};
+std::vector<AddrKept> &AddrKeptList() {
+    COOP_LOCAL_FN(cache) static std::vector<AddrKept> kept;
+    return kept;
+}
+const std::vector<PointerField> &PointerFields(const Block *b) {
+    COOP_LOCAL_FN(cache) static std::vector<std::pair<const Block *, std::vector<PointerField>>> found;
+
+    for (const auto &f : found) {
+        if (f.first == b) {
+            return f.second;
+        }
+    }
+    found.emplace_back(b, std::vector<PointerField>{});
+    if (b->pointer_fields != nullptr) {
+        b->pointer_fields(found.back().second);
+    }
+    return found.back().second;
+}
+
+} // namespace
+
+void AddrBefore() {
+    std::vector<AddrKept> &kept = AddrKeptList();
+    COOP_LOCAL_FN(log) static bool said = false;
+
+    kept.clear();
+    if (coop::Mutated("addr_check_off")) {
+        return;
+    }
+    std::size_t fields = 0, blocks = 0;
+
+    for (const Block *b : Blocks()) {
+        if (b->sum_raw != nullptr && b->at != nullptr && b->cls == Class::Shared && b->carried_by == nullptr && !PointerFields(b).empty()) {
+            AddrKept k{b, std::vector<std::max_align_t>((b->size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t))};
+
+            std::memcpy(k.bytes.data(), b->at, b->size);
+            kept.push_back(std::move(k));
+            fields += PointerFields(b).size(), blocks++;
+        }
+    }
+    if (!said) { // (once: what the check reads, so a row sees it covered)
+        said = true;
+        std::string names;
+
+        for (const AddrKept &k : kept) {
+            names += std::string(names.empty() ? "" : " ") + k.block->name + "(";
+            for (const PointerField &f : PointerFields(k.block)) {
+                names += std::string(&f == &PointerFields(k.block)[0] ? "" : ",") + (f.name[0] != '\0' ? f.name : "?");
+            }
+            names += ")";
+        }
+        std::fprintf(stderr, "coop-state: the address check reads %zu pointer fields of %zu blocks: %s\n", fields, blocks, names.c_str());
+    }
+}
+
+void AddrCheck(const char *what, const std::vector<const Block *> *written) {
+    std::vector<AddrKept>                  &kept = AddrKeptList();
+    COOP_LOCAL_FN(test) static bool           forced_done = false;
+    COOP_LOCAL_FN(test) static unsigned char *heap = nullptr; // (the forced case's address: this copy's own heap)
+    const char                               *force = TestEnv("DC_COOP_TEST_ADDR_WRONG");
+    const bool                                say = TestEnvOn("DC_COOP_TEST_ADDR_SAY"); // (tests: named, play goes on: a row reads them)
+    int                                       wrong = 0;
+    const bool                                all = written == nullptr || coop::Mutated("addr_check_unwritten");
+
+    COOP_TEST_TRACE_RESET(forced_done, false);
+    for (const AddrKept &k : kept) {
+        const Block                     *b = k.block;
+        auto                            *at = static_cast<unsigned char *>(b->at);
+        const auto                      *before = reinterpret_cast<const unsigned char *>(k.bytes.data());
+        const bool                       image_only = std::strcmp(b->own, kImageOnly) == 0;
+        const std::vector<PointerField> &fields = PointerFields(b);
+        const std::size_t                elements = (std::size_t) (b->count > 0 ? b->count : 1);
+        const std::size_t                stride = b->size / elements;
+        std::uintptr_t                   forced_was = 0;
+        bool                             forced = false;
+
+        if (!all && std::find(written->begin(), written->end(), b) == written->end()) {
+            continue; // (a block the apply did not write: this copy's own bytes, mended by its own reset; coop_state.hpp)
+        }
+        if (force != nullptr && !forced_done && std::strcmp(force, b->name) == 0) {
+            const auto word = reinterpret_cast<std::uintptr_t>(heap != nullptr ? heap : heap = new unsigned char[64]);
+
+            std::memcpy(&forced_was, at + fields[0].offset, sizeof forced_was);
+            std::memcpy(at + fields[0].offset, &word, sizeof word);
+            forced = forced_done = true;
+        }
+        for (std::size_t e = 0; e < elements; e++) {
+            for (const PointerField &f : fields) {
+                const std::size_t at_byte = e * stride + f.offset;
+                std::uintptr_t    now = 0, was = 0;
+
+                if (at_byte + sizeof now > b->size) {
+                    continue;
+                }
+                std::memcpy(&now, at + at_byte, sizeof now);
+                std::memcpy(&was, before + at_byte, sizeof was);
+                if (now == 0 || SnapshotImageOrArena(reinterpret_cast<const void *>(now)) || (!image_only && now == was)) {
+                    continue;
+                }
+                const bool test = forced && e == 0 && &f == &fields[0];
+                const bool goes_on = test || say;
+
+                std::fprintf(stderr, "coop-state: %swrong address after %s: %s:%s[%zu] +0x%zx (%s) holds %p, %s (this copy's before it: %p)%s\n",
+                             goes_on ? "" : "assertion failed: ", what, BaseName(b->file), b->name, e, f.offset, f.name, reinterpret_cast<const void *>(now),
+                             image_only ? "outside this copy's image and arenas in a block of addresses in the image only"
+                                        : "neither this copy's own nor in its image or arenas",
+                             reinterpret_cast<const void *>(was), test ? " (the test's forced one: put back, play goes on)" : say ? " (a test's: play goes on)" : "");
+                wrong += goes_on ? 0 : 1;
+            }
+        }
+        if (forced) {
+            std::memcpy(at + fields[0].offset, &forced_was, sizeof forced_was);
+        }
+    }
+    kept.clear();
+    if (wrong > 0) { // (the test stops here, named: a later put would load into another process's memory, or a draw read it)
+        std::fflush(stderr);
+        std::abort();
+    }
+}
+
+} // namespace coop::state
+#endif

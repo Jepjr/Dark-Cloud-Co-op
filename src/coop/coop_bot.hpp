@@ -21,7 +21,7 @@ InputPadState BotPad(coop::MaybePlayer player, long long tick);
 std::uint16_t BotButtonsApart();
 
 // (coop_target.cpp) where player (1 up) stands on this floor on this copy, false with no body here or lying down.
-bool FloorPlayerPos(int player, float *out);
+bool FloorPlayerPos(coop::MaybePlayer player, float *out);
 // (coop_interact.cpp) this copy plays a floor now.
 bool BotOnFloor();
 

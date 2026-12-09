@@ -48,8 +48,14 @@ bool AnyPresenting();
 bool PresentPlayTick();
 // The same for a player who is not the game's (the partner: her walk's StepBusy, every copy): true while it holds her.
 bool PresentStepFor(int player);
+inline bool PresentStepFor(coop::PlayerNum player) { // (the presentations are by number)
+    return PresentStepFor(coop::PlayerToWire(player));
+}
 // A player's presentation kind (PresentKind), kPresentNone for none: the world's, alike on every copy.
 int  PresentKindOf(int player);
+inline int PresentKindOf(coop::PlayerNum player) { // (by number)
+    return PresentKindOf(coop::PlayerToWire(player));
+}
 
 // While retail's Init and Loop run as this copy's engine (the recipe's guards read it), and what the world decided for it.
 bool PresentEngine();
@@ -100,6 +106,9 @@ void ChestCameraOwe(CMotionModel *effect);
 // DC_COOP_MUTATE=atlalight_resident (twin): retail's choice, the resident lit whoever opened (her body unlit on her own screen).
 int  PresentLitPlayer();
 bool PresentLight(int player, const float *stood, float light[4][4], float colour[4][4]);
+inline bool PresentLight(coop::PlayerNum player, const float *stood, float light[4][4], float colour[4][4]) { // (by number)
+    return PresentLight(coop::PlayerToWire(player), stood, light, colour);
+}
 
 // Test hook (DC_COOP_TEST_OPENER=<the opener under test, 1 up>, x-opener-local): every 10th tick of the press clock on a floor,
 // every copy, any task:
@@ -113,7 +122,7 @@ void PresentTestTick(bool held);
 // runs a presentation's engine its screen state (the opening box's and the Atla's flags, the game's message window, the minimap)
 // is the engine's alone: a take puts the no-presentation values in the set, so a joiner never shows the opener's screen; an apply
 // leaves this copy's own, so the engine goes on through a resync onto the opener. Unused anywhere else (nothing to keep).
-// DC_COOP_MUTATE=present_screen_lost (twin): the apply puts the set's over it. (The take's side has no twin yet: it needs a
+// (The take's side has no twin yet: it needs a
 // real join into a presentation, left in opt7-design.md.)
 // coop-tripwires3: the opener's engine's own screen state (the box's and the Atla's flags, the message window's switch, the mini-map)
 // exchanged in for its scope, on the opener's copy while its engine runs; nothing elsewhere (coop_opener.cpp EngineScreenSwap).

@@ -3,6 +3,8 @@
 #include "coop/game_ns.hpp"
 #include "coop/player_no.hpp"
 
+namespace dc::game { struct BT_ACT_STATUS; struct BOMB_INFO; class CFrame; }
+
 // coop-actorswap (root cause 1, root-cause-analysis-20261030T061957-8e89.md and root-cause-review-2026-10-30.md): retail's
 // actions read "the player" from the main character's globals (CharaMain, UserStatus->cur_chara, the pack, the purse, the
 // game pad's first port). An actor swap puts another player's actor in those globals for one retail action and takes it
@@ -37,6 +39,8 @@
 
 #include <cstdint>
 
+#include "coop/coop_bits.hpp" // coop-v04-flagbits: COOP_BITS_APART
+
 #include "platform/input.hpp"
 
 namespace coop {
@@ -51,13 +55,8 @@ struct PlayerRgb {
 };
 PlayerRgb   PlayerColour(int player);
 const char *PlayerColourName(int player);
-
-// coop-six (wave 0): the other one of two players (1 <-> 2). Only for the two-copy link of today: each caller marks a place that
-// becomes a loop over the present players (wave 2) or the peer table (waves 3-4) before a 3rd may join (six-players.md). New code
-// loops over players instead; debug\build\sixlint.py counts the callers and refuses more.
-constexpr int OtherOf(int player) { // sixlint: the pair's own helper (its callers are the counted sites)
-    return 3 - player; // sixlint: (its body)
-}
+PlayerRgb   PlayerColour(coop::MaybePlayer player);   // (nobody: player 1's, as 0 above)
+const char *PlayerColourName(coop::MaybePlayer player);
 
 // The player table.
 int  ActorNumber(int index);    // index + 1
@@ -79,6 +78,7 @@ enum ActorMenuKind : std::uint8_t {
     kActorMenuLocal = 4, // stage 3a: the menu runs on its player's copy alone; its close runs retail's close task everywhere
     kActorMenuHeld = 8,  // coop-ingamelobby: held under another split player's shared lobby screen (no menu engine; its close runs nothing)
 };
+COOP_BITS_APART("kCmdMenu's a (ActorMenuKind)", kActorMenuFull, kActorMenuTown, kActorMenuLocal, kActorMenuHeld); // coop-v04-flagbits
 // coop-a3-roomrule (A3): by player (nobody: not in one); the int entry is the frontier for callers not yet typed (PlayerFromWire).
 bool          PlayerInMenu(MaybePlayer player, std::uint8_t kinds = kActorMenuFull | kActorMenuTown | kActorMenuHeld);
 bool          PlayerInMenu(int player, std::uint8_t kinds = kActorMenuFull | kActorMenuTown | kActorMenuHeld);
@@ -98,8 +98,49 @@ void ActorSwapOut();
 int  ActorSwapped();            // the entry swapped in, -1 for none
 int  ActorPresenting();         // the player number retail's presentation is for now: the swapped one, else 0 (everyone's)
 
+// root1 step 1: retail's player step (DunPlayerStep, recipe 0043) run for a body under its swap changes its own actor alone: the swap
+// names the body (the step's DunStepBody), and a task the body's step would switch to is its ask (DunStepAsked, the body's own, in its
+// step state). StepFrameAskTake (player 2-6) hands the frame the latest ask and clears it (-1: none).
+int StepFrameAskTake(int player);
+// root1 step 2: the floor's start (NetplayFloorStarted, every copy): every entry's step state (g_step, coop_actor.cpp) as the floor
+// start leaves the resident's.
+void ActorStepFloorStart();
+// root1 slot fix: every entry's step state as a fresh session has it (CoopResetForSession: a catch-up's checkpoint carries none).
+void ActorStepsResetForSession();
+// root1 step 4: player index's own BtActStatus (what it is doing: its action, its gauge) wherever it lies now: the globals while index
+// is swapped in (or is the resident, nothing swapped), else its step state (g_step), where the resident's lies while another is in.
+// Co-op's code for a body (its swing, its shot, its HUD panel) reads and spends the gauge here, the one retail's DunPlayerDrive fills.
+dc::game::BT_ACT_STATUS &ActorAct(int index);
+// root1 step 7a: player index's poison clock (BtStatusErrStep's poison_counter: a bite at 180), wherever it lies, as ActorAct.
+int &ActorPoisonClock(int index);
+
+// root1 step 9: retail's quick-use for a body (DunPlayerStep's item area). BodySlotModels: inside its swap, before its step, its slots'
+// items from its own pack and a model slot of its own for a hand item (drink, throw). ActorItemDrop: its throw or drink let go (a menu
+// over it). ActorBoosted: its feather runs (BtBySpeedFlag, its own). ActorBomb: its throw's aim (BombInfo, its own). DrawBodyHandModels:
+// each body's hand model at its own hand (CoopDraw; retail's item draw leaves them: parked outside their swap).
+void BodySlotModels();
+void ActorItemDrop(int index);
+bool ActorBoosted(int index);
+const dc::game::BOMB_INFO &ActorBomb(int index);
+void DrawBodyHandModels();
+// root1 step 8: player index's lock-on, retail's own (lockOnTargetFlag / lockOnTargetNo, the L1 cycle targetCursorShiftNo / Rot, the
+// cursor's count targetCursorCnt) wherever it lies, as ActorAct: its step's Circle, L1 and facing (DunPlayerStep's lock-on area) and
+// setTargetCursor's keep (co-op's StepHerLock for a body) read and leave it there. ActorLock: the monster locked on, -1 none.
+// ActorLockSet: locks monster (its count 8) or, with -1, lets go (the cycle back to 0).
+int    ActorLock(int index);
+void   ActorLockSet(int index, int monster);
+float &ActorLockCursor(int index);
+
 // Feeds entry index's own game pad from the pad the copies agreed on this tick (now) and the tick before.
 void ActorFeedPad(int index, const InputPadState &now, const InputPadState &before);
+// root1 step 5: the bodies' weapon trails (retail's CWeaponFx, each body's own in its swap): stepped with the game's player's
+// (motionDrive) and drawn with it (the floor's draw).
+void StepBodyWeaponFx();
+void DrawBodyWeaponFx();
+// root1 step 6: each body's shot pools stepped (motionDrive's world half) and drawn (CoopDrawShots) with its own weapon (coop_party.cpp)
+void StepBodyShots();
+void DrawBodyShots();
+dc::game::CFrame *BodyWeaponFrame(int index); // root1 step 5: the blade a body's trail binds to (its held weapon's), null none
 
 // RAII: in for a scope, out after.
 class ActorSwap {
@@ -119,8 +160,7 @@ class ActorSwap {
 };
 
 // Whether an action ported onto the swap takes retail's path (true) or the mod's own one it replaces. Ported one at a time,
-// each behind its switch: DC_COOP_ACTORSWAP=off or DC_COOP_MUTATE=actorswap_off turns every one off (the class check's fix-off), DC_COOP_MUTATE=
-// actorswap_<action>_off that one (its twin). Ported: "items" (player 2's food, water and cures: checkItemUsed,
+// each behind its switch: DC_COOP_MUTATE=actorswap_<action>_off turns that one off (its twin). Ported: "items" (player 2's food, water and cures: checkItemUsed,
 // usedActiveItem), "throw" (her throwables, gems included).
 bool ActorPorted(const char *action);
 
@@ -151,5 +191,11 @@ void ActorSequencesReset();
 
 // The step's hook (CoopStep, once the partner has stepped): the self-test.
 void ActorTestTick();
+
+// root1 step 0 (DC_COOP_TEST_SWAP_COST=N, coop_actor.cpp): N timed swap round trips a tick (CoopStep, beside the self-test), and
+// retail's DunMoveChara timed by marks: 0 its start (CoopP1WalkIntoForTest), 1 CoopBeforeMotion (the player half's end, motionDrive
+// next), 2 CoopStep (motionDrive's end), the co-op step's time left out. Nothing without the switch.
+void ActorSwapCostTick();
+void ActorSwapCostMark(int at);
 
 } // namespace coop

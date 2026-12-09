@@ -919,12 +919,57 @@ void ActorPose(Actor &a, const SceneActor &s) {
 
 } // namespace
 
+// v0.4 item 15 (Jep: a story scene does not swap a character who is in it): the member each of the event's NPC slots was made as, by its
+// model's name or its pack's (e06c04cat, e228c05a, e402c18a: a member's model code, a letter after it; c01w01's 'w' is a weapon), -1 none. Read by the draw
+// alone (who stands in Toan's place), so this copy's own.
+static constexpr int kEventNpcs = 16; // (EdEventInfo's npc slots)
+static int    g_npc_member[kEventNpcs] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_npc_member, "this copy's scene pictures and their packs (presentation)");
+
+static int ModelMember(const std::string &path) {
+    static const char *const kCodes[6] = {"c01", "c04", "c06", "c05", "c10", "c18"}; // (the members' model codes, by member: LoadArrival's)
+    const std::size_t        slash = path.find_last_of("/\\");
+    const std::string        name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+
+    for (std::size_t at = 0; at + 4 <= name.size(); at++) {
+        const char after = name[at + 3];
+
+        if (!(after >= 'a' && after <= 'z') || after == 'w') {
+            continue;
+        }
+        for (int member = 0; member < 6; member++) {
+            if (name.compare(at, 3, kCodes[member]) == 0) {
+                return member;
+            }
+        }
+    }
+    return -1;
+}
+
 void CoopWorldsSceneNpcLoaded(int index, int file, const char *cfg) {
+    if (index >= 0 && index < kEventNpcs) {
+        // (its model's own name first: the cat in Toan's house is e06c04cat.cfg in the scene's pack e06.chr; then the pack's)
+        const int named = ModelMember(cfg != nullptr ? cfg : "");
+
+        g_npc_member[index] = named >= 0 ? named : ModelMember(file >= 0 && file < 16 ? g_chr_path[file] : std::string());
+    }
     if (index < 0 || index >= kActors) {
         return;
     }
     g_npc_pack[index] = file >= 0 && file < 16 ? g_chr_path[file] : "";
     g_npc_cfg[index] = cfg != nullptr ? cfg : "";
+}
+
+bool CoopWorldsSceneCastHas(int member) {
+    if (member < 0 || EdEventInfo.npcs == nullptr) {
+        return false;
+    }
+    for (int i = 0; i < EdEventInfo.npc_count && i < kEventNpcs; i++) {
+        if (g_npc_member[i] == member && EdEventInfo.npcs[i].initialized != 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The playing copy: each drawn NPC of its scene, with the view (CoopWorldsScenePicturesSend).

@@ -82,11 +82,9 @@ locals:*coop_camera.cpp*
 !*CoopViewChoose*draws*
 !*DrawTwiceCheck*              # coop-drawtwice: the self-test's switch and counters
 !*present*GuardOn*            # coop-router: the guard's switch and counters
-!*PartnerWeaponWarning*roll*   # coop-router: its guard test switch
 !*WakeBesideOther*            # coop-router: the woken-monster test switch
 !*CoopViewBegin*roll*         # coop-drawtwice: its draw-roll test switch
 !*CoopViewBegin*said*
-!*ArrivalViewLog*            # coop-arrivalcam: a test log's last tick
 !*LoadArrival()::pack*       # the arrival pack's heap buffer, each copy's own (its loaded_* statics stay in)
 !*MoonShownTick*             # coop-entrance2: its log's own state
 
@@ -145,8 +143,6 @@ locals:*coop_camera.cpp*
 # switch off after the load, no view lines, every row red); a catch-up join between copies of different settings likewise.
 !LogOpenerView()::log
 !coop::(anonymous_namespace)::Debug()::debug
-!coop::(anonymous_namespace)::TestGold()::*
-!coop::(anonymous_namespace)::TestShop()::*
 
 # coop-actorswap (2026-10-30): the player table (coop_actor.cpp): each entry's own game pad, and for players past 2 their
 # pack, purse and member. Trivially copyable; the swap under way (g_swap) is never across a tick, so it stays out.
@@ -389,13 +385,13 @@ locals:*coop_camera.cpp*
 !ps2:*DrawMonstorDetail(*)::saved
 !ps2:*LoaderLoop(*)::nowCursor
 # dun/movechara.cpp
-!ps2:*BtCheckDamageProc(*)::cnt
-!ps2:*BtCheckDamageProc(*)::dmgSnd
+!ps2:*BtHitMarkNext                  # root1 step 7b: the hit marks' ring (was BtCheckDamageProc's static cnt; drawing only)
+!ps2:*BtDamageSoundWait              # (was its static dmgSnd: a sound's wait, each copy's own)
 !ps2:*DunMoveChara(*)::eye_logged
 !ps2:*DunMoveChara(*)::foot
-!ps2:*DunMoveChara(*)::id_cnt
-!ps2:*DunMoveChara(*)::snd_cnt
 !ps2:*DunMoveChara(*)::walked
+!ps2:DunStepHumCount
+!ps2:DunStepHumId
 !ps2:quickChangeLockOn
 !ps2:quickChangeShiftNo
 !ps2:quickChangeShiftRot
@@ -709,7 +705,6 @@ locals:*coop_camera.cpp*
 !ps2:*DeleteTextureBlock(*)::texdup
 !ps2:*TownGroundEventScan(*)::scan
 !ps2:*LettersReady(*)::ready
-!*MenuFilterPort(*)::question_stick   # a port global (coop_menu.cpp's obj: rule above): a test switch (DC_COOP_*)
 !ps2:far_shadow_counts
 !ps2:far_villager_marks
 !ps2:game_draw_spans
@@ -771,8 +766,6 @@ locals:*coop_eventslots.cpp*
 !guard_variable_for_*CatchPressForTest*
 !*CatchDrawnForTest(*)::test
 !guard_variable_for_*CatchDrawnForTest*
-!*CoopEventSlotsAfterLive()::tie
-!*CoopEventSlotsAfterLive()::live_was
 # coop-daytrans: the time of day's world slot (g_world, its bytes and camera) is in the set; out: this copy's own draw (its render
 # targets, a watcher's view camera made from this copy's camera, its frame counts) and its test switch.
 !*DayTransViewSay(*)::on

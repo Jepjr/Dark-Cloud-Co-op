@@ -89,7 +89,7 @@ constexpr float kPlaceCap = 8.5f;
 constexpr float kCellW = 1.85f;
 
 struct Row {
-    int   player = 0;
+    coop::MaybePlayer player;
     int   member = -1;
     bool  bar = false;
     int   life = 0, max = 1;
@@ -111,10 +111,14 @@ struct TestPlayer {
     int         ailments = 0; // (":ail=freeze|stamina|poison|curse|goo")
     std::string name;    // its profile name (":name=X", last in the spec), "" none
 };
-TestPlayer g_test[kMaxPlayers + 1];
+TestPlayer g_test[kMaxPlayers]; // (by slot: TestOf) role: by_number (a test seat's own)
 COOP_LOCAL(g_test, "a test's hook or line (this copy's)");
 bool       g_test_read = false;
 COOP_LOCAL(g_test_read, "a test's hook or line (this copy's)");
+
+TestPlayer &TestOf(coop::PlayerNum player) {
+    return g_test[player.slot()];
+}
 
 void ReadTest() {
     if (g_test_read) {
@@ -144,10 +148,15 @@ void ReadTest() {
         char        kind[8] = "";
 
         at = end != nullptr ? end + 1 : nullptr;
-        if (std::sscanf(one.c_str(), "%d:%7[a-z]", &p, kind) != 2 || (p = TestSeatOf(p)) < 1 || p > kMaxPlayers) {
+        if (std::sscanf(one.c_str(), "%d:%7[a-z]", &p, kind) != 2) {
             continue;
         }
-        TestPlayer &t = g_test[p];
+        const coop::MaybePlayer who = coop::TestSeatPlayer(p);
+
+        if (!who.has()) {
+            continue;
+        }
+        TestPlayer &t = TestOf(who.get());
 
         if (const std::size_t at_name = one.find(":name="); at_name != std::string::npos) {
             t.name = one.substr(at_name + 6);
@@ -183,7 +192,7 @@ void ReadTest() {
 }
 
 // ---- each player's life: the floor's body (player 1 the game's own; the others their body's), in town the save's member ----
-void LifeOf(int player, int member, int *life, int *max, bool *down) {
+void LifeOf(coop::PlayerNum player, int member, int *life, int *max, bool *down) {
     CUserStatus *status = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? reinterpret_cast<CUserStatus *>(SaveData->GetDngStatus()) : nullptr;
 
     *life = 0;
@@ -195,7 +204,7 @@ void LifeOf(int player, int member, int *life, int *max, bool *down) {
     // (R3 S11, Jep 11-29: the game's player's life is the game's own, whoever that player is (ResidentPlayer(): player 2 on her copy apart,
     // or in her floor's scene); the others' their bodies, player 1's too there (slot 0). It took player 1 for the game's player: her own
     // life from her slot, a record no step keeps, and player 1's from her member. DC_COOP_MUTATE=resident_body_read (twin): as before.)
-    const int game = Mutated("resident_body_read") || ResidentPlayer() < 1 ? 1 : ResidentPlayer();
+    const coop::PlayerNum game = Mutated("resident_body_read") || !coop::Resident().has() ? coop::kHost : coop::Resident().get();
 
     if (player == game || mode == 2) {
         const int chara = player == game && mode != 2 ? status->cur_chara : member;
@@ -217,11 +226,11 @@ void LifeOf(int player, int member, int *life, int *max, bool *down) {
 
 // Each player's member, for its face: player 1 the game's own, player 2 hers (the members' word, else the partner body's), players 3-6
 // their seats' (SeatMember); a test's player past the run's copies one of its own.
-int MemberFor(int player) {
-    if (const coop::MaybePlayer who = coop::PlayerFromWire(player); g_test[player].set && who.joiner() && !NetplayJoinerPlays(who) && !NetplayCopyPlays(who)) { // (a test's player with no body; coop-onepath S5: one rule, no port)
-        return (player - 1) % 6;
+int MemberFor(coop::PlayerNum player) {
+    if (TestOf(player).set && player.joiner() && !NetplayJoinerPlays(player) && !NetplayCopyPlays(player)) { // (a test's player with no body; coop-onepath S5: one rule, no port)
+        return player.slot() % 6;
     }
-    if (player == 1) {
+    if (player.host()) {
         // (v0.3 playtest 2 item 7's one rule: his face the member he plays; the game's cur_chara is Toan in town whoever he plays.
         // DC_COOP_MUTATE=shown_member_game (twin): the game's, as before)
         return ShownMember(1);
@@ -245,22 +254,22 @@ int MemberFor(int player) {
 int Rows(Row *rows, int max) {
     ReadTest();
     // (this copy's own player by the link: CoopWorldsSelf says 2 for any joiner, a star copy 3-6 too)
-    const int self = coop::OwnPlayer().or_host().n();
-    int       players = CoopWorldsPlayers();
+    const coop::PlayerNum self = coop::OwnPlayer().or_host();
+    int                   players = CoopWorldsPlayers(); // (a count: the players through the highest one playing)
 
-    for (int p = 3; p <= kMaxPlayers; p++) {
-        players = NetplaySeatPlays(coop::PlayerFromWire(p)) ? std::max(players, p) : players;
-    }
+    for (const coop::PlayerNum player : coop::Players()) {
+        const int through = player.slot() + 1; // (the count of players through this one)
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
-        players = g_test[p].set ? std::max(players, p) : players;
+        players = through >= 3 && NetplaySeatPlays(player) ? std::max(players, through) : players;
+        players = TestOf(player).set ? std::max(players, through) : players;
     }
     // (one PC, two pads, no link: player 2 plays the partner body beside player 1, together)
     const bool local_pair = players < 2 && coop::LinkPlayer().none() && g_bodies[coop::BesidePlayer().slot()].visible; // (the couch's second pad: BesidePlayer, unlinked the first joiner seat)
 
-    const int notice_player = NetplayRowNoticePlayer(); // (coop-six5 U6, Jep's A: the player a join, leave or area notice is about)
+    const coop::MaybePlayer notice_player = NetplayRowNoticePlayer(); // (coop-six5 U6, Jep's A: the player a join, leave or area notice is about)
+    const int               notice_through = notice_player.has() ? notice_player.get().slot() + 1 : 0;
 
-    if (players < 2 && !local_pair && notice_player == 0) {
+    if (players < 2 && !local_pair && !notice_player.has()) {
         return 0;
     }
     players = std::max(players, 2);
@@ -271,24 +280,29 @@ int Rows(Row *rows, int max) {
     }
     int count = 0;
 
-    for (int p = 1; p <= std::min(std::max(players, notice_player), kMaxPlayers) && count < max; p++) {
-        if (p == self || SplitSameScreen(p)) {
+    const int through = std::min(std::max(players, notice_through), kMaxPlayers);
+
+    for (const coop::PlayerNum who : coop::Players()) {
+        if (who.slot() >= through || count >= max) {
+            break;
+        }
+        if (who == self || SplitSameScreen(who)) {
             continue; // (a pane-mate has a pane and its own status of its own)
         }
-        const coop::MaybePlayer who = coop::PlayerFromWire(p);
+        const TestPlayer &test = TestOf(who);
         // coop-seat3r2: a number nobody plays (player 2 with the joiner at seat 3, or gone from a group of three) has no row; the rows ran
         // over every number up to the highest and drew "Player 2", place "?". (A test row, a notice's player, the couch pair's partner keep
         // theirs.) DC_COOP_MUTATE=hud_gap_rows (twin): every number's row, as before.
-        if (!g_test[p].set && p != notice_player && !(local_pair && who == coop::BesidePlayer()) && !NetplayPlayerInGame(who) && !NetplaySeatPlays(who) && !Mutated("hud_gap_rows")) {
+        if (!test.set && notice_player != who && !(local_pair && who == coop::BesidePlayer()) && !NetplayPlayerInGame(who) && !NetplaySeatPlays(who)) {
             continue;
         }
         Row  &row = rows[count++];
         Where where{};
 
-        if (g_test[p].set) {
-            where = g_test[p].where;
-            where.together = g_test[p].here;
-            where.room = g_test[p].here ? own.room : where.room;
+        if (test.set) {
+            where = test.where;
+            where.together = test.here;
+            where.room = test.here ? own.room : where.room;
         // (the couch pair's second pad is BesidePlayer's: one copy, no link; coop-onepath S5)
         } else if (NetplaySeatPlays(who) || (NetplayCopyPlays(who) && NetplayCopyPlays(coop::OwnPlayer().or_host()) && !CoopWorldsPairApart()) || (local_pair && who == coop::BesidePlayer())) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
@@ -297,23 +311,23 @@ int Rows(Row *rows, int max) {
             where.together = true;
         } else if (!CoopWorldsWhere(who, &where)) {
             where = Where{};
-            if (p == notice_player) {
+            if (notice_player == who) {
                 where.kind = WhereKind::Away; // (a player gone from the link: its row holds its notice while it lasts)
             }
         }
         row = Row{};
-        row.player = p;
-        row.member = MemberFor(p);
+        row.player = who;
+        row.member = MemberFor(who);
         // In this player's own area: together in the lockstep and in the same room (a house is a place apart from its town's outside).
         row.bar = where.together && where.room == own.room;
         if (row.bar) {
-            LifeOf(p, row.member, &row.life, &row.max, &row.down);
+            LifeOf(who, row.member, &row.life, &row.max, &row.down);
             row.ailments = UserStatus != nullptr && row.member >= 0 && row.member < 6 ? UserStatus->ailments[row.member] : 0;
-            if (g_test[p].set) {
-                row.max = g_test[p].max > 0 ? g_test[p].max : row.max;
-                row.life = g_test[p].down ? 0 : row.max * g_test[p].life_pct / 100;
-                row.down = g_test[p].down;
-                row.ailments |= g_test[p].ailments; // (a test's on top of the member's own: player 1 frozen by the game shows)
+            if (test.set) {
+                row.max = test.max > 0 ? test.max : row.max;
+                row.life = test.down ? 0 : row.max * test.life_pct / 100;
+                row.down = test.down;
+                row.ailments |= test.ailments; // (a test's on top of the member's own: player 1 frozen by the game shows)
             }
         } else {
             WhereShort(where, row.place, sizeof row.place);
@@ -343,12 +357,6 @@ int TextureSlotsInUse(int block = -1) {
 bool StatusSheets(CTexture **icons, CTexture **frame) {
     *icons = TexManager.GetTexture((char *) "itempack", -1);
     *frame = TexManager.GetTexture((char *) "stayframe", -1);
-    // (DC_COOP_MUTATE=partyrows_town_plain, twin: never the rows' own block, a floor's sheets alone, as before; a saved state restores the
-    // block by name, so the twin leaves those found there too)
-    if (Mutated("partyrows_town_plain")) {
-        const bool floor_own = *icons != nullptr && *frame != nullptr && (*icons)->block != kSheetBlock && (*frame)->block != kSheetBlock;
-        return floor_own;
-    }
     if (*icons != nullptr && *frame != nullptr) {
         return true;
     }
@@ -440,14 +448,18 @@ float NaturalWidth(const char *text, const dc::text::caption::LineStyle &style, 
 
 // The player's profile name (as the notices name them): every copy's table of them (kCmdProfileName), a test seat's, a test's; a player
 // with no profile "Player N", as the lobby and the notices name them.
-std::string Name(int player, int member) {
-    std::string              name = g_test[player].set && !g_test[player].name.empty() ? g_test[player].name : NetplayPlayerName(coop::PlayerFromWire(player));
+std::string Name(coop::PlayerNum player, int member) {
+    const TestPlayer        &test = TestOf(player);
+    std::string              name = test.set && !test.name.empty() ? test.name : NetplayPlayerName(player);
 
-    if (name.empty() && NetplaySeatInSession(coop::PlayerFromWire(player))) {
+    if (name.empty() && NetplaySeatInSession(player)) {
         name = NetplaySeatName(player);
     }
     if (name.empty()) {
-        name = "Player " + std::to_string(player); // (the lobby's own word for a player with no profile, as the notices say it)
+        char numbered[16];
+
+        std::snprintf(numbered, sizeof numbered, "Player %d", player.n()); // (the lobby's own word for a player with no profile, as the notices say it)
+        name = numbered;
     }
     (void) member;
     return name;
@@ -459,7 +471,7 @@ int Digits(int value) {
 
 // The right edge of this player's own status block as retail lays it out (topStatusInfo): its life row and its weapon row, each a bar
 // of 4-wide cells whose number grows with its most (0.74 a life, 1.49 a durability), then the value, the slash and the most.
-int OwnStatusRight(int self) {
+int OwnStatusRight(coop::PlayerNum self) {
     int  life = 0, max = 1;
     bool down = false;
     const int member = MemberFor(self);
@@ -533,13 +545,12 @@ float NativeLifeRow(CTexture *icons, CTexture *frame, float x, float y, float s,
         auto     *lower = reinterpret_cast<spRGBA *>(BtGetStatusPal2(0, (float) most, (float) life));
         // (Jep 11-22, the town's bars empty: retail's fill colours are set by a floor's start, BtStatusAlarmInit, so a town not yet left
         // has them all clear. Retail's own starting colours then, by its thresholds; nothing of the game's is written from a draw.
-        // DC_COOP_MUTATE=partyrows_town_clear_fill (twin): the clear ones, as before)
         COOP_LOCAL_FN(own) static spRGBA kRetail[3][2] = {{{0x40, 0xC1, 0x82, 0x80}, {0x00, 0x81, 0xFF, 0x80}},   // above a fifth
                                        {{0xFF, 0x00, 0xC6, 0x80}, {0x3F, 0x00, 0x31, 0x80}},   // to three tenths
                                        {{0xFF, 0x00, 0x00, 0x80}, {0x3F, 0x00, 0x00, 0x80}}};  // to three twentieths
         const bool unset = reinterpret_cast<const u_char *>(upper)[3] == 0 && reinterpret_cast<const u_char *>(lower)[3] == 0;
 
-        if (unset && !Mutated("partyrows_town_clear_fill")) {
+        if (unset) {
             const float v = (float) life, m = (float) most;
             const int   band = !(v <= 0.2f * m) ? 0 : (v <= 0.3f * m && !(v <= 0.15f * m)) ? 1 : 2;
 
@@ -619,20 +630,18 @@ int DrawPartyRows(float top_f) {
     }
     // (test_faces, Ruby's face: the rows' first draws in a town load the wheel's face sheet, the status sheets and the mark's into the
     // texture table; a fixture put back after that has none of them, and the GS memory a face kit's plate stood on held a colour image
-    // then. Nothing of the rows is drawn, so nothing loaded, while a fixture's load is still to come. DC_COOP_MUTATE=partyrows_before_load
-    // (twin): drawn from the first frame, as before)
-    if (NetplayStateLoadPending() && !Mutated("partyrows_before_load")) {
+    // then. Nothing of the rows is drawn, so nothing loaded, while a fixture's load is still to come.
+    if (NetplayStateLoadPending()) {
         return (int) top_f;
     }
     Row         rows[kMaxPlayers];
     const int   count = Rows(rows, kMaxPlayers);
     const int   top = (int) top_f;
-    const int   self = coop::OwnPlayer().or_host().n();
-    const int   limit = OwnStatusRight(self);
+    const int   limit = OwnStatusRight(coop::OwnPlayer().or_host());
     const float text_x = (float) (kLeft + kText);
     CTexture   *icons = nullptr;
     CTexture   *frame = nullptr;
-    const bool  native = StatusSheets(&icons, &frame) && !Mutated("partyrows_plain_bar");
+    const bool  native = StatusSheets(&icons, &frame);
     std::string said;
 
     WhereIsRowsDrawn(); // (the test's draw order against retail's HUD in this pass)
@@ -670,10 +679,10 @@ int DrawPartyRows(float top_f) {
         style.fill[1] = rgb[1];
         style.fill[2] = rgb[2];
         style.alpha = row.dim;
-        const std::string name = Name(row.player, row.member);
+        const std::string name = Name(row.player.get(), row.member);
         std::string       notice;
         float             fade = 1.0f;
-        const bool        noticed = NetplayRowNotice(coop::PlayerFromWire(row.player), &notice, &fade);
+        const bool        noticed = NetplayRowNotice(row.player, &notice, &fade);
         dc::text::caption::LineStyle line_style = style;
 
         if (noticed) {
@@ -693,13 +702,14 @@ int DrawPartyRows(float top_f) {
         const float name_w = DrawLeft(i * 3, noticed ? notice.c_str() : name.c_str(), text_x, (float) y + kNameTop, room, line_style, wrap ? kWrapCap : kNameCap);
 
         {
-            COOP_LOCAL_FN(log) static int shown[kMaxPlayers + 1] = {};
+            COOP_LOCAL_FN(log) static int shown[kMaxPlayers] = {}; // (by slot)
+            int                          &frames = shown[row.player.get().slot()];
 
             if (noticed) {
-                shown[row.player]++;
-            } else if (shown[row.player] > 0) {
-                std::fprintf(stderr, "coop-partyhud: copy of p%d: player %d's row showed its notice %d frames\n", coop::LinkPlayer().n(), row.player, shown[row.player]);
-                shown[row.player] = 0;
+                frames++;
+            } else if (frames > 0) {
+                std::fprintf(stderr, "coop-partyhud: copy of p%d: player %d's row showed its notice %d frames\n", coop::LinkPlayer().n(), row.player.n(), frames);
+                frames = 0;
             }
         }
 
@@ -734,7 +744,7 @@ int DrawPartyRows(float top_f) {
             }
             const int cells = std::min(std::max(2, (std::max(2, (int) (0.74f * (float) row.max)) >> 2) + 1), cap_cells);
 
-            std::snprintf(part, sizeof part, " p%d name \"%s\" bar (%d %d %d %d) life %d/%d member %d face %d gauge %s sx %.2f cells %d%s", row.player,
+            std::snprintf(part, sizeof part, " p%d name \"%s\" bar (%d %d %d %d) life %d/%d member %d face %d gauge %s sx %.2f cells %d%s", row.player.n(),
                           name.c_str(), (int) text_x, (int) by, (int) std::lround(end - text_x), (int) std::lround(16.0f * kScale), row.life, row.max,
                           row.member, face ? 1 : 0, native ? "retail" : "town", sx, cells, row.down ? " down" : "");
             right = std::max(right, (int) std::ceil(end));
@@ -751,13 +761,13 @@ int DrawPartyRows(float top_f) {
             const float       w1 = DrawLeft(i * 3 + 1, dungeon.c_str(), text_x, (float) y + kWrapTop1, room, style, kWrapCap);
             const float       w2 = DrawLeft(i * 3 + 2, floor.c_str(), text_x, (float) y + kWrapTop2, room, style, kWrapCap);
 
-            std::snprintf(part, sizeof part, " p%d name \"%s\" place \"%s\" (%d %d) natural %.0f room %.0f wrapped \"%s\" %.0f \"%s\" %.0f", row.player,
+            std::snprintf(part, sizeof part, " p%d name \"%s\" place \"%s\" (%d %d) natural %.0f room %.0f wrapped \"%s\" %.0f \"%s\" %.0f", row.player.n(),
                           name.c_str(), row.place, (int) text_x, (int) by, natural, room, dungeon.c_str(), w1, floor.c_str(), w2);
             right = std::max(right, (int) std::ceil(text_x + std::max(w1, w2)));
         } else {
             const float w = DrawLeft(i * 3 + 1, row.place, text_x, by + 1.5f, room, style, kPlaceCap);
 
-            std::snprintf(part, sizeof part, " p%d name \"%s\" place \"%s\" (%d %d) natural %.0f room %.0f", row.player, name.c_str(), row.place, (int) text_x,
+            std::snprintf(part, sizeof part, " p%d name \"%s\" place \"%s\" (%d %d) natural %.0f room %.0f", row.player.n(), name.c_str(), row.place, (int) text_x,
                           (int) by, natural, room);
             right = std::max(right, (int) std::ceil(text_x + w));
         }
@@ -786,11 +796,7 @@ int DrawPartyRows(float top_f) {
         const char *colon = std::strrchr(shot, ':');
         const long long at = colon != nullptr ? std::atoll(colon + 1) : -1;
 
-        // (DC_COOP_TEST_PARTYHUD_SHOT_QUIET=1: and no row's notice showing: a notice lasts 6 s of the wall clock, which unpaced test copies
-        // pass in under 1000 ticks, so a frame for looking at waits it out)
-        static const bool quiet = TestEnv("DC_COOP_TEST_PARTYHUD_SHOT_QUIET") != nullptr;
-
-        if (!taken && at >= 0 && NetplayLinkTick() >= at && !(quiet && NetplayRowNoticePlayer() != 0)) {
+        if (!taken && at >= 0 && NetplayLinkTick() >= at) {
             COOP_LOCAL_FN(test) static char path[512];
 
             taken = true;

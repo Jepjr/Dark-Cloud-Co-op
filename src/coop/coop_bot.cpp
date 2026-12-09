@@ -75,7 +75,7 @@ void StickToward(InputPadState &pad, coop::MaybePlayer player, float mx, float m
 
 // In town: no event ground 8, 16 or 24 units from me that way (on a floor: always clear).
 bool ClearAhead(const float *me, float mx, float mz) {
-    if (BotOnFloor() || Mutated("bot_walks_onto_events")) {
+    if (BotOnFloor()) {
         return true;
     }
     for (float k = 8.0f; k <= 24.0f; k += 8.0f) {
@@ -89,7 +89,7 @@ bool ClearAhead(const float *me, float mx, float mz) {
 }
 
 bool PlayerPos(coop::MaybePlayer player, float *out) {
-    return BotOnFloor() ? FloorPlayerPos(player.n(), out) : CoopTownPlayerPos(player.n(), out);
+    return BotOnFloor() ? FloorPlayerPos(player, out) : CoopTownPlayerPos(player, out);
 }
 
 void Doing(coop::MaybePlayer player, const char *what, float d = -1.0f) {
@@ -133,7 +133,7 @@ InputPadState Decide(coop::MaybePlayer player, long long tick) {
     }
 
     float            me[4] = {}, lead[4] = {};
-    static const int leader = std::clamp(TestEnvPlayer("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers);
+    static const int leader = std::clamp(1, 1, kMaxPlayers);
 
     if (coop::PlayerFromWire(leader) == player || !PlayerPos(player, me) || !PlayerPos(coop::PlayerFromWire(leader), lead)) {
         Doing(player, "waits (its leader is not here)");
@@ -190,7 +190,7 @@ InputPadState BotPad(coop::MaybePlayer player, long long tick) {
     if (!g_bot.started || tick != g_bot.key) {
         if (!g_bot.started) {
             std::fprintf(stderr, "coop-bot: player %d is a bot (leader player %d) from link tick %lld\n", player.n(),
-                         std::clamp(TestEnvPlayer("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers), tick);
+                         std::clamp(1, 1, kMaxPlayers), tick);
         }
         g_bot.started = true;
         g_bot.key = tick;

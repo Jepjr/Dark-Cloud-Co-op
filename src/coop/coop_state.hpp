@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -43,9 +44,15 @@ enum Slot : std::uint8_t {
     kSlotEvery, // every tick: the in-menu bits, the presentation, the test seats
 };
 
+// v04-addrcheck: a pointer field of a COOP_SHARED_SUM block's element: its offset in the element and its name (the compiler's).
+struct PointerField {
+    std::size_t offset = 0;
+    const char *name = "";
+};
+
 struct Block {
     const char *name = nullptr; // unique; a carried part's name is its wire name (15 characters at most)
-    const char *file = nullptr; // __FILE__
+    const char *file = nullptr; // __BASE_FILE__: the translation unit, so a block in a .ipp part keeps its .cpp's name (Jep, v0.4 item 10)
     int         order = 0;
     Class       cls = Class::Shared;
     const char *why = nullptr; // Local, Const: the reason
@@ -59,6 +66,18 @@ struct Block {
     // wr-rawarena: a sum_raw block whose every byte is a value the copies share (no heap pointer, no staging: plain values, or addresses in
     // the image), carried by a resync as its bytes as the blocks summed by their bytes are (RawTake; COOP_SHARED_SUM_CARRIED).
     bool carry_bytes = false;
+    // v04-addrcheck (netreview2 row 6: mainred4c put the bodies' own buffers back after a put that loaded into the sender's): a sum_raw
+    // block holds each copy's own addresses beside the shared values, so every one names who puts this copy's back after an apply: the
+    // block whose keep-own hook does it (COOP_KEPT_BY("name"), a block with before_apply or keep_after: else the game stops at its first
+    // walk), or kImageOnly (COOP_IMAGE_ONLY: its addresses lie in the image or the state set's arenas alone, alike on every copy). A
+    // carried one (carry_bytes: a resync puts its bytes whole, no keep-own) must be kImageOnly. Dev builds test it after each apply
+    // (AddrBefore, AddrCheck).
+    const char *own = nullptr;
+    // ...and, in dev builds (DCO_QA_STAMP), its element type's pointer fields as the compiler knows them (PointerFieldsOf: their offsets
+    // and names), which AddrCheck tests. nullptr in a published build.
+    void (*pointer_fields)(std::vector<PointerField> &out) = nullptr;
+    // v04-carrylint: a sum_raw block's fourth word as written: carried, or what makes it alike on every copy after a resync.
+    const char *remade = nullptr;
     // A COOP_SHARED block whose type may hold padding (has_unique_object_representations false): copies the whole block (size bytes)
     // from at into to (aligned for it) with its padding zeroed, so the raw sum reads value bits only (pt6-resync, Jep's playtest 6: a
     // struct built on the stack and copied whole carried each copy's own stack bytes in its padding, which the sum read: a desync no
@@ -87,6 +106,98 @@ struct Block {
     std::uint32_t *part = nullptr;
 };
 
+inline constexpr char kImageOnly[] = "addresses in the image only";
+
+// v04-carrylint (g_body_shots, 12-08: a summed block added that no resync carried and no reset emptied parted every compare after a
+// resync): a COOP_SHARED_SUM's fourth word is carried (a resync puts its bytes whole) or a string naming what makes it alike on every
+// copy after a resync (the reset that empties it and where, the part that carries it, or that its sum reads nothing). Refused at
+// compile time without one.
+constexpr bool CarryWord(std::string_view word) {
+    return word == "carried";
+}
+constexpr bool CarryNamed(std::string_view word) {
+    return CarryWord(word) || (word.size() >= 22 && word.front() == '"' && word.back() == '"');
+}
+
+#ifdef DCO_QA_STAMP
+bool InImage(const void *pointer); // (SnapshotInImage)
+
+// The pointer fields of T's element type, found by the compiler (clang's __builtin_dump_struct, nested records and bases too): a probe
+// element whose every 8-byte word holds a marker of its own offset is dumped, and each pointer-typed field's value (a marker) names its
+// offset; the field's name is the last string the dump gave before it that lies in the image (the compiler's literals). A field the dump
+// cannot print it gives by its address (not a marker: left out), so arrays inside a record are not read. A pointer element (an array of
+// pointers) is one field at 0.
+constexpr std::uint64_t kPointerMark = 0x00007f0000000000ull;
+struct PointerProbe {
+    std::vector<PointerField> *out;
+    const unsigned char       *probe = nullptr; // (the probe element: a record the dump gives by its address lies in it)
+    std::size_t                size = 0;
+    int                        depth = 0;
+    const char                *label = "";
+
+    // (the dump's literals come as char arrays or char pointers: a label when in the image; a char-like pointer holding a marker is a
+    // pointer field all the same: the dump may hand a u_char * as a string)
+    template <class ProbeArg> void One(const ProbeArg &value_in) {
+        if constexpr (std::is_array_v<ProbeArg> && std::is_same_v<std::remove_cv_t<std::remove_extent_t<ProbeArg>>, char>) {
+            if (InImage(value_in)) {
+                label = value_in;
+            }
+        } else if constexpr (std::is_class_v<ProbeArg>) {
+            // (a member record given by value, as one with constructors may be: a copy of the probe's bytes, so its pointer fields still
+            // hold their markers, by their offsets in the element)
+            if (depth < 4) {
+                PointerProbe inner{out, probe, size, depth + 1};
+
+                __builtin_dump_struct(&value_in, inner);
+            }
+        } else if constexpr (std::is_pointer_v<ProbeArg>) {
+            using Pointee = std::remove_cv_t<std::remove_pointer_t<ProbeArg>>;
+            const auto value = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(value_in));
+            const auto from = reinterpret_cast<std::uintptr_t>(probe);
+
+            if ((value & ~0xffffffffffull) == kPointerMark) {
+                out->push_back({static_cast<std::size_t>(value & 0xffffffffffull), label});
+            } else if constexpr (std::is_class_v<Pointee>) {
+                // (a member record the dump cannot print, given by its address: in the probe, so dumped there in turn)
+                if (depth < 4 && value >= from && value + sizeof(Pointee) <= from + size) {
+                    PointerProbe inner{out, probe, size, depth + 1};
+
+                    __builtin_dump_struct(value_in, inner);
+                }
+            } else if constexpr (std::is_same_v<Pointee, char>) {
+                if (InImage(value_in)) {
+                    label = value_in;
+                }
+            }
+        }
+    }
+    template <class... ProbeArgs> void operator()(const char *, const ProbeArgs &...values) { // (the format itself is no label)
+        (One(values), ...);
+    }
+};
+template <class T> void PointerFieldsOf(std::vector<PointerField> &out) {
+    using Element = std::remove_all_extents_t<T>;
+
+    if constexpr (std::is_pointer_v<Element>) {
+        out.push_back({0, ""});
+    } else if constexpr (std::is_class_v<Element>) {
+        alignas(Element) unsigned char probe[sizeof(Element)] = {};
+
+        for (std::size_t i = 0; i + 8 <= sizeof(Element); i += 8) {
+            const std::uint64_t mark = kPointerMark | i;
+
+            std::memcpy(probe + i, &mark, sizeof mark);
+        }
+        PointerProbe visit{&out, probe, sizeof probe};
+
+        __builtin_dump_struct(reinterpret_cast<const Element *>(probe), visit);
+    }
+}
+#define COOP_POINTER_FIELDS(var) , .pointer_fields = &::coop::state::PointerFieldsOf<decltype(var)>
+#else
+#define COOP_POINTER_FIELDS(var)
+#endif
+
 struct Reg {
     explicit Reg(const Block &block);
 };
@@ -101,6 +212,26 @@ void BeforeTake(TakeFor kind);
 void BeforeApply();
 void KeepAfter();
 void PutAfter(bool applied);
+
+// v04-addrcheck, dev builds alone (DCO_QA_STAMP; a published build has none of it, the calls empty): AddrBefore keeps every COOP_SHARED_SUM
+// block's bytes as an apply begins; AddrCheck(what), once the keep-own hooks ran and before any put, tests every pointer field of them
+// (Block::pointer_fields): it must be null or lie in this copy's image or arenas, or, in a block with a keeper (COOP_KEPT_BY), be this
+// copy's own as it was before the apply. Anything else is another copy's address left in (mainred4c's class) or a heap address in a block
+// declared image-only: "coop-state: assertion failed: wrong address after <what>: <file>:<block>[k] +0x<offset> (<field>) ..." stops the
+// copy. (Only typed pointers: the game objects kept as raw bytes, the fishing set and the cameras, are not read; the checksum's Placed sum
+// parts the copies on a pointer of theirs into no shared place.) Test hook DC_COOP_TEST_ADDR_WRONG=<block> (once, on the copy that sets
+// it): a heap address of this copy written into that block's first pointer field before the test, named (without "assertion failed":
+// play goes on) and put back; DC_COOP_TEST_ADDR_SAY=1: every wrong one named so, play going on (a row reads them). DC_COOP_MUTATE=
+// addr_check_off (twin): no test. written (a resync's raw put): only the blocks the apply wrote are tested; a block it never wrote
+// holds this copy's own bytes still, which its own reset mends later (v04 stateregistry rows: their poked g_parked_alloc, reset by the
+// session reset after the put, read as a wrong address). DC_COOP_MUTATE=addr_check_unwritten (twin): every block, as before.
+#ifdef DCO_QA_STAMP
+void AddrBefore();
+void AddrCheck(const char *what, const std::vector<const Block *> *written = nullptr);
+#else
+inline void AddrBefore() {}
+inline void AddrCheck(const char *, const std::vector<const Block *> * = nullptr) {}
+#endif
 
 // Once a state set is read: every shared raw block is a region of this copy's .snapregions (holds: SnapshotStateHolds), else a
 // "coop-state: LINT:" line (the source scan that put it there and the registration disagree).
@@ -170,6 +301,12 @@ struct Fnv {
     void Placed(const void *data, std::size_t size);
 };
 
+// v04-carrylint: the sum of a block named unsummed (COOP_SHARED_UNSUMMED): nothing of it is read (the empty sum's value, as its own
+// empty function gave before).
+inline std::uint32_t NoSum(int) {
+    return Fnv{}.value;
+}
+
 // A COOP_SHARED block's unpadded copy (Block::unpadded): its bytes into to, then its padding zeroed (clang's __builtin_clear_padding
 // knows the type's layout: nested structs, member arrays, a bool before a float). A type whose every byte is a value's needs none.
 // Element by element: given an array type itself, clang 23's builtin clears nothing (seen: a ForestSpot[6] kept all its padding).
@@ -196,7 +333,7 @@ template <class T> constexpr void (*UnpaddedFor())(const void *, void *) {
 // One block: COOP_STATE("name", .order = 10, .carried_hash = ...): the fields in Block's order (designated initializers).
 #define COOP_STATE(block_name, ...)                                                                                                \
     static const ::coop::state::Reg COOP_STATE_CAT(coop_state_reg_, __LINE__) {                                                   \
-        ::coop::state::Block { .name = block_name, .file = __FILE__, __VA_ARGS__ }                                                   \
+        ::coop::state::Block { .name = block_name, .file = __BASE_FILE__, __VA_ARGS__ }                                           \
     }
 
 // A co-op static's class (one a line, after its definition, in its namespace; the name as the source names it).
@@ -207,12 +344,19 @@ template <class T> constexpr void (*UnpaddedFor())(const void *, void *) {
     COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>,      \
                .unpadded = ::coop::state::UnpaddedFor<decltype(var)>())
 // A shared raw block the checksum reads through fn (std::uint32_t fn(int element)): its other bytes are each copy's own (heap
-// pointers, staging), carried by the set all the same (their keep-own hooks put them back).
-#define COOP_SHARED_SUM(var, fn, ...)                                                                                             \
+// pointers, staging), carried by the set all the same (their keep-own hooks put them back). keeper (v04-addrcheck, required): who puts
+// this copy's own addresses back after an apply: COOP_KEPT_BY("block") or COOP_IMAGE_ONLY (Block::own).
+#define COOP_SHARED_SUM(var, fn, keeper, carry)                                                                                   \
+    static_assert(::coop::state::CarryNamed(#carry), #var ": a summed shared block a resync does not carry names what makes it alike after one: carried, or \"<the reset or part, 20+ characters>\""); \
     static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
     COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>, .sum_raw = fn, \
-               .carry_bytes = sizeof(#__VA_ARGS__) > 1)
-// (COOP_SHARED_SUM(var, fn, carried): a third word sets carry_bytes, wr-rawarena)
+               .carry_bytes = ::coop::state::CarryWord(#carry), .own = keeper COOP_POINTER_FIELDS(var), .remade = #carry)
+// (the fourth word: carried sets carry_bytes, wr-rawarena; else the reason, v04-carrylint)
+// A shared raw block the set carries and no sum reads (each copy's own addresses or camera, needed beside shared state): its reason. A
+// COOP_SHARED_SUM whose function reads nothing is refused by the registry rows' poke (test_stateregistry: assertion failed).
+#define COOP_SHARED_UNSUMMED(var, keeper, why) COOP_SHARED_SUM(var, ::coop::state::NoSum, keeper, why)
+#define COOP_KEPT_BY(block) block
+#define COOP_IMAGE_ONLY ::coop::state::kImageOnly
 #define COOP_CARRIED(var, block, reason)                                                                                       \
     COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var), .carried_by = block)
 #define COOP_LOCAL(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Local, .why = reason, .at = (void *) &(var), .size = sizeof(var))

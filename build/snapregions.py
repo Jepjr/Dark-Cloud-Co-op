@@ -30,11 +30,26 @@ DCO_SNAPREGIONS_UNMATCHED_OK=1 (the twin): warn only, as before.
 """
 
 import argparse
+import contextlib
 import fnmatch
 import os
 import re
 import subprocess
 import sys
+
+PART = re.compile(r'^\s*#\s*include\s+"coop/([\w.]+\.ipp)"')
+
+
+def expanded_lines(path):
+    """v0.4 item 10 part 5: a .cpp's lines with each #included coop/*.ipp part's lines in its place (one translation unit: its statics are
+    the .cpp's; an .ipp is never compiled alone)."""
+    with open(path, 'r', errors='replace') as f:
+        for line in f:
+            m = PART.match(line)
+            if m:
+                yield from expanded_lines(os.path.join(os.path.dirname(path), m.group(1)))
+            else:
+                yield line if line.endswith('\n') else line + '\n'
 
 IMAGE_BASE = 0x140000000
 WRITABLE = ('.data', '.bss')
@@ -117,17 +132,20 @@ def read_registry(src):
     reg, by, blocks, d = {}, {}, set(), os.path.join(src, 'coop')
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if name.endswith('.cpp'):
-            with open(os.path.join(d, name), 'r', errors='replace') as f:
+            with contextlib.nullcontext(expanded_lines(os.path.join(d, name))) as f:
                 ifs = []   # the #if lines this line is inside: a registration under #ifdef DCO_QA_STAMP is the dev build's alone
                 for line in f:
                     if re.match(r'\s*#\s*if', line): ifs.append('DCO_QA_STAMP' in line)
                     elif re.match(r'\s*#\s*endif', line) and ifs: ifs.pop()
-                    m = re.match(r'\s*COOP_(SHARED|SHARED_SUM|CARRIED|LOCAL|CONST)\(\s*(\w+)(?:\s*,\s*"([^"]*)")?', line)
+                    m = re.match(r'\s*COOP_(SHARED|SHARED_SUM|SHARED_UNSUMMED|CARRIED|LOCAL|CONST)\(\s*(\w+)(?:\s*,\s*"([^"]*)")?', line)
                     if m:  # (COOP_SHARED_SUM: shared, the checksum reading it through its function)
-                        reg[(name, m.group(2))] = 'shared' if m.group(1) == 'SHARED_SUM' else m.group(1).lower()
+                        reg[(name, m.group(2))] = 'shared' if m.group(1) in ('SHARED_SUM', 'SHARED_UNSUMMED') else m.group(1).lower()
                         if any(ifs): DEV_ONLY.add((name, m.group(2)))
                         if m.group(1) == 'CARRIED':
                             by[(name, m.group(2))] = m.group(3)
+                    m = re.match(r'\s*COOP_STEP\(\s*\w+\s*,\s*\w+\s*,\s*(\w+)\s*\)', line)
+                    if m:  # (coop-v04-steps: a step's registration object, COOP_CONST in the macro: coop_steps.hpp)
+                        reg[(name, 'coop_step_' + m.group(1))] = 'const'
                     blocks.update(re.findall(r'COOP_STATE\(\s*"([^"]+)"', line))
     return reg, by, blocks
 
@@ -145,8 +163,7 @@ def raw_pointer_members(src):
     texts = {}
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if name.endswith(('.cpp', '.hpp')):
-            with open(os.path.join(d, name), 'r', errors='replace') as f:
-                texts[name] = re.sub(r'//[^\n]*', '', f.read())
+            texts[name] = re.sub(r'//[^\n]*', '', ''.join(expanded_lines(os.path.join(d, name))))
     every = '\n'.join(texts.values())
 
     def body(file, struct):  # (its definition in that file first, else any)
@@ -292,7 +309,7 @@ def main():
         for root, _, files in os.walk(args.src):
             for name in files:
                 if name.endswith('.cpp'):
-                    with open(os.path.join(root, name), 'r', errors='replace') as src:
+                    with contextlib.nullcontext(expanded_lines(os.path.join(root, name))) as src:
                         fn = ''
                         for line in src:
                             m = re.match(r'^[A-Za-z_][\w:<>,*& ]*?\b(\w+)\s*\([^;]*\)\s*(?:const\s*)?\{', line)

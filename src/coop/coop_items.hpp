@@ -5,14 +5,25 @@
 #include <vector>
 
 // coop-itemloss: the party's lists (what is carried, not where it lies) as players change them in different places (coop_items.cpp).
+namespace dc::game {
+struct ITEM_PACK;
+}
+
 namespace coop {
 
 constexpr std::uint32_t kItemsMagic = 0x44435757; // the worlds' own messages (coop_worlds.cpp kMagic)
 constexpr int           kItemMsgBytes = 288;
 
 bool ItemsOwn(int list); // whether that list goes this way (ItemList), else slot by slot (coop_worlds.cpp slotsync)
+// v04 itemsbyid: each kind item 13 put on ids, with its twin (DC_COOP_MUTATE=<name>: slot by slot, as before)
+enum class ItemKind { Bags, Ring, Purses };
+bool ItemsOwnKind(ItemKind kind);
+// coop-v04-itemsapart: a bag on ids keeps its count of carried things itself on each copy; no slot record carries it (coop_worlds.cpp, the bag headers)
+bool ItemsCountBag();
+void ItemsRecount(dc::game::ITEM_PACK &pack); // retail's count of a pack's carried things
 void ItemsTick(bool apart, bool in_game);   // each tick, at one point of it on every copy
 void ItemsApart();                          // this copy goes apart from its group
+void ItemsTellPending(bool apart);          // before this copy takes another's state: what it changed is known and told now (CoopWorldsTellPending)
 void ItemsLoaded();                         // player 1 loaded a save: another world
 std::vector<unsigned char> ItemsBytes(); // with the load a joining player starts from
 void ItemsTake(const unsigned char *data, std::size_t size);

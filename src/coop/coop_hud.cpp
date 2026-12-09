@@ -191,10 +191,9 @@ bool StatusIconGlyph(int index, dc::text::capfont::Glyph &out) {
     return true;
 }
 
-// chara's ailment icons in a row from x, centred on y; how many were drawn. DC_COOP_MUTATE=statusicons_off draws none
-// (the twin of v-status-icons).
+// chara's ailment icons in a row from x, centred on y; how many were drawn.
 int DrawStatusIcons(int chara, float x, float y) {
-    if (chara < 0 || chara >= 6 || Mutated("statusicons_off")) {
+    if (chara < 0 || chara >= 6) {
         return 0;
     }
 
@@ -378,7 +377,7 @@ void CoopDrawCombatHud(int y) {
     }
 
     if (Mutated("p2bar_old")) {
-        if (CurCombat().lock >= 0) {
+        if (CurLock() >= 0) {
             line += line.empty() ? "[lock]" : "   [lock]";
         }
 
@@ -618,9 +617,6 @@ void CoopDrawHud(int y) {
         }
         // (Jep 11-22: retail's own status art only) the own block's ailment is retail's own HUD plate, BtStatusErrDraw's top right
         // (CoopStatusErrDraw, this copy's own member); our drawn icons (lang/coop/status) are left to the old HUD (hud_rows_off).
-        if (Mutated("ownblock_status_icons")) { // (DC_COOP_MUTATE=ownblock_status_icons, twin: our icons in the own block too, as before)
-            DrawStatusIcons(own_chara, 0x30 + 106.0f, (float) (y - 0x3C + 0x2E));
-        }
 
         PartyRowsStatusBottom(y);
         // (DC_COOP_MUTATE=partyrows_over_status, test_whereisz's twin: the rows from the status's own top, over it)
@@ -844,8 +840,8 @@ int                 g_icon_source = 0; // 1 itemlst.img (the HUD's palette), 2 a
 COOP_LOCAL(g_icon_source, "this copy's HUD drawing (presentation)");
 
 CTexture *IconSheet() {
-    // The twin (DC_COOP_MUTATE=icon_sheet): allicon.img's sheet, the one the picture used to come from.
-    int want = Mutated("icon_sheet") ? 2 : 1;
+    // The twin: allicon.img's sheet, the one the picture used to come from.
+    int want = 1;
 
     if (CTexture *sheet = TexManager.GetTexture((char *) "wepicon", kIconTextureBlock)) {
         if (g_icon_source == want) {
@@ -931,7 +927,7 @@ int CopyPartnerWeaponIcon(int chara) {
         return -1;
     }
 
-    if (!Mutated("weapon_icon")) {
+    {
         int default_no = GetDefaultWeaponNo(chara);
 
         CopyIcon(sheet, page, item, 0, 0);
@@ -944,43 +940,6 @@ int CopyPartnerWeaponIcon(int chara) {
 
 } // namespace
 
-// coop-speedicon test hook (DC_COOP_SPEEDICON=<dir>): whose weapon picture the speed gauge has (the mod's for P2's partner,
-// the game's for its player) and who that is; once a kind has held 200 frames, three of its frames, 60 apart, go to
-// <dir>/speedicon-<frame>.png with a line naming the kind (w-town-apart -Case p2plays -P1Follows -SpeedIcon). A few frames
-// only: each is a full-size PNG.
-static void SpeedIconReport() {
-    static const char *const dir = TestEnv("DC_COOP_SPEEDICON");
-    COOP_LOCAL_FN(test) static std::string       kind;
-    COOP_LOCAL_FN(test) static long              frame = 0, held = 0;
-    COOP_LOCAL_FN(test) static std::map<std::string, int> shots;
-
-    if (dir == nullptr) {
-        return;
-    }
-
-    const bool         mod = LocalIsPartner();
-    const WEAPON_HAVE *own = EquippedWeapon(UserStatus->cur_chara);
-    char               now[96];
-
-    std::snprintf(now, sizeof now, "picture %s, member %d, weapon %d", mod ? "mod" : "game", mod ? CurBody().loaded_chara : (int) UserStatus->cur_chara,
-                  mod ? PartnerWeaponItem(CurBody().loaded_chara) : (own != nullptr ? (int) own->item_no : -1));
-    frame++;
-    held = kind == now ? held + 1 : 0;
-    kind = now;
-
-    if (held < 200 || held % 60 != 0 || shots[kind] >= 3) {
-        return;
-    }
-
-    char path[512];
-
-    shots[kind]++;
-    std::snprintf(path, sizeof path, "%s/speedicon-%06ld.png", dir, frame);
-    NetplayTestShotTo(path);
-    std::printf("coop-speedicon: shot %s, copy of p%d, %s\n", path, coop::LinkPlayer().n(), now);
-    std::fflush(stdout);
-}
-
 bool CoopDrawWeaponPanel(int alpha) {
     BodyScope own(HudSlot()); // (coop-six5 F0b)
     // coop-whereisz (Jep's rc4 playtest: "P2 here" drew over the life/quick-item panel on his screen): the first thing the
@@ -991,7 +950,6 @@ bool CoopDrawWeaponPanel(int alpha) {
     }
     g_weapon_panel_shown.drawn = false;
     g_weapon_panel_shown.icon_item = -1;
-    SpeedIconReport();
 
     // Only where this copy's own player is P2; in couch co-op the panel is the player's, and P2 has
     // its line under its life bar.
@@ -1015,7 +973,7 @@ bool CoopDrawWeaponPanel(int alpha) {
 
     // The weapon picture the game draws beside it: P2's.
     int  copied = CopyPartnerWeaponIcon(chara);
-    bool icon = copied >= 0 && !Mutated("weapon_icon");
+    bool icon = copied >= 0;
 
     if (icon) {
         g_weapon_panel_shown.icon_item = copied;
@@ -1129,28 +1087,28 @@ void CoopStatusErrDraw(int y) {
 // player's body) and returned with no floor's status (UserStatus: none in a town or its houses), so every town ring went unmarked. One rule,
 // by where the ring is: on a floor as before; in a town (and its houses) the Allies page's word (TownMemberHolder: each player's town member),
 // the same the town rings offer trades by. DC_COOP_MUTATE=ring_marks_floor_only (twin): the town's none, as before.
-static int WheelMarkHolder(int chara) {
+static coop::MaybePlayer WheelMarkHolder(int chara) {
     if (chara < 0 || chara > 5) {
-        return 0;
+        return {};
     }
     if (UserStatus == nullptr || mode == GAME_MODE_EDIT) {
         if (Mutated("ring_marks_floor_only")) {
-            return 0;
+            return {};
         }
         const int port = TownMemberHolder(chara, -1);
 
-        return port >= 0 ? port + 1 : 0;
+        return port >= 0 ? coop::PlayerAtSlot(port) : coop::MaybePlayer{};
     }
     // coop-menuresident (the v0.3 re-cut's soak, seed3[12] past its menu): the mark is the number of the player who plays that member, for
     // players 1-6: the game's player (ResidentPlayer; player 1 with none named) by the game's own member, each other player by its own body.
-    const int resident = ResidentPlayer() >= 1 ? ResidentPlayer() : 1;
+    const coop::PlayerNum resident = coop::Resident().has() ? coop::Resident().get() : coop::kHost;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (const coop::PlayerNum p : coop::Players()) {
         if (p == resident) {
             if (chara == UserStatus->cur_chara) {
                 return p;
             }
-        } else if (PlaysAsBody(coop::PlayerFromWire(p))) {
+        } else if (PlaysAsBody(p)) {
             BodyScope its(PlayerSlot(p));
 
             if (CurBody().visible && chara == CurBody().loaded_chara) {
@@ -1158,7 +1116,7 @@ static int WheelMarkHolder(int chara) {
             }
         }
     }
-    return 0;
+    return {};
 }
 
 // The game's character wheel (Select; CharaChangeDraw calls this for each portrait): a "1P" or "2P" on the member
@@ -1188,8 +1146,8 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     char        number[3] = {0, 'P', 0};
     const char *mark = nullptr;
 
-    if (const int holder = WheelMarkHolder(chara); holder >= 1) {
-        number[0] = (char) ('0' + holder);
+    if (const coop::MaybePlayer holder = WheelMarkHolder(chara); holder.has()) {
+        std::snprintf(number, sizeof number, "%dP", holder.n());
         mark = number;
     }
     if (mark == nullptr) {
@@ -1299,10 +1257,11 @@ bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green
         return other && CoopMiniMapOtherColour(red, green, blue);
     }
 
-    const int local = coop::OwnPlayer().or_host().n(); // (single player: player 1's screen; apart: its own player's)
-    const int player = other ? coop::OtherOf(local) : local; // sixlint: the old by-viewer colours (the twins arrows_own_under/by_viewer, uinotice's test line)
+    // (the old by-viewer colours, for the twins arrows_own_under/by_viewer and uinotice's test line: of two players, player 2's arrow
+    // teal: this copy's own arrow on player 2's copy, the other's on player 1's)
+    const coop::PlayerNum viewer = coop::OwnPlayer().or_host(); // (single player: player 1's screen; apart: its own player's)
 
-    return player == 2 && CoopMiniMapOtherColour(red, green, blue); // sixlint: the old by-viewer colours' twins (above)
+    return (other ? viewer.host() : viewer == coop::FirstJoinerSeat()) && CoopMiniMapOtherColour(red, green, blue);
 }
 
 // coop-minimapfill
@@ -1369,7 +1328,7 @@ void CoopMiniMapArrowNote(int player) {
         return;
     }
     unsigned char r = 0, g = 0, b = 0;
-    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, player != coop::OwnPlayer().or_host().n(), &r, &g, &b);
+    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, coop::PlayerFromWire(player) != coop::OwnPlayer().or_host(), &r, &g, &b);
     const char   *name = player == 1 || !coloured ? "pink" : coop::PlayerColourName(player);
 
     g_arrow_order_len += std::snprintf(g_arrow_order + g_arrow_order_len, sizeof g_arrow_order - g_arrow_order_len, " %d:%s", player, name);

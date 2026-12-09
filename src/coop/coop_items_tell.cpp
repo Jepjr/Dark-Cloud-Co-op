@@ -14,7 +14,9 @@
 
 #include "coop/coop.hpp"
 #include "coop/coop_actor.hpp" // kMaxPlayers
+#include "coop/coop_core.hpp" // Mutated
 #include "coop/coop_state.hpp"
+#include "coop/coop_worlds.hpp" // coop-v04-itemsapart: CoopWorldsJoinerBagWaits
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/netplay_socket.hpp"
@@ -130,6 +132,22 @@ void Compare(CUserStatus *party, bool apart, bool put) {
             }
         }
     }
+    for (const Change &c : Lists().changes) { // v04 itemsbyid: the purse changes this world made or took
+        if (c.uid == 0) {
+            continue;
+        }
+        const auto [it, fresh] = g_known.try_emplace(c.uid);
+        Known     &k = it->second;
+
+        if (fresh) {
+            k.together = !apart;
+            k.list = kPurses;
+            k.record = {(std::uint32_t) c.player, (std::uint32_t) c.d};
+            k.has = group;
+        }
+        k.has |= group;
+        k.put = -1;
+    }
     for (const std::uint64_t uid : gone) {
         if (uid != 0) {
             Known &k = g_known[uid];
@@ -142,7 +160,9 @@ void Compare(CUserStatus *party, bool apart, bool put) {
     for (auto it = g_known.begin(); put && it != g_known.end();) {
         Known     &k = it->second;
         const bool in = here.count(it->first) != 0;
-        const bool lacks = k.gone ? in : gone.count(it->first) == 0 && as_known.count(it->first) == 0;
+        // (DC_COOP_MUTATE=items_put_again, the bag and purse row's twin: no once: a bag's thing or a purse's change is lacking wherever it is)
+        const bool again = (k.list == kPurses || IsBag(k.list)) && !k.gone && !k.together && Mutated("items_put_again");
+        const bool lacks = again || (k.list == kPurses ? !Changed(it->first) : k.gone ? in : gone.count(it->first) == 0 && as_known.count(it->first) == 0);
 
         if (!lacks) {
             ++it;
@@ -152,11 +172,25 @@ void Compare(CUserStatus *party, bool apart, bool put) {
             it = g_known.erase(it);
             continue;
         }
+        // (DC_COOP_MUTATE=items_bag_waits_for_host, the DCO-760 row's met check's twin: another player's bag thing this world lacks waits for a
+        // group with player 1 in it, as the slot sync's apart records did: two players met without him have not got each other's)
+        if (IsBag(k.list) && !k.gone && Mutated("items_bag_waits_for_host") && !NetplayPlayerInCopies(kHost)) {
+            ++it;
+            continue;
+        }
+        // coop-v04-itemsapart: a thing or a purse change of a player whose join waits (loaded in, not linked) goes in once its join has queued its
+        // profile's bag: these commands come after the bag's on every copy. Put at once, it went into the seat's bag the profile's bag then took the
+        // place of: the thing was gone from every copy. DC_COOP_MUTATE=items_before_join_bag (twin): at once, as before.
+        if (const int owner = IsBag(k.list) ? BagPlayer(k.list) : k.list == kPurses && !k.record.empty() ? (int) k.record[0] : 0;
+            CoopWorldsJoinerBagWaits(owner) && !Mutated("items_before_join_bag")) {
+            ++it;
+            continue;
+        }
         if (k.put < 0) {
             k.put = g_tick + wait - kAgain;
         }
-        const Place *list = Lists().place + First(k.list);
-        const bool   room = in || k.gone || std::any_of(list, list + kRoom[k.list], [](const Place &p) { return p.uid == 0; });
+        const Place *list = k.list < kLists ? Lists().place + First(k.list) : nullptr;
+        const bool   room = in || k.gone || list == nullptr || std::any_of(list, list + Room(party, k.list), [](const Place &p) { return p.uid == 0; });
 
         if (g_tick - k.put >= kAgain && room) { // (a full list: it waits here till there is room)
             QueuePut(it->first, k);
@@ -177,7 +211,7 @@ void Tell(PlayerNum to, const ItemMsg &msg) {
 bool TestLoses(const Known &k) {
     COOP_LOCAL_FN(test) static bool done = false;
 
-    if (done || k.list < kTowns || !TestEnvOn("DC_WORLDS_TEST_PART_LOSE")) {
+    if (done || !IsTown(k.list) || !TestEnvOn("DC_WORLDS_TEST_PART_LOSE")) {
         return false;
     }
     done = true;
@@ -192,7 +226,10 @@ void TellAll() {
     if (LinkedAs() == kHost) {
         // (coop-itemloss2: and a group playing without him, which heard of his only as he came back)
         to = (std::uint8_t) (NetplayApartFromHost() | (NetplayHostRelaysOnly() ? NetplayHostlessCopies() : 0));
-    } else if (!NetplayLinkUp() || NetplayHostlessLeader() == LinkedAs().or_host().slot() + 1) {
+        // (DC_COOP_MUTATE=items_apart_one_told, the two-apart key row's twin (test_sixapart): of several players apart he tells the first alone)
+        to = Mutated("items_apart_one_told") ? (std::uint8_t) (to & (~to + 1u)) : to;
+    } else if (!NetplayLinkUp() || (NetplayHostlessLeader() == LinkedAs().or_host().slot() + 1 && !Mutated("items_group_untold"))) {
+        // (DC_COOP_MUTATE=items_group_untold, the house key row's twin: a group playing without player 1 tells him nothing till a copy of it is alone)
         to = 1;
     }
     int budget = 24; // (the rest at the next half second)
@@ -264,6 +301,21 @@ void ItemsTick(bool apart, bool in_game) {
     }
 }
 
+// coop-v04-tellpending: this copy is about to take another copy's state (a catch-up's checkpoint, a resync, a state set): what it changed
+// since its last look is looked at, known and told now, not at the next half second's tell, which comes after the take has put the other's
+// lists in place of its own (the change gone from every copy: a key ring's key set apart as the merge began, test_apart's last-blob row).
+// Known, this copy's own puts it into the group's lockstep once there (Compare), or player 1 does from its tell, as for any other change.
+void ItemsTellPending(bool apart) {
+    CUserStatus *party = Party();
+
+    if (party == nullptr) {
+        return;
+    }
+    Look(party);
+    Compare(party, apart, false);
+    TellAll();
+}
+
 void ItemsApart() {
     CUserStatus *party = Party();
 
@@ -308,7 +360,7 @@ bool ItemsReceive(int from, const void *data, int size) {
     if (msg.magic != kItemsMagic || (msg.kind != kTold && msg.kind != kTaken) || from < 1 || from > kMaxPlayers) {
         return false;
     }
-    if (msg.list < 0 || msg.list >= kLists || msg.words < 0 || msg.words > kWords || msg.uid == 0) {
+    if (msg.list < 0 || msg.list > kPurses || msg.words < 0 || msg.words > kWords || msg.uid == 0) {
         return true;
     }
     const std::uint8_t         theirs = (std::uint8_t) (1u << (from - 1));

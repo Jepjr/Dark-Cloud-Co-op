@@ -1,5 +1,7 @@
 // netplay_stateset.cpp: the state set's glue: the carried parts, a resync's take, the snapshot's extras and its apply.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
+#include "coop/coop_roles.hpp"
+#include "coop/coop_steps.hpp" // coop-v04-steps
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 #include "coop/snapshot.hpp"
@@ -13,8 +15,7 @@ namespace netplay_internal {
 // menu_ok (coop-snapjoin: the host held a menu open and never took it, opening resync log 2026-10-25): a menu open is
 // allowed, a scene still is not (the menu's state is the game's globals, in the set; a scene's script is on the heap).
 // DC_NETPLAY_TEST_SNAP_MENU=1 (tests): every tick counts as a menu open (the strict test never passes).
-bool SnapshotQuietTick(bool menu_ok) {
-    static const bool menu_for_test = TestEnvOn("DC_NETPLAY_TEST_SNAP_MENU");
+bool SnapshotQuietTick(const CatchRef &cx, PeerIx px, bool menu_ok) {
 
     // coop-pt1111e (Jep's 11-11 playtest item 6: OUT OF SYNC in the mayor's house, P2 following P1 in as his talk went on): a talk
     // with a villager a quest adds choices to (the mayor's "Do you have any supplies?") opens Chronicle's dialog framework, whose
@@ -23,7 +24,7 @@ bool SnapshotQuietTick(bool menu_ok) {
     // again by its id: dialog::ReadSessions), so the take goes mid-conversation, no wait. Only a choice nothing can bind again (a
     // quest's Scene::Choice not declared by Builder::Choice; its quest says so as it is made, "quests: LINT") holds the take, said
     // loudly: with today's quests none (x-talk-follow -Unbound proves the guard).
-    if (SendsState() && g_snap.take_due) {
+    if (SendsState(cx) && cx.s.take_due) {
         std::string missing;
 
         if (!dc::dialog::SessionsRebindable(missing)) {
@@ -45,14 +46,12 @@ bool SnapshotQuietTick(bool menu_ok) {
         // (coop-stage4 4e part 1: his talk too, indoors and out: CoopWorldsTalkTakeOk)
         // coop-soakfix3: or his pause (Start in his walk: the town's ED_MODE_RETURN_MENU_WALK, a room's ED_IN_MODE_PAUSE, 5), which
         // he may sit in for as long as he likes: its state is the town's globals (the mode, the pause's dim), no script, no menu
-        // pack, and linked both copies step his retail pause as they would after the take. DC_NETPLAY_MUTATE=pause_holds_join
-        // (twin): it waits, as before (a place checkpoint's join for good: no fallback).
-        const bool paused = !NetplayMutated("pause_holds_join") && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_RETURN_MENU_WALK : CoopTownIndoorMode() == 5);
+        // pack, and linked both copies step his retail pause as they would after the take.
+        const bool paused = (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_RETURN_MENU_WALK : CoopTownIndoorMode() == 5);
         // coop-soakfix3: or his fishing (ED_MODE_FISHING, from the fishing board's script, Norune's event 11), which he may sit in for
         // good: a place checkpoint's join (no fallback) waited till he quit. Its state is the decomp's (the line, the fish, the
         // bobber: editloop3's and fish.cpp's globals, in the set); his pad steps it on every copy as it would linked.
-        // DC_NETPLAY_MUTATE=fish_holds_join (twin): it waits, as before.
-        const bool fishes = EdInteriorFlag == 0 && ::GameMode == ED_MODE_FISHING && !NetplayMutated("fish_holds_join");
+        const bool fishes = EdInteriorFlag == 0 && ::GameMode == ED_MODE_FISHING;
         const bool walks = paused || fishes ||
                            (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_WALK || (::GameMode == ED_MODE_EVENT && CoopWorldsTownSceneTakeOk()) ||
                                                      (::GameMode == ED_MODE_TALK && CoopWorldsTalkTakeOk())
@@ -65,17 +64,13 @@ bool SnapshotQuietTick(bool menu_ok) {
         // 4+ minutes, her copy's "the place checkpoint's join waits for a quiet frame (mode 2, task 401)" every 10 s): gameTask
         // is the dungeon's; no town code sets or reads it, so in a town it is whatever the dungeon left. She had gone back to
         // town by Circle at the floor menu (coop-gateflow), mid the gate's script: GAME_TASK_SCRIPT_RUN for good, never quiet,
-        // and a place checkpoint's take has no fallback. A town goes by its own mode alone. DC_NETPLAY_MUTATE=town_quiet_task
-        // (twin, l-local-play-houseout-towntask~twin): the dungeon's task must be play here too, as before.
-        static const bool task_counts = NetplayMutated("town_quiet_task");
+        // and a place checkpoint's take has no fallback. A town goes by its own mode alone.
 
-        return (!task_counts || CoopPlainPlay()) && ((walks && !menu_for_test) || (menu_ok && (walks || menu)));
+        return walks || (menu_ok && (walks || menu));
     }
     // coop-localfix: after the menu's wait, a knocked-out host's change screen too (its state is the game's globals, as a
     // menu's): the replay from tick 0 it fell back to parted the copies (P1 knocked out alone as she arrived, 2026-10-26).
-    // DC_NETPLAY_MUTATE=ko_not_quiet (twin): never, as before.
-    if (menu_ok && mode == GAME_MODE_DUNGEON && (gameTask == GAME_TASK_DEAD || gameTask == GAME_TASK_DEAD_CHANGE_CHARA || gameTask == GAME_TASK_CHARA_SELECT_LOOP) && BtEventMode == 0 &&
-        !NetplayMutated("ko_not_quiet")) {
+    if (menu_ok && mode == GAME_MODE_DUNGEON && (gameTask == GAME_TASK_DEAD || gameTask == GAME_TASK_DEAD_CHANGE_CHARA || gameTask == GAME_TASK_CHARA_SELECT_LOOP) && BtEventMode == 0) {
         return true;
     }
     // coop-b1lesson: or the floor's opening scene she joins (CoopWorldsSceneJoining: its script's state is in the set, the
@@ -94,7 +89,7 @@ bool SnapshotQuietTick(bool menu_ok) {
                             (gameTask == GAME_TASK_SCRIPT_ITEM_SELECT && !NetplayMutated("message_holds_join"));
 
     if (menu_ok && mode == GAME_MODE_DUNGEON && BtEventMode != 0 && scene_task &&
-        (BtEventInfo.running_script_no != 100 || CoopWorldsArrivalPlaysScene()) && !NetplayMutated("scene_holds_join")) {
+        (BtEventInfo.running_script_no != 100 || CoopWorldsArrivalPlaysScene())) {
         return true;
     }
     // coop-soakfix3 (soak seed 26111134: the host's R2 took him into the first-person view, task 10, and he stood in it with no
@@ -103,7 +98,7 @@ bool SnapshotQuietTick(bool menu_ok) {
     // the camera, all in the set), no script on the heap, so it is as quiet as GAME_TASK_PLAY. DC_NETPLAY_MUTATE=eye_holds_join
     // (twin): only GAME_TASK_PLAY, as before.
     // So too retail's pause (GAME_TASK_PAUSE, Start; coop_pause's own per-player pause, when on, leaves the task at play): its
-    // holds (driveStepHold, CMonUnitHold, CEffectHold) are the dungeon's globals. DC_NETPLAY_MUTATE=pause_holds_join (twin).
+    // holds (driveStepHold, CMonUnitHold, CEffectHold) are the dungeon's globals.
     // And the floor's message waits he may sit in until his Cross: a system message (SYSMES_WAIT), his gate key's or attachment's
     // pickup (GATE_KEY_LOOP, ATTACH_LOOP: retail's world tasks, opt7 not yet local), Atla refused (ATRA_REFUSE_WAIT), the
     // revival's (REVIVE_WAIT, REVIVE_DONE). Linked play runs each of them on every copy in lockstep, so a set taken in one gives
@@ -113,24 +108,23 @@ bool SnapshotQuietTick(bool menu_ok) {
                           gameTask == GAME_TASK_ATRA_REFUSE_WAIT || gameTask == GAME_TASK_REVIVE_WAIT || gameTask == GAME_TASK_REVIVE_DONE) &&
                          !NetplayMutated("message_holds_join");
     const bool plays = CoopPlainPlay() || (CoopEyePlay() && !NetplayMutated("eye_holds_join")) ||
-                       (gameTask == GAME_TASK_PAUSE && !NetplayMutated("pause_holds_join")) || message;
+                       (gameTask == GAME_TASK_PAUSE) || message;
 
     return mode == GAME_MODE_DUNGEON && plays && BtEventMode == 0 &&
-           ((BtGameModeFlag == BT_GAME_MODE_PLAY && !menu_for_test) || menu_ok);
+           ((BtGameModeFlag == BT_GAME_MODE_PLAY) || menu_ok);
 }
 
 // coop-snapjoin (Jep, 2026-10-25: "just request a snapshot be sent when the second player changes zones"): a join or a
 // merge in a town or a building goes by the host's state set too, as on a floor, not by a replay from the checkpoint.
-// DC_NETPLAY_MUTATE=no_town_snapshot (twin): the replay, as before.
 // coop-bldgsnap: inside a building too. The joiner's fault after an apply in the mayor's house (EditInLoop's talk step,
 // CObject::GetDistance on a null talker, o-opening-resync -Step house-after) was the port's interior loop's own statics
 // (port/src/edit_in.cpp: its phase, character and camera pointers, the room's parts) left out of the state set: in it now
-// (snapshot-allow.txt). DC_NETPLAY_MUTATE=no_building_snapshot (twin): buildings keep coop-housemerge's replay.
+// (snapshot-allow.txt).
 // coop-joinload (Jep 11-11): a first join no longer comes here: it loads in town apart (JoinLoad). This is the merges' way and
 // the one join exception's (a rejoin onto the floor that player dropped from, beside player 1).
 bool SnapshotJoinHere() {
     return mode == GAME_MODE_DUNGEON ||
-           (mode == GAME_MODE_EDIT && (EdInteriorFlag == 0 || !NetplayMutated("no_building_snapshot")) && !NetplayMutated("no_town_snapshot"));
+           (mode == GAME_MODE_EDIT);
 }
 
 // coop-joinfix test hook (DC_COOP_TEST_SCENE_AT_JOIN=N, n-debug-start -Kind floorscene; item 37a): the host on a floor, as a join
@@ -170,7 +164,6 @@ void PutCamera(CameraState in, CCameraFollow &camera) {
 // by the host) and its put (what each copy does with the host's bytes after the resync's load). Items 2 (a setting changed
 // mid-link looped resyncs: settings checked, never resent) and 38 (a resync inside a building reloaded the town's gate: the
 // place not carried) were each one part missing; a part added here is checked and carried together.
-// DC_NETPLAY_MUTATE=carried_off (the class check's fix-off): no part carried, as before the list.
 // R2 (Jep 11-26): the parts are the co-op state registry's blocks with a carried part (coop_state.hpp), registered below with
 // the state set's extras; their order numbers keep the wire's and the checksum's order the list had.
 // The settings both copies must share (config.hpp): the joiner takes the host's into its config.json, as at a join.
@@ -403,16 +396,11 @@ std::string QuestsText() {
 // variables, saved beside the save as its own JSON) is in no state set and was read by no checksum: a quest moved on one copy alone
 // (a talk's choice that ran on one copy, a resync) parted the copies with no OUT OF SYNC to say so. Its text (SaveJson) is the part:
 // hashed into the checksum, carried with a resync (LoadJson on every copy) and, with the state set, by its extra (SnapExtras).
-// DC_NETPLAY_MUTATE=quests_unsummed (twin): not read by the checksum, as before.
 std::uint32_t QuestsPartHash() {
     // (the moved progress alone: a quest at its first stage with no variables is as no progress, whether the copy registered it or not)
     std::string text = CoopWorldsQuestsMoved();
 
     // (the twin reads the progress as it first was, blind to every later move: a state file's saved checksum still matches)
-    if (NetplayMutated("quests_unsummed")) {
-        static const std::string first = text;
-        text = first;
-    }
     std::uint32_t     hash = 2166136261u;
 
     for (unsigned char c : text) {
@@ -443,7 +431,7 @@ namespace {
 // (g_member_restore_due), which the checksum reads. The snapshot's state set carries them (build\snapshot-allow.txt); a
 // resync carries the save and these parts only, so a copy that kept a member apart (player 2's 1, on her floor) kept it
 // across every resync while the host's said none: OUT OF SYNC 60 ticks after each one, 1312 resyncs in town
-// (w-world-merge-town, -seen). Carried here, the host's on every copy. DC_NETPLAY_MUTATE=members_uncarried (twin): not carried.
+// (w-world-merge-town, -seen). Carried here, the host's on every copy.
 std::uint32_t MembersPartHash() {
     std::uint32_t hash = 2166136261u;
     const auto   *bytes = reinterpret_cast<const unsigned char *>(coop::g_member_of);
@@ -460,7 +448,7 @@ void MembersPartTake(std::vector<unsigned char> &out) {
     out.push_back(coop::g_member_restore_due ? 1 : 0);
 }
 void MembersPartPut(const unsigned char *data, std::size_t size) {
-    if (NetplayMutated("members_uncarried") || size != sizeof coop::g_member_of + 1) {
+    if (size != sizeof coop::g_member_of + 1) {
         return;
     }
     if (std::memcmp(coop::g_member_of, data, sizeof coop::g_member_of) != 0) {
@@ -534,7 +522,7 @@ const char *CarriedName(int i) {
 }
 
 // coop-choosing (x-back-half -Away's desync, stage 0 apart with its camera, view and task alike): each carried part's hash.
-void CarriedSay(long long frame, const std::uint32_t *each) {
+void CarriedSay(const CatchRef &cx, long long frame, const std::uint32_t *each) {
     std::string line;
     char        one[48];
     float       partner_camera[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -578,7 +566,7 @@ std::uint32_t CarriedHash(std::uint32_t *each) {
 
 // Appended to a resync's state: per part its name (16 bytes), its size (4) and its bytes; the header says where they begin.
 void CarriedTake(std::vector<unsigned char> &state) {
-    if (NetplayMutated("carried_off") || state.size() < sizeof(ResyncHeader)) {
+    if (state.size() < sizeof(ResyncHeader)) {
         return;
     }
     const std::uint32_t at = (std::uint32_t) state.size();
@@ -663,8 +651,8 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
     // coop-mergestand: a resync in a town outdoors carries where everyone stands on the host now, so the town's reload puts them all
     // back: Toan always; players 2-6 where the host shows them (a desync's resync, a join while a stand-in walks with him), over any
     // stand. A checkpoint (keep_stands false) carries no spots: the host plays on from it, so a joiner's replay brings everyone where they
-    // are. DC_COOP_MUTATE=spawn_no_stands (twin): none, so the copies come back at the town's arrival, as before.
-    if (keep_stands && !coop::Mutated("spawn_no_stands")) {
+    // are.
+    if (keep_stands) {
         float toan[3], toan_yaw;
 
         if (mode == GAME_MODE_EDIT && CoopTownToanStandForResync(toan, &toan_yaw)) {
@@ -676,8 +664,8 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
             // both in 5 ticks, then this stand put Toan back on the gate where the arrival had him mid-way, its ground event
             // fired, "town event 1 goes into a dungeon", and he left for the forest 10 ticks after the merge): a take inside a
             // town event carries no stand for Toan, so the event's own end places him on both copies, as the game's arrival
-            // does. The others' go as before. DC_NETPLAY_MUTATE=stand_in_event (twin): his stand from inside the event, as before.
-            if (::GameMode == ED_MODE_EVENT && !NetplayMutated("stand_in_event")) {
+            // does. The others' go as before.
+            if (::GameMode == ED_MODE_EVENT) {
                 header.p1_set = 0;
                 std::fprintf(stderr, "spawn: the state set is taken in a town event: no stand for Toan (the event's end places him)\n");
             }
@@ -704,10 +692,6 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
                 // her stand waits, as his does, for the event's end: spot 2 of Toan's then, on every copy (CoopTownStandAfterEvent).
                 // DC_NETPLAY_MUTATE=her_stand_in_event (twin): spot 2 of his place mid-event, as before.
                 // (DC_COOP_TEST_GATE_SPOT=1, test_join_in_arrival: the search from Toan's place mid-way, on the gate: where it lands)
-                if (TestEnvOn("DC_COOP_TEST_GATE_SPOT")) {
-                    std::fprintf(stderr, "coop: test: gate spot in town %d: from Toan's (%.0f %.0f %.0f, ground event %d) to (%.0f %.0f %.0f), ground event %d\n", (int) MapNo,
-                                 toan[0], toan[1], toan[2], CoopTownGroundEventAt(toan), hers.pos[0], hers.pos[1], hers.pos[2], CoopTownGroundEventAt(hers.pos));
-                }
                 if (::GameMode == ED_MODE_EVENT && !NetplayMutated("her_stand_in_event")) {
                     hers.arriver = coop::kSpawnAfterEvent;
                     std::fprintf(stderr, "spawn: a join in a town event: player 2's stand waits for its end (spot 2 of Toan's then)\n");
@@ -909,26 +893,64 @@ bool StateReads(const std::vector<unsigned char> &state) {
     return read.ok();
 }
 
-void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) {
-    ResyncHeader header;
+// coop-v04-steps: a take's reset steps (coop_steps.hpp). The save is in (TakePart::Saved): this copy's own options written into it again.
+// The state is taken (TakePart::Taken): a checkpoint's take starts every co-op module as a fresh session (a self-take keeps its own local
+// menu, coop-menushut); a state set's says its members (tests).
+bool g_take_menu_load = false; // (the checkpoint taken is player 1's load from his menu: said around TakeState's transition)
+COOP_LOCAL(g_take_menu_load, "the link's machinery: a take's context for its reset step (this copy's own, set and read on one call)");
+
+static void TakeOwnOptions(const coop::Transition &t) {
+    const auto why = (coop::TakeWhy) t.why;
+
+    if (t.part != coop::TakePart::Saved) {
+        return;
+    }
+    coop::StepDid();
+    KeepOwnOptions(why == coop::TakeWhy::JoinLoad ? "join load" : why == coop::TakeWhy::StateSet || why == coop::TakeWhy::StateFile ? "state set" : "resync");
+}
+COOP_STEP(TakeState, Reset, TakeOwnOptions);
+
+static void TakeSessionReset(const coop::Transition &t) {
+    const auto why = (coop::TakeWhy) t.why;
+    const bool own = why == coop::TakeWhy::OwnCheckpoint;
+
+    if (t.part != coop::TakePart::Taken) {
+        return;
+    }
+    coop::StepDid();
+    if (why == coop::TakeWhy::StateSet || why == coop::TakeWhy::StateFile) {
+        coop::MembersStateSetApplied(); // coop-memberowner (tests: the members are the set's from here)
+        return;
+    }
+    if (!NetplayMutated("no_session_reset")) {
+        CoopResetForSession(own && !NetplayMutated("leave_checkpoint_shuts_menu")); // coop-menushut: a self-take keeps its own local menu
+    }
+    if (!own) {
+        coop::ActorMenusResetForResync();
+    }
+    if (g_take_menu_load) {
+        CoopTownAfterLoad(); // coop-saveload: what she is left in after his load's resync
+    }
+}
+COOP_STEP(TakeState, Reset, TakeSessionReset);
+
+void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put, coop::TakeWhy as) {
+    ResyncHeader          header;
+    const coop::TakeWhy   why = own ? coop::TakeWhy::OwnCheckpoint : as;
 
     NetplayTestResyncLeftovers();
     if (!own && !raw_put) {
         PutResyncRaw(state);
     }
-    CoopWorldsBagsBack(); // coop-dungeonp2
+    coop::TransitionTakeState(why, coop::TakePart::Puts, "TakeState"); // coop-dungeonp2: each bag home before the save is put
 
-    if (!NetplayMutated("poison_phase")) {
-        poison_counter = 0; // as a fresh session (Begin): both copies bite on one clock
-    }
+    poison_counter = 0; // as a fresh session (Begin): both copies bite on one clock
 
     std::memcpy(&header, state.data(), sizeof header);
 
     // The own_load twin (on the joiner): a load the host made leaves this copy's SaveData as it was.
-    if (!(header.loaded_tick >= 0 && !g_link.player.host() && NetplayMutated("own_load"))) {
-        std::memcpy((void *) SaveData, state.data() + sizeof header, sizeof(CSaveData));
-        KeepOwnOptions("resync");
-    }
+    std::memcpy((void *) SaveData, state.data() + sizeof header, sizeof(CSaveData));
+    coop::TransitionTakeState(why, coop::TakePart::Saved, "TakeState"); // (coop-settings: its own options kept)
 
     if (header.loaded_tick >= 0) {
         std::fprintf(stderr, "netplay: loaded slot 0 at tick %d (checksum %08x)\n", (int) header.loaded_tick, SaveSum());
@@ -945,7 +967,7 @@ void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) 
 
     const std::size_t bag = sizeof header + sizeof(CSaveData);
 
-    if (state.size() > bag && !NetplayMutated("no_bag")) {
+    if (state.size() > bag) {
         coop::InventoryRead(state.data() + bag, (header.carried_at > bag ? header.carried_at : state.size()) - bag); // coop-carried
     }
     // coop-stalestart (Jep 11-28, test_apart her_slot_change: OUT OF SYNC at 60 after a merge into Matataki): a mode end's checkpoint is
@@ -1032,15 +1054,11 @@ void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) 
     // The slot the next elemental hit lights in CWeaponElFx (a function static in CheckDmg), which a copy that has
     // fought a while has elsewhere than one that has not: two sparks at once then step in another order and roll
     // rand apart. The dungeon's start puts the slots themselves out; this starts the rotation over on both copies.
-    if (!NetplayMutated("keep_weapon_fx")) {
-        PortWeaponFxSlotReset();
-    }
+    PortWeaponFxSlotReset();
 
     // The town's message windows: a window one copy made before the join (a Georama part's name) and the other never
-    // did is made again on both, alike (Norune, Jep 2026-10-20). DC_NETPLAY_MUTATE=keep_message_cache keeps each copy's.
-    if (!NetplayMutated("keep_message_cache")) {
-        PortMessageCachesReset();
-    }
+    // did is made again on both, alike (Norune, Jep 2026-10-20).
+    PortMessageCachesReset();
 
     if (header.has_stops) {
         all_stop = header.stops[0];
@@ -1055,18 +1073,11 @@ void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) 
     if (!own) {
         CoopTownMenuParkCarriedForResync();
     }
-    if (!NetplayMutated("no_session_reset")) {
-        CoopResetForSession(own && !NetplayMutated("leave_checkpoint_shuts_menu")); // coop-menushut: a self-take keeps its own local menu
-    }
-    if (!own) {
-        coop::ActorMenusResetForResync();
-    }
-    if (header.menu_load != 0) {
-        CoopTownAfterLoad(); // coop-saveload: what she is left in after his load's resync
-    }
-
-    // coop-worlds: a floor change held for the merge ends here, on both copies alike (the host's state takes them off the floor).
-    CoopWorldsStateTaken(own);
+    // coop-v04-steps: the take's reset (TakeSessionReset above), then coop-worlds' part (TakeRoles: this copy's player is the state's from
+    // here; a floor change held for the merge ends, on both copies alike: the host's state takes them off the floor).
+    g_take_menu_load = header.menu_load != 0;
+    coop::TransitionTakeState(why, coop::TakePart::Taken, "TakeState");
+    g_take_menu_load = false;
 
     // coop-p2absent: the healing weapon's counter from the same tick on both (the twin keeps each copy's).
     if (!NetplayMutated("heal_counter")) {
@@ -1123,8 +1134,12 @@ void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) 
 // Both copies, at the resync tick: leave for the host's dungeon (at its entrance) or town, where both
 // start alike once TakeState has run.
 // coop-stable1: cause and site name the code path in the zone line (ZoneLeaveLog); a null cause takes the host's from the state.
-void LeaveForState(const std::vector<unsigned char> &state, const char *cause, const char *site) {
+void LeaveForState(const CatchRef &cx, const std::vector<unsigned char> &state, const char *cause, const char *site, coop::TakeWhy why) {
     ResyncHeader header;
+
+    // coop-v04-tellpending, a step now (coop-v04-steps): what this copy changed goes before the state it leaves for replaces it
+    coop::TransitionTakeState(why, coop::TakePart::Leaves, site);
+    g_link.state_why = (std::uint8_t) why; // (its take, as the mode ends: NetplayModeEnded)
 
     std::memcpy(&header, state.data(), sizeof header);
     g_link.state_due = true;
@@ -1139,7 +1154,7 @@ void LeaveForState(const std::vector<unsigned char> &state, const char *cause, c
                      oos + std::strlen("desync: "));
     }
     if (const char *oos = std::strstr(header.cause, "desync: OUT OF SYNC at tick "); cause == nullptr && oos != nullptr) {
-        SayOwnPartsAt(std::atoll(oos + std::strlen("desync: OUT OF SYNC at tick ")), "the host's word"); // coop-sixdesync: every copy's parts of the tick
+        SayOwnPartsAt(cx, std::atoll(oos + std::strlen("desync: OUT OF SYNC at tick ")), "the host's word"); // coop-sixdesync: every copy's parts of the tick
     }
     ZoneLeaveLog(target, cause != nullptr ? cause : header.cause[0] != '\0' ? header.cause : "(the host gave no cause)", site, false);
 
@@ -1157,14 +1172,14 @@ namespace {
 // joiner waits for it; both then take it alike. False when the other copy stops answering.
 // coop-joinstuck: the host: part `part` of its resync state (g_link.resync_state) as the pieces in flight, a new window's pieces
 // (the last part's window kept) with its part word; none held yet.
-void ResyncPartOut(PieceSender &pieces, std::uint32_t part) {
+void ResyncPartOut(PeerIx px, PieceSender &pieces, std::uint32_t part) {
     const std::size_t from = std::min(g_link.resync_state.size(), (std::size_t) part * kResyncPartBytes);
     const std::size_t to = g_link.resync_out_parts == 1 ? g_link.resync_state.size() : std::min(g_link.resync_state.size(), from + kResyncPartBytes);
     const int         window = pieces.window;
 
     g_link.resync_out_part = part;
     g_link.resync_part.assign(g_link.resync_state.begin() + (std::ptrdiff_t) from, g_link.resync_state.begin() + (std::ptrdiff_t) to);
-    std::memset(LinkPeer().resync_held, 0, sizeof LinkPeer().resync_held);
+    std::memset(LinkPeer(px).resync_held, 0, sizeof LinkPeer(px).resync_held);
     std::memset(g_link.hostless_held, 0, sizeof g_link.hostless_held); // (H2)
     pieces = PieceSender{};
     pieces.window = window;
@@ -1182,16 +1197,16 @@ template <class F> void ForCopyPeers(F fn) {
         const int player = g_link.peers[k].player.n();
 
         if (k == 0 || (player != 0 && (MembersNow() & CopyBit(coop::PlayerFromWire(player))) != 0)) {
-            PeerScope scope(k);
+            [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
 
-            fn(k);
+            fn(px); // (coop-peerargs: the peer is its argument)
         }
     }
 }
 } // namespace
 namespace netplay_internal {
 
-bool Resync() {
+bool Resync(PeerIx px) {
     std::int64_t tick = g_link.resync_tick;
     auto         start = std::chrono::steady_clock::now();
     auto         sent = start - std::chrono::seconds(1);
@@ -1217,7 +1232,7 @@ bool Resync() {
             coop::state::RawTake(g_link.resync_state);
             std::memcpy(g_link.resync_state.data() + offsetof(ResyncHeader, raw_at), &raw_at, sizeof raw_at);
         }
-        ForCopyPeers([](int) { std::memset(LinkPeer().resync_held, 0, sizeof LinkPeer().resync_held); });
+        ForCopyPeers([](PeerIx px) { std::memset(LinkPeer(px).resync_held, 0, sizeof LinkPeer(px).resync_held); });
 
         CarriedTake(g_link.resync_state); // coop-carried: every checked part the save does not hold
         // resync-pack (12-02: a desync's resync took 4.9 s in town, 9.4 s on a floor on the lag profile: the ~91 KB save went as it
@@ -1235,28 +1250,14 @@ bool Resync() {
         // one whole, as before (SendPieces refuses it past kChunks pieces: the resync does not complete)
         g_link.resync_out_parts =
             NetplayMutated("resync_one_part") ? 1u : (std::uint32_t) std::max<std::size_t>(1, (g_link.resync_state.size() + kResyncPartBytes - 1) / kResyncPartBytes);
-        ForCopyPeers([](int k) { ResyncPartOut(pieces_of[k], 0); });
-
-        // coop-p2absent: test hook (DC_NETPLAY_STALE_HIT=1): a hit of the host's own going into the resync,
-        // as a monster's blow from its solo play was (far off, harmless, long-lived).
-        static bool stale_hit = TestEnvOn("DC_NETPLAY_STALE_HIT");
-        // (coop-warmreset, WS7: once a job, not once a process, on a warm pair; DC_COOP_MUTATE=job_hook_kept: once a process)
-        COOP_TEST_JOB_RESET(stale_hit, TestEnvOn("DC_NETPLAY_STALE_HIT"), "job_hook_kept");
-
-        if (stale_hit && NowColData != nullptr) {
-            sceVu0FVECTOR away = {-50000.0f, 0.0f, -50000.0f, 1.0f};
-            int           slot = NowColData->Set(away, 1, 100000, 1.0f, 1.0f, 1, 2, 0, 0);
-
-            stale_hit = false;
-            std::fprintf(stderr, "netplay: test: a stale hit in slot %d goes into the resync\n", slot);
-        }
+        ForCopyPeers([](PeerIx px) { ResyncPartOut(px, pieces_of[px.k()], 0); });
     }
 
     std::fprintf(stderr, "netplay: resyncing at tick %lld (host in mode %d, map %d, local map %d, town %s)\n", (long long) tick, (int) mode,
                  (int) MapNo, (int) LocalMapNo, main_select_param);
 
     for (;;) {
-        Receive();
+        Receive(RootCatch(), px);
 
         // coop-joinstuck: the part in flight (the host's) or arriving (the joiner's); the whole is held with its last part
         const std::size_t   part_bytes = Leads() ? g_link.resync_part.size()
@@ -1267,9 +1268,9 @@ bool Resync() {
         bool held = !g_link.resync_state.empty() && part_bytes > 0;
 
         if (held && sends) {
-            ForCopyPeers([&](int) { held = held && AllHeld(count); }); // (every joiner's: a star's too)
+            ForCopyPeers([&](PeerIx px) { held = held && AllHeld(px, count); }); // (every joiner's: a star's too)
         } else if (held) {
-            held = AllHeld(count);
+            held = AllHeld(px, count);
         }
         if (held) {
             if (last) {
@@ -1278,7 +1279,7 @@ bool Resync() {
             if (sends) {
                 const std::uint32_t next = g_link.resync_out_part + 1;
 
-                ForCopyPeers([next](int k) { ResyncPartOut(pieces_of[k], next); });
+                ForCopyPeers([next](PeerIx px) { ResyncPartOut(px, pieces_of[px.k()], next); });
                 continue;
             }
         }
@@ -1286,23 +1287,23 @@ bool Resync() {
         auto now = std::chrono::steady_clock::now();
 
         if (std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count() > kResyncWaitMs) {
-            Close("the resync did not complete");
+            Close(RootCatch(), px, "the resync did not complete");
             return false;
         }
         if (QaStopInWait()) { // coop-stophang
-            Close("this copy is stopping (the test's stop file)");
+            Close(RootCatch(), px, "this copy is stopping (the test's stop file)");
             return false;
         }
 
         // The host sends the pieces the joiner lacks, paced (SendPieces); both keep the link's inputs going every
         // 30 ms meanwhile.
         if (sends) {
-            ForCopyPeers([tick](int k) { SendPieces(pieces_of[k], g_link.resync_part, LinkPeer().resync_held, (std::uint32_t) tick); });
+            ForCopyPeers([tick](PeerIx px) { SendPieces(px, pieces_of[px.k()], g_link.resync_part, LinkPeer(px).resync_held, (std::uint32_t) tick); });
         }
 
         if (now - sent > std::chrono::milliseconds(30)) {
             sent = now;
-            Send();
+            Send(RootCatch(), px);
         }
 
         std::this_thread::sleep_for(std::chrono::microseconds(500));
@@ -1321,26 +1322,26 @@ bool Resync() {
         std::vector<unsigned char> unpacked;
 
         if (!SnapshotUnpack(g_link.resync_state, unpacked)) {
-            Close("the resync state did not unpack");
+            Close(RootCatch(), px, "the resync state did not unpack");
             return false;
         }
         g_link.resync_state.swap(unpacked);
     }
     if (own_state.empty() && !Leads() && !StateReads(g_link.resync_state)) {
-        Close("the resync state does not read");
+        Close(RootCatch(), px, "the resync state does not read");
         return false;
     }
 
     if (sends) {
         std::fprintf(stderr, "netplay: resync transfer: %u pieces in %lld ms, %u sent (%u again), round trip %.0f ms, again after %d ms, window %d\n",
-                     pieces_count, took, pieces.sends, pieces.again, LinkPeer().rtt_avg_ms, PieceOverdueMs(), pieces.window);
+                     pieces_count, took, pieces.sends, pieces.again, LinkPeer(px).rtt_avg_ms, PieceOverdueMs(px), pieces.window);
     } else {
         std::fprintf(stderr, "netplay: resync transfer: %u pieces held in %lld ms\n", pieces_count, took);
     }
 
     if (!NetplayMutated("no_resync")) {
-        LeaveForState(g_link.resync_state, Leads() ? g_link.resync_cause : nullptr, "Resync");
-        g_link.load_hold = !NetplayMutated("no_load_hold"); // coop-stable1 (twin no_load_hold: the ticks run on through the loads, as before)
+        LeaveForState(RootCatch(), g_link.resync_state, Leads() ? g_link.resync_cause : nullptr, "Resync", coop::TakeWhy::Resync);
+        g_link.load_hold = true; // coop-stable1 (twin no_load_hold: the ticks run on through the loads, as before)
 
         CarriedPut(g_link.resync_state); // coop-carried
     }
@@ -1351,8 +1352,8 @@ bool Resync() {
     // (NetplayArrivalHold: floor_arrival, arriving, a stayer merge's source) ended only at a catch-up's lockstep (EnterLockstep);
     // a resync that replaces the catch-up never got there. The resync's state is the host's, on every copy alike: the arrival
     // is over and the host's again, as at that lockstep. Its replayed walk is a catch-up's (the resync's state already stands
-    // the arriver where the host put it). DC_NETPLAY_MUTATE=resync_keeps_arrival (twin): kept, as before.
-    if (!NetplayMutated("resync_keeps_arrival") && (g_link.floor_arrival || g_link.arriving || g_link.source != coop::kHost)) {
+    // the arriver where the host put it).
+    if (g_link.floor_arrival || g_link.arriving || g_link.source != coop::kHost) {
         std::fprintf(stderr, "netplay: the resync ends this copy's arrival (floor arrival %d, arriving %d, source %d): the host's state, the lockstep goes on from it\n",
                      (int) g_link.floor_arrival, (int) g_link.arriving, g_link.source.n());
         g_link.floor_arrival = false;
@@ -1406,8 +1407,6 @@ long        g_test_series_frame = 0;   // coop-herexit2: this copy's frames so f
 COOP_LOCAL(g_test_series_frame, "a test's hook or line (this copy's)");
 long        g_test_series_mark = -1;   // and the frame NetplayTestSeriesMark noted
 COOP_LOCAL(g_test_series_mark, "a test's hook or line (this copy's)");
-bool        g_test_series_moved = false;
-COOP_LOCAL(g_test_series_moved, "a test's hook or line (this copy's)");
 long        g_test_series_count = 0;   // the series' own frame count and its first frame (-1: its spec not read yet)
 COOP_LOCAL(g_test_series_count, "a test's hook or line (this copy's)");
 long        g_test_series_from = -1;
@@ -1610,8 +1609,8 @@ COOP_STATE("partner camera", .order = 120, .extra_id = kExtraPartnerCamera,
                *size = sizeof *camera;
                return reinterpret_cast<unsigned char *>(camera);
            });
-// coop-localfix: her town place, the host's. coop-fx51c: DC_NETPLAY_MUTATE=file_town_unplaced (twin of fixture-recipe-proof-towndoor):
-// a state file's town place, camera and pause for her left out, as no file took them before: she is put away and placed beside Toan.
+// coop-localfix: her town place, the host's. coop-fx51c: a state file's town place, camera and pause for her too (before, no file
+// took them: she was put away and placed beside Toan).
 COOP_STATE("town place", .order = 130, .extra_id = kExtraTownPlace, .extra = CoopTownSyncBytes,
            .take = [](TakeFor kind) {
                if (TakesTownPart(kind)) {
@@ -1619,12 +1618,6 @@ COOP_STATE("town place", .order = 130, .extra_id = kExtraTownPlace, .extra = Coo
                }
            },
            .put_after = [](bool) {
-               if (g_state_file_applying && NetplayMutated("file_town_unplaced")) {
-                   std::size_t          size = 0;
-                   unsigned char *const sync = CoopTownSyncBytes(&size);
-
-                   std::memset(sync, 0, size);
-               }
                CoopTownSyncApply();
            });
 // coop-splashmove: the link's pads as the set was taken (SnapPads).
@@ -1669,9 +1662,9 @@ COOP_STATE("talks", .order = 180, .extra_id = kExtraTalks, .extra = CoopTownTalk
 // coop-small2: a script's menu open, carried local: the sender's, this copy waits for its end (a set without one leaves this copy's).
 COOP_STATE("script menu", .order = 190, .extra_id = kExtraScriptMenu, .extra = CoopScriptMenuSyncBytes, .take = [](TakeFor) { CoopScriptMenuSyncTake(); },
            .before_apply = CoopScriptMenuSyncClear, .put_after = [](bool) { CoopScriptMenuSyncApply(); });
-// coop-gateopen: the floors whose gate is open. DC_NETPLAY_MUTATE=snap_no_gates (twin): not carried, the taker keeps its own.
+// coop-gateopen: the floors whose gate is open.
 COOP_STATE("open gates", .order = 200, .extra_id = kExtraOpenGates, .extra = [](std::size_t *size) -> unsigned char * {
-    return NetplayMutated("snap_no_gates") ? nullptr : coop::OpenGatesBytes(size);
+    return coop::OpenGatesBytes(size);
 });
 // coop-choosing: the back halves unlocked, as the open gates.
 COOP_STATE("ura open", .order = 210, .extra_id = kExtraUraOpen, .extra = coop::UraOpenBytes);
@@ -1679,7 +1672,12 @@ COOP_STATE("ura open", .order = 210, .extra_id = kExtraUraOpen, .extra = coop::U
 COOP_STATE("party hooks", .order = 212, .extra_id = kExtraPartyHooks, .extra = coop::PartyHooksBytes,
            .before_apply = [] { coop::PartyHooksKeep(true, g_state_file_applying); }, .keep_after = [] { coop::PartyHooksKeep(false, g_state_file_applying); });
 // boxclock: the lone town clock's recording word as the set was taken (a join by the set replays from its tick: its first tick holds by it).
-COOP_STATE("clock word", .order = 215, .extra_id = kExtraClockWord, .extra = CoopTownClockWordBytes, .take = [](TakeFor) { CoopTownClockWordTake(); },
+// coop-peerargs: whether the recording of the catch-up the set is taken for is ticking: a join's take names its catch-up's (a star join's own,
+// SnapFrameStart sets it around the take); a state file's, the own. It read the swapped-in catch-up's (g_solo) as the take ran.
+static int g_take_ticks = -1; // -1: no join's take running
+COOP_LOCAL(g_take_ticks, "this copy's state set machinery (its shots, pads and file applies)");
+COOP_STATE("clock word", .order = 215, .extra_id = kExtraClockWord, .extra = CoopTownClockWordBytes,
+           .take = [](TakeFor) { CoopTownClockWordTake(g_take_ticks >= 0 ? g_take_ticks != 0 : RootCatch().so.on); },
            .put_after = [](bool applied) { CoopTownClockWordApply(applied); });
 
 // Each copy's own across an apply (the set carries their globals; these put this copy's back).
@@ -1695,10 +1693,10 @@ COOP_STATE("talk window", .order = 340, .cls = coop::state::Class::Local, .why =
            .before_apply = CoopTownTalkKeepBefore, .keep_after = CoopTownTalkKeepAfter);
 COOP_STATE("wheel", .order = 350, .cls = coop::state::Class::Local, .why = "this copy's own wheel (coop-seed324)", .before_apply = coop::WheelApplyBefore,
            .keep_after = coop::WheelApplyAfter);
-// coop-p1follows: on a floor the partner body's motion clock goes with the state set (coop-twinfix: a state file's too;
-// DC_NETPLAY_MUTATE=file_motion_stale (twin): not a file's).
+// coop-p1follows: on a floor the partner body's motion clock goes with the state set (coop-twinfix: a state file's too
+// ).
 COOP_STATE("partner motion", .order = 360, .take = [](TakeFor kind) {
-    if (mode == GAME_MODE_DUNGEON && (kind == TakeFor::Join || !NetplayMutated("file_motion_stale"))) {
+    if (mode == GAME_MODE_DUNGEON) {
         coop::PartnerMotionTake();
     }
 });
@@ -1767,52 +1765,67 @@ void BodyBuffersPut(coop::Partner &body, const BodyBuffers &own) {
     body.weapon_loaded = own.weapon_loaded && own.weapon != nullptr;
 }
 
-bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &why, std::size_t *regions, std::size_t *bytes) {
-    // coop-six5 (wave 4's 3+3: the host's pane copies crashed in a seat body's town reload, CommandIMG writing into the sender's model
-    // buffer): every body's own buffers across the apply, players 3-6's too, not the partner's alone. DC_NETPLAY_MUTATE=
-    // state_set_partner_only (twin): the partner body's alone, as before.
-    const bool    every = !NetplayMutated("state_set_partner_only");
-    BodyBuffers    own[coop::kMaxPlayers];
+// coop-six5 (wave 4's 3+3: the host's pane copies crashed in a seat body's town reload, CommandIMG writing into the sender's model
+// buffer): every body's own buffers across the apply, players 3-6's too, not the partner's alone. DC_NETPLAY_MUTATE=
+// state_set_partner_only (twin): the partner body's alone, as before. v04-addrcheck: a registry block, g_bodies' keeper
+// (COOP_KEPT_BY("body buffers"), coop_core.cpp), its keep-own hook before every put.
+BodyBuffers g_body_buffers_own[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_body_buffers_own, "this copy's own body buffers across a state set's apply (heap made here)");
+
+void BodyBuffersKeep() {
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        g_body_buffers_own[k] = BodyBuffersOf(coop::g_bodies[k]);
+    }
+}
+
+// coop-mainred4c (player 3's copy crashed as player 1 came back to town last): each body's own buffers back before the puts: the town
+// place's put loads the partner's town body (CoopTownSyncApply), and it loaded it into the sender's buffers, another process's memory.
+// DC_NETPLAY_MUTATE=body_buffers_after_puts (twin): after them, as before (StateSetApplyCore).
+void BodyBuffersBack() {
+    const bool every = !NetplayMutated("state_set_partner_only");
+    const int  partner_slot = coop::PlayerSlot(2); // pair: the twin's old body (R3 S10: by its number; it was slot 1 outside any scope)
 
     for (int k = 0; k < coop::kMaxPlayers; k++) {
-        own[k] = BodyBuffersOf(coop::g_bodies[k]);
-    }
-    const int partner_slot = coop::PlayerSlot(2); // pair: the twin's old body (R3 S10: by its number; it was slot 1 outside any scope)
+        const BodyBuffers &own = g_body_buffers_own[k];
 
+        if (every || k == partner_slot) {
+            BodyBuffersPut(coop::g_bodies[k], own);
+        }
+        if (k >= 2 && NetplaySeatPlays(coop::PlayerFromWire(k + 1))) { // (the 3+3 test reads it: each seat's buffers this copy's own after the set)
+            const bool kept = coop::g_bodies[k].pack == own.pack && coop::g_bodies[k].model == own.model && coop::g_bodies[k].chara == own.chara;
+
+            std::fprintf(stderr, "netplay: state set at tick %lld: player %d's body buffers %s\n", (long long) g_link.tick, k + 1,
+                         kept ? "this copy's own" : "the sender's");
+        }
+    }
+}
+COOP_STATE("body buffers", .order = 370, .cls = coop::state::Class::Local, .why = "each body's buffers, this copy's own heap (coop-six5, coop-mainred4c)",
+           .before_apply = BodyBuffersKeep, .keep_after = [] {
+               if (!NetplayMutated("body_buffers_after_puts")) {
+                   BodyBuffersBack();
+               }
+           });
+
+bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &why, std::size_t *regions, std::size_t *bytes, coop::TakeWhy take) {
+    // coop-v04-tellpending, a step now (coop-v04-steps): what this copy changed goes before the set replaces it
+    coop::TransitionTakeState(take, coop::TakePart::Puts, "a state set's apply");
     coop::AudioSnapshotBefore(); // coop-pt1109c: the sound driver's track, before the set's words land
     PortTextureRebuildBefore(); // coop-floorjoin2
     std::size_t   menu_held = 0, menu_total = 0; // coop-offthread: this copy's own menu across the apply
     std::uint32_t menu_before = 0, menu_after = 0;
 
     coop::MenuWorkCensus(&menu_held, &menu_total, &menu_before);
+    coop::state::AddrBefore(); // v04-addrcheck (dev builds): each COOP_SHARED_SUM block as this copy had it
     coop::state::BeforeApply(); // R2: each block's keep-own and clear (coop_state.hpp)
     const bool applied = SnapshotApplyBytes(unpacked.data(), unpacked.size(), why, regions, bytes, SnapExtras());
-    coop::state::KeepAfter();
+    coop::state::KeepAfter(); // (the bodies' own buffers among them: "body buffers")
     coop::MenuWorkCensus(&menu_held, &menu_total, &menu_after);
     // (x-town-stayermenu reads it: his menu open as she takes his set, her menu's globals stay hers)
     std::fprintf(stderr, "catchup: the state set holds %zu of the menu's %zu working globals; this copy's others across the apply: %08x before, %08x after\n",
                  menu_held, menu_total, menu_before, menu_after);
-    // coop-mainred4c (player 3's copy crashed as player 1 came back to town last): each body's own buffers back before the puts below: the town
-    // place's put loads the partner's town body (CoopTownSyncApply), and it loaded it into the sender's buffers, another process's memory.
-    // DC_NETPLAY_MUTATE=body_buffers_after_puts (twin): after them, as before.
-    const auto buffers_back = [&] {
-        for (int k = 0; k < coop::kMaxPlayers; k++) {
-            if (every || k == partner_slot) {
-                BodyBuffersPut(coop::g_bodies[k], own[k]);
-            }
-            if (k >= 2 && NetplaySeatPlays(coop::PlayerFromWire(k + 1))) { // (the 3+3 test reads it: each seat's buffers this copy's own after the set)
-                const bool kept = coop::g_bodies[k].pack == own[k].pack && coop::g_bodies[k].model == own[k].model && coop::g_bodies[k].chara == own[k].chara;
-
-                std::fprintf(stderr, "netplay: state set at tick %lld: player %d's body buffers %s\n", (long long) g_link.tick, k + 1,
-                             kept ? "this copy's own" : "the sender's");
-            }
-        }
-    };
+    coop::state::AddrCheck("a state set's apply"); // v04-addrcheck (dev builds): no other copy's address left in, before any put reads one
     const bool late = NetplayMutated("body_buffers_after_puts");
 
-    if (!late) {
-        buffers_back();
-    }
     coop::state::PutAfter(applied); // R2: each block's own put (the quests, dialog, cameras, town place, pause, Georama, script menu, talks)
     if (TestEnv("DC_NETPLAY_TEST_TICK_LINE") != nullptr) { // coop-houseexit (tests): as the take's line, on the copy that took it
         std::fprintf(stderr, "tickline: the state set's apply at tick %lld\n", (long long) g_link.tick);
@@ -1820,7 +1833,7 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
     }
 
     if (late) {
-        buffers_back();
+        BodyBuffersBack();
     }
     return applied;
 }
@@ -1832,7 +1845,10 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
 // (PortTextureRebuildAfterApply). DC_NETPLAY_MUTATE=stale_texture_keys (x-floor-join -Case late's second twin): the
 // registry as it was. coop-localfix (Jep's 2026-10-26: "Xiao is still invisible on P2s screen but visible on P1s"): the
 // sender's partner textures out of the table before the registry is made again, and her town model loaded again after it.
-void StateSetAfterApply() {
+void StateSetAfterApply(const CatchRef &cx, PeerIx px, coop::TakeWhy take) {
+    coop::StepsSeen(coop::StepKind::TakeState, "a state set applied"); // coop-v04-steps (the check's (b))
+    // coop-v04-roles, a step now: the set names the game's player (its group resident, story and scene roles, apart); its members said (tests)
+    coop::TransitionTakeState(take, coop::TakePart::Taken, "StateSetAfterApply");
     // coop-v03pt2-chests2 (G3's item-13 probe, 11-30: a 633-unit, 146-degree camera sweep across every pane frame of the tick after the
     // fixture's apply): the apply puts the world, its camera and mglib's last tick view (g_tick_view, a state-set global) where the sender had
     // them, so the renderer's distance test (CheckCameraCut) compares the new camera with itself, and the next tick's list was blended from the
@@ -1878,7 +1894,6 @@ void StateSetAfterApply() {
             }
         }
     }
-    coop::MembersStateSetApplied(); // coop-memberowner (tests: the members are the set's from here)
     coop::SeatOpeningsStateSetApplied(); // coop-six6reds
     dc::render::Draw3DStateSetApplied(); // coop-pond: each draw record checked once against its model's bytes (a town's dug ground)
     coop::DrawBlocksSnapshotApplied(); // coop-keydoor: the mod's own draw blocks load again from this copy's files
@@ -1903,20 +1918,19 @@ void StateSetAfterApply() {
     }
     coop::AudioSnapshotApplied(); // coop-pt1109c: the set's music on this copy's sound driver
     CoopWorldsGeoramaAfterStateSet(mode == GAME_MODE_EDIT); // coop-staleaudit: the town's and the board's Georama copies take the save just given (the town stood in: the set's own, coop-joinparts)
-    KeepOwnOptions("state set"); // coop-settings
+    coop::TransitionTakeState(take, coop::TakePart::Saved, "StateSetAfterApply"); // coop-settings: its own options kept
 }
 
 // coop-snapshot stage 4, at the main loop's frame start (no game frame on the stack): the host takes its state set on a
 // quiet tick; the joiner, landed (tick 0 reached), puts the whole set back and goes on from the host's tick S.
-void SnapFrameStart() {
+void SnapFrameStart(const CatchRef &cx, PeerIx px) {
     CostScope cost{g_costs.take_ms}; // (the take's frame start: all of it, the take with the town and Atla takes)
-    SnapJobPoll(); // coop-offthread: a pack done off the game thread
+    SnapJobPoll(cx); // coop-offthread: a pack done off the game thread
     // jointake (the coordinator's option B, 11-12): a host with no partner in town loads her model on the frame between the state
     // set's checkpoint and its take (the take waits for two drawn frames after it), in a model set of its own, unused till the
     // take's TownLoad swaps it in (CoopTownPreloadForTake); one no take took up is let go (CoopTownPreloadDrop).
-    if (SendsState() && g_snap.on && g_snap.take_due) {
-        if (mode == GAME_MODE_EDIT && g_frames_drawn >= g_snap.due_drawn + 1 && g_frames_drawn < g_snap.due_drawn + 2 && !NetplayMutated("snap_same_frame") &&
-            CoopTownPreloadForTake()) {
+    if (SendsState(cx) && cx.s.on && cx.s.take_due) {
+        if (mode == GAME_MODE_EDIT && g_frames_drawn >= cx.s.due_drawn + 1 && g_frames_drawn < cx.s.due_drawn + 2 && CoopTownPreloadForTake()) {
             CoopPerfSayTick("her model loaded ahead of the state set's take");
         }
     } else {
@@ -1926,42 +1940,19 @@ void SnapFrameStart() {
     // coop-soakfix3 test line (DC_NETPLAY_TEST_PLACE_LINE=1, tests/test_fixture_join.py::test_host_sits): this copy's place each time
     // it changes (game mode, the dungeon's task, the town's mode, the room's mode), so a row sees him go into a state a player
     // can sit in, and out of it on both copies.
-    if (static const bool place_line = TestEnvOn("DC_NETPLAY_TEST_PLACE_LINE"); place_line) {
-        COOP_LOCAL_FN(log) static int was[4] = {-2, -2, -2, -2};
-        const int  now[4] = {(int) mode, mode == GAME_MODE_DUNGEON ? (int) gameTask : -1, mode == GAME_MODE_EDIT ? (int) ::GameMode : -1,
-                             mode == GAME_MODE_EDIT ? CoopTownIndoorMode() : -1};
-
-        if (std::memcmp(was, now, sizeof now) != 0) {
-            std::memcpy(was, now, sizeof now);
-            std::fprintf(stderr, "netplay: test: place mode %d task %d town mode %d room mode %d (tick %lld)\n", now[0], now[1], now[2], now[3],
-                         (long long) g_link.tick);
-        }
-    }
     // coop-houseblack test hook (DC_NETPLAY_TEST_TOWN_TASK=V[:R]): player 2's copy (player R's), the first frame it is apart in a town, takes
     // gameTask V (0x191, GAME_TASK_SCRIPT_RUN: what Circle at the floor menu back to town leaves, coop-gateflow), for the
     // house-out merge it then sends its state set from (l-local-play -HouseOutCross).
-    if (static const char *task = TestEnv("DC_NETPLAY_TEST_TOWN_TASK"); task != nullptr) {
-        COOP_LOCAL_FN(test) static bool done = false;
-        char       *rest = nullptr;
-        const long  value = std::strtol(task, &rest, 0);
-        const int   role = rest != nullptr && *rest == ':' ? std::atoi(rest + 1) : 2; // (V:R: the copy of role R, 2 unless said)
-
-        if (!done && mode == GAME_MODE_EDIT && CoopWorldsPairApart() && coop::OwnPlayer().n() == role) {
-            done = true;
-            gameTask = (decltype(gameTask)) value;
-            std::fprintf(stderr, "netplay: test: apart in town, the dungeon's task is now %#x\n", (unsigned) gameTask);
-        }
-    }
     // coop-snapjoin: a menu held open past kSnapMenuWaitMs does not hold the join off (the take waited for good once, opening
-    // resync log 2026-10-25). DC_NETPLAY_MUTATE=snap_wait_quiet (twin): it waits for a frame with no menu, as before.
-    if (SendsState() && g_snap.on && g_snap.take_due && mode == GAME_MODE_DUNGEON) {
+    // resync log 2026-10-25).
+    if (SendsState(cx) && cx.s.on && cx.s.take_due && mode == GAME_MODE_DUNGEON) {
         coop::FullMenuRetailToLocal();
         coop::FullMenuFullAtTake(); // coop-repinfix2: his menu beside the world, opened before the take (soak leave 2239)
     }
-    if (SendsState() && g_snap.on && g_snap.take_due) {
+    if (SendsState(cx) && cx.s.on && cx.s.take_due) {
         CoopScriptMenuRetailToLocal(); // coop-small2: a script's menu opened apart goes on local on its opener's copy
     }
-    if (SendsState() && g_snap.on && g_snap.take_due && mode == GAME_MODE_EDIT) {
+    if (SendsState(cx) && cx.s.on && cx.s.take_due && mode == GAME_MODE_EDIT) {
         CoopTownMenuRetailToLocal(g_link.player.n()); // coop-stage4 4c: one opened since the link started
         if (!g_link.player.host()) {
             CoopGeoramaHerToOwn(); // coop-stage4 r4: so too her Georama
@@ -1969,24 +1960,19 @@ void SnapFrameStart() {
     }
     // coop-pt1106-lockup (Jep, 2026-11-06: a player joining a zone is not made to wait): in a town the wait only kept the joiner
     // black 3 s beside a menu that may stay open for minutes. Once the menu is up and its pack read (nothing of its own still
-    // arriving) the set goes at once. DC_NETPLAY_MUTATE=snap_menu_full_wait (twin): the whole wait, as before.
+    // arriving) the set goes at once.
     const bool menu_settled = mode == GAME_MODE_EDIT && ((BtlMenuReadEndFlag != 0 && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU : CoopTownIndoorP1Menu())) ||
-                                                         (CoopGeoramaCarries() && ::GameMode != ED_MODE_GEORAMA_MENU_INIT)) && // (coop-stage4 4d)
-                              !NetplayMutated("snap_menu_full_wait");
-    const int  menu_waited_ms = (int) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_snap.due_at).count();
+                                                         (CoopGeoramaCarries() && ::GameMode != ED_MODE_GEORAMA_MENU_INIT));
+    const int  menu_waited_ms = (int) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - cx.s.due_at).count();
     // coop-soakfix3 (Jep: a join never waits): a scene on a floor or his knock-out screens need no menu's wait (3 s of the joiner's
-    // black): SnapshotQuietTick takes them under menu_ok, so menu_ok at once there. DC_NETPLAY_MUTATE=scene_waits_menu (twin): the
-    // 3 s, as before.
+    // black): SnapshotQuietTick takes them under menu_ok, so menu_ok at once there.
     const bool floor_scene = mode == GAME_MODE_DUNGEON && (BtEventMode != 0 || gameTask == GAME_TASK_DEAD || gameTask == GAME_TASK_DEAD_CHANGE_CHARA ||
-                                                           gameTask == GAME_TASK_CHARA_SELECT_LOOP) &&
-                             !NetplayMutated("scene_waits_menu");
-    const bool menu_ok = g_snap.take_due && (menu_settled || floor_scene || menu_waited_ms > kSnapMenuWaitMs) &&
-                         !NetplayMutated("snap_wait_quiet");
+                                                           gameTask == GAME_TASK_CHARA_SELECT_LOOP);
+    const bool menu_ok = cx.s.take_due && (menu_settled || floor_scene || menu_waited_ms > kSnapMenuWaitMs);
 
     // coop-snapjoin: a scene under way past kSnapSceneWaitMs (the mayor's, with player 2 following him in: the take waited
     // until the joiner gave up, w-town-apart -Case samebuilding -Snapshot, 2026-10-25): the catch-up's replay from the
-    // checkpoint instead, as before snapshots, which plays the scene on her copy too. DC_NETPLAY_MUTATE=snap_wait_scene (twin):
-    // it waits.
+    // checkpoint instead, as before snapshots, which plays the scene on her copy too.
     // coop-bldgsnap: not from a place checkpoint (PlaceCheckpoint): this copy never took that state itself, so its pads from
     // tick 0 would replay unlike its play (w-town-apart -Case outback: OUT OF SYNC, then a resync's reload). The take waits
     // for the scene (a talk, the room's event) to end, a Busy each second keeping the joiner from giving up; she plays on
@@ -1998,26 +1984,25 @@ void SnapFrameStart() {
     // snap_scene_short (twin): the 8 s fallback, as before.
     const int scene_wait_ms = NetplayMutated("snap_scene_short") ? 8000 : kSnapSceneWaitMs;
 
-    if (SendsState() && g_snap.on && g_snap.take_due && !SnapshotQuietTick(menu_ok)) {
+    if (SendsState(cx) && cx.s.on && cx.s.take_due && !SnapshotQuietTick(cx, px, menu_ok)) {
         COOP_LOCAL_FN(own) static auto busy_at = std::chrono::steady_clock::now();
 
         if (std::chrono::steady_clock::now() - busy_at > std::chrono::seconds(1)) {
             Busy busy{kBusyMagic, (std::uint32_t) g_link.player.n(), g_link.session, 0};
 
-            LinkSend(&busy, sizeof busy);
+            LinkSend(px, &busy, sizeof busy);
             busy_at = std::chrono::steady_clock::now();
         }
         if (COOP_LOCAL_FN(log) static auto said_at = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - said_at > std::chrono::seconds(10)) {
             said_at = std::chrono::steady_clock::now();
             std::fprintf(stderr, "catchup: the %s join waits for a quiet frame (mode %d, task %d, room mode %d, town mode %d)\n",
-                         g_solo.place ? "place checkpoint's" : "checkpoint's", (int) mode, (int) gameTask, CoopTownIndoorMode(), (int) ::GameMode);
+                         cx.so.place ? "place checkpoint's" : "checkpoint's", (int) mode, (int) gameTask, CoopTownIndoorMode(), (int) ::GameMode);
         }
     }
-    if (SendsState() && g_snap.on && g_snap.take_due && !g_solo.place && !SnapshotQuietTick(menu_ok) && !NetplayMutated("snap_wait_scene") &&
-        std::chrono::steady_clock::now() - g_snap.due_at > std::chrono::milliseconds(scene_wait_ms)) {
-        g_snap.take_due = false;
-        g_snap.refused = true;
-        if (!g_solo.replay && !g_catch.star_join) {
+    if (SendsState(cx) && cx.s.on && cx.s.take_due && !cx.so.place && !SnapshotQuietTick(cx, px, menu_ok) && std::chrono::steady_clock::now() - cx.s.due_at > std::chrono::milliseconds(scene_wait_ms)) {
+        cx.s.take_due = false;
+        cx.s.refused = true;
+        if (!cx.so.replay && !cx.c.star_join) {
             MembersAlikeFrom(g_link.tick, g_link.source, "no quiet frame: the pads from tick 0");
         }
         std::fprintf(stderr, "catchup: no quiet frame for %d ms (a scene under way: mode %d, task %d): the pads from tick 0 instead\n", scene_wait_ms,
@@ -2027,12 +2012,11 @@ void SnapFrameStart() {
     // coop-ws5left (t-p2-houseout-view's waits, 182-238 ms unloaded, 289-353 beside a CPU hog): the stayer's merge, its place
     // checkpoint and link and then the state set's take (pack and parts, 80-100 ms), all ran between two of her drawn frames:
     // a 0.2 s freeze on the screen of the player who was there (Jep's rule: a join never makes her wait). The take now waits
-    // for a frame drawn after the checkpoint, so the two halves fall in two frames. DC_NETPLAY_MUTATE=snap_same_frame (twin):
-    // at once, as before.
+    // for a frame drawn after the checkpoint, so the two halves fall in two frames.
     // (tests, DC_NETPLAY_TEST_TAKE_DRAWN=N: N drawn frames instead of 2, as a loaded PC's preparation holds it: coop-takestand's row, the merge's
     // stand command applied before the take)
     static const int take_drawn = TestEnvInt("DC_NETPLAY_TEST_TAKE_DRAWN", 2);
-    const bool       drawn_since = g_frames_drawn >= g_snap.due_drawn + take_drawn || NetplayMutated("snap_same_frame");
+    const bool       drawn_since = g_frames_drawn >= cx.s.due_drawn + take_drawn;
     // coop-takeprep (the stayer's take held her game thread 13-16 ms at x-gate-flow-picker-p1-returns3's merges, Jep's rc1 run his
     // 53 ms): the take came two drawn frames after its checkpoint whether its preparation (SnapshotTakePrepare: the arenas' watch
     // and zero test, the set's room, 11-15 ms on threads of its own) was done or not; when not ("not prepared ahead": fast frames,
@@ -2040,32 +2024,32 @@ void SnapFrameStart() {
     // drawn frames (the stayer plays on; only the joiner's black is the longer), kTakePrepWaitMs at most (then unprepared, said).
     // DC_NETPLAY_MUTATE=take_unprepared_ok (twin): no wait, as before.
     constexpr int kTakePrepWaitMs = 500;
-    const bool    prep_waited = std::chrono::steady_clock::now() - g_snap.due_at > std::chrono::milliseconds(kTakePrepWaitMs);
+    const bool    prep_waited = std::chrono::steady_clock::now() - cx.s.due_at > std::chrono::milliseconds(kTakePrepWaitMs);
     const bool    prep_ready = SnapshotTakePrepDone() || prep_waited || NetplayMutated("take_unprepared_ok");
 
-    if (SendsState() && g_snap.on && g_snap.take_due && drawn_since && SnapshotQuietTick(menu_ok) && !prep_ready) {
-        if (COOP_LOCAL_FN(log) static std::int64_t said_due = -1; said_due != g_snap.due_drawn) {
-            said_due = g_snap.due_drawn;
+    if (SendsState(cx) && cx.s.on && cx.s.take_due && drawn_since && SnapshotQuietTick(cx, px, menu_ok) && !prep_ready) {
+        if (COOP_LOCAL_FN(log) static std::int64_t said_due = -1; said_due != cx.s.due_drawn) {
+            said_due = cx.s.due_drawn;
             std::fprintf(stderr, "catchup: the state set's take waits for its preparation (%lld drawn frames after its checkpoint)\n",
-                         (long long) (g_frames_drawn - g_snap.due_drawn));
+                         (long long) (g_frames_drawn - cx.s.due_drawn));
         }
     }
-    if (COOP_LOCAL_FN(log) static std::int64_t late_said = -1; SendsState() && g_snap.on && g_snap.take_due && drawn_since && prep_ready && !SnapshotTakePrepDone() &&
-                                           !NetplayMutated("take_unprepared_ok") && late_said != g_snap.due_drawn) {
-        late_said = g_snap.due_drawn;
+    if (COOP_LOCAL_FN(log) static std::int64_t late_said = -1; SendsState(cx) && cx.s.on && cx.s.take_due && drawn_since && prep_ready && !SnapshotTakePrepDone() &&
+                                           !NetplayMutated("take_unprepared_ok") && late_said != cx.s.due_drawn) {
+        late_said = cx.s.due_drawn;
         std::fprintf(stderr, "catchup: the state set's preparation not done after %d ms: the take goes on unprepared\n", kTakePrepWaitMs);
     }
 
     // (a third player's join served by a copy that arrives itself, the other one's state on its way: its set is of the world after this copy's J. Taken before,
     // it was the world this copy came from, OUT OF SYNC from its first compare. DC_NETPLAY_MUTATE=serves_while_arriving (twin))
-    const bool arriving = g_star_blob && g_link.player != g_link.source && (g_link.awaiting_sync || g_link.tick <= g_link.joined_at) && !NetplayMutated("serves_while_arriving");
+    const bool arriving = cx.star && g_link.player != g_link.source && (g_link.awaiting_sync || g_link.tick <= g_link.joined_at) && !NetplayMutated("serves_while_arriving");
 
-    if (SendsState() && g_snap.on && g_snap.take_due && drawn_since && prep_ready && SnapshotQuietTick(menu_ok)&& (LateJoinTestTick() == 0 || g_link.tick >= LateJoinTestTick()) && !LoneRestTestHolds() &&
+    if (SendsState(cx) && cx.s.on && cx.s.take_due && drawn_since && prep_ready && SnapshotQuietTick(cx, px, menu_ok)&& (LateJoinTestTick() == 0 || g_link.tick >= LateJoinTestTick()) && !LoneRestTestHolds(cx) &&
         g_link.tick >= TakeHeldTestTick() && !g_test_take_held && !arriving) {
         std::string why;
         auto        start = std::chrono::steady_clock::now();
 
-        if (!SnapshotQuietTick()) {
+        if (!SnapshotQuietTick(cx, px)) {
             std::fprintf(stderr, "catchup: no frame without a menu for %d ms: the state set is taken with the menu open (%s)\n", menu_waited_ms,
                          menu_settled ? "at once, the menu has settled" : "after the wait");
         }
@@ -2074,9 +2058,11 @@ void SnapFrameStart() {
             std::fprintf(stderr, "catchup: the state set is taken mid-talk (%s, room mode %d, town mode %d): the talk goes on through the merge\n",
                          EdInteriorFlag != 0 ? "a room" : "the town", CoopTownIndoorMode(), (int) ::GameMode);
         }
-        g_snap.take_due = false;
+        cx.s.take_due = false;
         // R2: each block's take (her town place, pause and Georama, a script's menu, the partner body's motion clock: coop_state.hpp)
+        g_take_ticks = cx.so.on ? 1 : 0; // (the clock word's take reads the recording of the catch-up this set is for)
         coop::state::BeforeTake(coop::state::TakeFor::Join);
+        g_take_ticks = -1;
         CoopWorldsTestQuestAtTake(); // coop-pt1111e (a test hook)
         if (TestEnv("DC_NETPLAY_TEST_TICK_LINE") != nullptr) { // coop-houseexit (tests)
             std::fprintf(stderr, "tickline: the state set's take at tick %lld\n", (long long) g_link.tick);
@@ -2085,12 +2071,11 @@ void SnapFrameStart() {
         std::memcpy(g_snap_pads.synced, g_link.synced, sizeof g_snap_pads.synced);
         std::memcpy(g_snap_pads.previous, g_link.previous, sizeof g_snap_pads.previous);
         std::memcpy(g_snap_pads.routed, g_link.routed, sizeof g_snap_pads.routed);
-        ForeignClutTestTick();
         // coop-soakfix3: where the set was taken (a row's check that the join did not wait for him to leave a state he sits in)
         std::fprintf(stderr, "catchup: the state set's take: mode %d task %d town mode %d room mode %d at tick %lld\n", (int) mode,
                      mode == GAME_MODE_DUNGEON ? (int) gameTask : -1, mode == GAME_MODE_EDIT ? (int) ::GameMode : -1,
                      mode == GAME_MODE_EDIT ? CoopTownIndoorMode() : -1, (long long) g_link.tick);
-        NetplayTestAtTake(g_link.tick); // coop-question418 (a test hook)
+        NetplayTestAtTake(cx, px, g_link.tick); // coop-question418 (a test hook)
         if (mode == GAME_MODE_DUNGEON && BtEventMode != 0) { // coop-joinfix: the join goes into his scene (37a)
             std::fprintf(stderr, "catchup: the state set is taken mid-scene (script %d, task %d, tick %lld)\n", (int) BtEventInfo.running_script_no,
                          (int) gameTask, (long long) g_link.tick);
@@ -2099,15 +2084,15 @@ void SnapFrameStart() {
         const auto                       hooked = std::chrono::steady_clock::now();
         const std::vector<SnapshotExtra> extras = SnapExtras();
         const auto                       extras_at = std::chrono::steady_clock::now();
-        const bool                       took = SnapshotTakeBytes(g_snap.bytes, why, extras);
+        const bool                       took = SnapshotTakeBytes(cx.s.bytes, why, extras);
         const auto                       took_at = std::chrono::steady_clock::now();
 
         if (took) {
-            g_snap.tick = g_link.tick;
-            if (!g_solo.replay && !g_catch.star_join) { // (R1 11-27: from the take's own tick, the taker's replay's first)
-                MembersAlikeFrom(g_snap.tick, g_link.source, "the state set's take");
+            cx.s.tick = g_link.tick;
+            if (!cx.so.replay && !cx.c.star_join) { // (R1 11-27: from the take's own tick, the taker's replay's first)
+                MembersAlikeFrom(cx.s.tick, g_link.source, "the state set's take");
             }
-            g_snap.deltas = (std::uint32_t) g_solo.deltas.size(); // coop-soakapart2: the recorded changes the set holds
+            cx.s.deltas = (std::uint32_t) cx.so.deltas.size(); // coop-soakapart2: the recorded changes the set holds
             CoopPerfSayTick("the state set's take", SnapshotLastTake().check_ms); // jointake: the take's whole tick (the take, sim, draw)
             if (mode == GAME_MODE_EDIT) { // jointake: the texture slots as taken (the taker says its own after the apply)
                 std::fprintf(stderr, "catchup: the texture slots at the state set's take %08x\n", CoopTownTextureSlotsHash());
@@ -2116,8 +2101,8 @@ void SnapFrameStart() {
             // (coop-reds2's fresh set, a fallback's, comes through here too: off the game thread like the first)
             auto job = std::make_shared<SnapJob>();
 
-            if (g_catch.restarts > 0) {
-                g_catch.restart_tick = g_snap.tick;
+            if (cx.c.restarts > 0) {
+                cx.c.restart_tick = cx.s.tick;
             }
 
             job->kind = 1;
@@ -2143,16 +2128,16 @@ void SnapFrameStart() {
                     std::fprintf(stderr, "catchup: write watch check: %lld untested pages not zero (%.1f ms, not counted)\n", taken.check_missed, taken.check_ms);
                 }
             }
-            job->by_pages = g_catch.restarts == 0 && PageDiffLink(); // coop-pagediff (coop-reds2: a fresh set goes whole)
-            job->raw_send = NetplayMutated("snap_raw");
-            job->bytes.swap(g_snap.bytes);
+            job->by_pages = cx.c.restarts == 0 && PageDiffLink(px); // coop-pagediff (coop-reds2: a fresh set goes whole)
+            job->raw_send = false;
+            job->bytes.swap(cx.s.bytes);
             std::fprintf(stderr, "pagediff: the state set goes %s (peer %s)\n", job->by_pages ? "by pages" : "whole",
-                         NetSocketLearnsPeer() ? NetSocketPeerTextOf(LinkSocketPeer()) : Settings().peer.c_str());
-            std::fprintf(stderr, "catchup: the state set's take came %lld drawn frames after its checkpoint\n", g_frames_drawn - g_snap.due_drawn);
-            SnapJobStart(job);
+                         NetSocketLearnsPeer() ? NetSocketPeerTextOf(px.k()) : Settings().peer.c_str());
+            std::fprintf(stderr, "catchup: the state set's take came %lld drawn frames after its checkpoint\n", g_frames_drawn - cx.s.due_drawn);
+            SnapJobStart(cx, job);
         } else {
-            g_snap.refused = true;
-            if (!g_solo.replay && !g_catch.star_join) {
+            cx.s.refused = true;
+            if (!cx.so.replay && !cx.c.star_join) {
                 MembersAlikeFrom(g_link.tick, g_link.source, "no snapshot: the pads from tick 0");
             }
             std::fprintf(stderr, "catchup: no snapshot (%s): the pads from tick 0 instead\n", why.c_str());
@@ -2160,76 +2145,76 @@ void SnapFrameStart() {
     }
 
     // coop-pagediff, the taker landed (tick 0 reached) with the sender's list in: its own state set, and the pages it needs.
-    if (TakesState() && g_snap.list_in && !g_snap.need_sent && !g_snap.asked_whole && g_solo.on && g_catch.active) {
+    if (TakesState(cx) && cx.s.list_in && !cx.s.need_sent && !cx.s.asked_whole && cx.so.on && cx.c.active) {
         const auto  start = std::chrono::steady_clock::now();
         std::string why;
         std::size_t needed = 0;
 
-        if (!SnapshotTakeBytes(g_snap.own, why, SnapExtras())) {
-            g_snap.own.clear(); // every page needed
+        if (!SnapshotTakeBytes(cx.s.own, why, SnapExtras())) {
+            cx.s.own.clear(); // every page needed
         }
-        if (SnapshotPageNeed(g_snap.list, g_snap.own, g_snap.in_need, &g_snap.list_pages, &needed)) {
-            g_snap.need_sent = true;
-            std::fprintf(stderr, "pagediff: this copy needs %zu of the list's %zu pages (%lld ms) [t %lld]\n", needed, g_snap.list_pages,
+        if (SnapshotPageNeed(cx.s.list, cx.s.own, cx.s.in_need, &cx.s.list_pages, &needed)) {
+            cx.s.need_sent = true;
+            std::fprintf(stderr, "pagediff: this copy needs %zu of the list's %zu pages (%lld ms) [t %lld]\n", needed, cx.s.list_pages,
                          (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count(), LogMs());
         } else {
-            g_snap.asked_whole = true;
+            cx.s.asked_whole = true;
             std::fprintf(stderr, "pagediff: the page list did not parse: asking for the whole state set\n");
         }
     }
-    if (TakesState() && g_snap.need_sent && !g_snap.answered && !g_snap.asked_whole &&
-        std::chrono::steady_clock::now() - g_snap.said_at > std::chrono::milliseconds(kPageAgainMs)) {
+    if (TakesState(cx) && cx.s.need_sent && !cx.s.answered && !cx.s.asked_whole &&
+        std::chrono::steady_clock::now() - cx.s.said_at > std::chrono::milliseconds(kPageAgainMs)) {
         PageNeed need{};
 
         need.magic = kPageNeedMagic;
         need.player = (std::uint32_t) g_link.player.n();
         need.session = g_link.session;
-        need.pages = (std::uint32_t) g_snap.list_pages;
-        for (std::uint32_t first = 0; first < g_snap.in_need.size(); first += kPageNeedWords) {
+        need.pages = (std::uint32_t) cx.s.list_pages;
+        for (std::uint32_t first = 0; first < cx.s.in_need.size(); first += kPageNeedWords) {
             need.first = first;
             std::memset(need.words, 0, sizeof need.words);
-            std::memcpy(need.words, g_snap.in_need.data() + first, std::min<std::size_t>(kPageNeedWords, g_snap.in_need.size() - first) * 4);
-            LinkSend(&need, sizeof need);
+            std::memcpy(need.words, cx.s.in_need.data() + first, std::min<std::size_t>(kPageNeedWords, cx.s.in_need.size() - first) * 4);
+            LinkSend(px, &need, sizeof need);
         }
-        g_snap.said_at = std::chrono::steady_clock::now();
+        cx.s.said_at = std::chrono::steady_clock::now();
     }
-    if (TakesState() && g_snap.diff_due && !g_snap.asked_whole) {
+    if (TakesState(cx) && cx.s.diff_due && !cx.s.asked_whole) {
         const auto                 start = std::chrono::steady_clock::now();
         std::vector<unsigned char> diff, rebuilt;
         std::string                why = "the pages did not unpack";
 
-        g_snap.diff_due = false;
-        if (SnapshotUnpack(g_snap.in, diff) && SnapshotPageRebuild(g_snap.list, g_snap.own, g_snap.in_need, diff, rebuilt, why)) {
+        cx.s.diff_due = false;
+        if (SnapshotUnpack(cx.s.in, diff) && SnapshotPageRebuild(cx.s.list, cx.s.own, cx.s.in_need, diff, rebuilt, why)) {
             std::fprintf(stderr, "pagediff: state set rebuilt from %zu bytes of pages sent (%zu came packed) and this copy's own: %zu bytes, the whole hash matches (%lld ms)\n",
-                         diff.size(), g_snap.in.size(), rebuilt.size(),
+                         diff.size(), cx.s.in.size(), rebuilt.size(),
                          (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
-            g_snap.in.swap(rebuilt); // unpacked: SnapshotUnpack below takes it as it is
-            g_snap.apply_due = true;
+            cx.s.in.swap(rebuilt); // unpacked: SnapshotUnpack below takes it as it is
+            cx.s.apply_due = true;
         } else {
-            g_snap.asked_whole = true;
-            g_snap.answered = false;
-            g_snap.in.clear();
+            cx.s.asked_whole = true;
+            cx.s.answered = false;
+            cx.s.in.clear();
             std::fprintf(stderr, "pagediff: the rebuild failed (%s): asking for the whole state set\n", why.c_str());
         }
-        g_snap.own.clear();
-        g_snap.own.shrink_to_fit();
+        cx.s.own.clear();
+        cx.s.own.shrink_to_fit();
     }
-    if (TakesState() && g_snap.asked_whole && !g_snap.answered && std::chrono::steady_clock::now() - g_snap.said_at > std::chrono::milliseconds(kPageAgainMs)) {
+    if (TakesState(cx) && cx.s.asked_whole && !cx.s.answered && std::chrono::steady_clock::now() - cx.s.said_at > std::chrono::milliseconds(kPageAgainMs)) {
         Busy whole{};
 
         whole.magic = kPageWholeMagic;
         whole.player = (std::uint32_t) g_link.player.n();
         whole.session = g_link.session;
-        LinkSend(&whole, sizeof whole);
-        g_snap.said_at = std::chrono::steady_clock::now();
+        LinkSend(px, &whole, sizeof whole);
+        cx.s.said_at = std::chrono::steady_clock::now();
     }
 
-    if (TakesState() && g_snap.apply_due && g_solo.on && g_catch.active && !StarApplyWaits()) {
+    if (TakesState(cx) && cx.s.apply_due && cx.so.on && cx.c.active && !StarApplyWaits(cx)) {
         std::string why;
         std::size_t regions = 0, bytes = 0;
         auto        start = std::chrono::steady_clock::now();
 
-        g_snap.apply_due = false;
+        cx.s.apply_due = false;
         // coop-floorjoin2 (tests): what this copy was in when the state set landed: a floor-start checkpoint's scene flag
         // (the cave's floor 1: 103) set means the landing skipped the floor's opening scene.
         std::fprintf(stderr, "catchup: before the apply: task %d, event mode %d, script %d, scene flags 103 %d 100 %d\n", (int) gameTask,
@@ -2238,26 +2223,26 @@ void SnapFrameStart() {
         // coop-b4arrive: a join over this copy's own arrival (the host's cut word names it): how far its screen showed it, the
         // state set about to land over it (said to the host with each word of the replay: SayCaught)
         if (g_link.cut_word.has() && g_link.cut_word == g_link.player) {
-            g_catch.entrance_shown = g_own_black_key == OwnFloorKey() ? 0 : coop::ArrivalOwnShown(); // (none shown: from its start)
-            std::fprintf(stderr, "catchup: this copy's own arrival showed %d record ticks before the state set landed\n", g_catch.entrance_shown);
+            cx.c.entrance_shown = g_own_black_key == OwnFloorKey() ? 0 : coop::ArrivalOwnShown(); // (none shown: from its start)
+            std::fprintf(stderr, "catchup: this copy's own arrival showed %d record ticks before the state set landed\n", cx.c.entrance_shown);
         }
         // coop-localfix2: the state set came packed (SnapshotPack); unpacked here, or refused as broken.
         std::vector<unsigned char> unpacked;
-        const bool                 whole = SnapshotUnpack(g_snap.in, unpacked);
+        const bool                 whole = SnapshotUnpack(cx.s.in, unpacked);
         const auto                 unpacked_at = std::chrono::steady_clock::now(); // (coop-p2tick: the apply's steps, said below)
 
         if (!whole) {
             why = "the packed state set did not unpack";
         }
-        CoopTownOwnCameraBefore(whole && g_catch.land_here); // coop-housecam2: the arriver's own town camera, its own screen's
-        const bool applied = whole && StateSetApplyCore(unpacked, why, &regions, &bytes);
+        CoopTownOwnCameraBefore(whole && cx.c.land_here); // coop-housecam2: the arriver's own town camera, its own screen's
+        const bool applied = whole && StateSetApplyCore(unpacked, why, &regions, &bytes, coop::TakeWhy::StateSet);
         const auto core_at = std::chrono::steady_clock::now();
 
         if (applied) {
-            g_snap.applied = true;
-            g_link.tick = g_snap.in_tick;
-            if (!g_catch.star_join) { // (R1 11-27: its replay steps the sender's ticks from the set's: alike on both)
-                MembersAlikeFrom(g_snap.in_tick, g_link.source, "the state set's apply");
+            cx.s.applied = true;
+            g_link.tick = cx.s.in_tick;
+            if (!cx.c.star_join) { // (R1 11-27: its replay steps the sender's ticks from the set's: alike on both)
+                MembersAlikeFrom(cx.s.in_tick, g_link.source, "the state set's apply");
             }
             // coop-fx51b: DC_NETPLAY_MUTATE=snap_own_rand (twin of the catch-up joins from a fixture): the taker's generator one
             // draw on from the host's after the apply, as a joiner that kept part of its own state: the first checksum parts them.
@@ -2272,12 +2257,12 @@ void SnapFrameStart() {
                 std::memcpy(g_link.previous, g_snap_pads.previous, sizeof g_link.previous);
                 std::memcpy(g_link.routed, g_snap_pads.routed, sizeof g_link.routed);
             }
-            if (g_solo.pads.size() < (std::size_t) g_snap.in_tick * 2) {
-                g_solo.pads.resize((std::size_t) g_snap.in_tick * 2, Neutral());
+            if (cx.so.pads.size() < (std::size_t) cx.s.in_tick * 2) {
+                cx.so.pads.resize((std::size_t) cx.s.in_tick * 2, Neutral());
             }
-            g_catch.have_to = std::max<std::int64_t>(g_catch.have_to, g_snap.in_tick);
-            g_catch.lag_at_from = -1; // coop-reds2: the lag window starts again from here
-            SnapDeltasSkip("held at the apply"); // coop-worlds: progress the host applied before its take is in the state set already
+            cx.c.have_to = std::max<std::int64_t>(cx.c.have_to, cx.s.in_tick);
+            cx.c.lag_at_from = -1; // coop-reds2: the lag window starts again from here
+            SnapDeltasSkip(cx, "held at the apply"); // coop-worlds: progress the host applied before its take is in the state set already
             CoopWorldsFloorLayoutAgain(); // the tests' layout line: the host's floor is here now
             CoopWorldsMergeStateIn();     // coop-localfix: from here this copy's player is player 1's
 
@@ -2289,7 +2274,7 @@ void SnapFrameStart() {
             // coop-localfix (Jep's 2026-10-26: "Xiao is still invisible on P2s screen but visible on P1s"): the host's partner
             // textures out of the table before the registry is made again (they named this copy's pixels at the host's addresses:
             // only her shadow drew), and her town model loaded again after it.
-            StateSetAfterApply();
+            StateSetAfterApply(cx, px, coop::TakeWhy::StateSet);
             CoopTownOwnCameraAfter();
             {
                 const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
@@ -2303,9 +2288,9 @@ void SnapFrameStart() {
             g_arrival.apply_to = NowMs(); // coop-offthread
             g_arrival.apply_from = g_arrival.apply_to - (std::int64_t) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
             std::fprintf(stderr, "catchup: snapshot of tick %lld applied: %zu regions, %zu bytes (%lld ms); replaying from tick %lld [t %lld]\n",
-                         (long long) g_snap.in_tick, regions, bytes,
+                         (long long) cx.s.in_tick, regions, bytes,
                          (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count(),
-                         (long long) g_snap.in_tick, LogMs());
+                         (long long) cx.s.in_tick, LogMs());
             // coop-fringefix: both clocks as the set leaves them (NowTime, the save's now_time), for the clock desync after a merge
             std::fprintf(stderr, "catchup: clock after the state set: NowTime %.3f, the save's %.3f\n", NowTime,
                          SaveData != nullptr ? SaveData->GetNowTime() : -1.0f);
@@ -2315,39 +2300,29 @@ void SnapFrameStart() {
             // -StartJoin, coop-choosing 4 of 6 red): the scene counts as seen by the flags the set brings. DC_NETPLAY_MUTATE=
             // snap_scene_flags_lost (twin): the cave's floor 1 scene flag (103) cleared on this copy after the apply, as a set
             // that did not bring it.
-            if (NetplayMutated("snap_scene_flags_lost") && SaveData != nullptr) {
-                CoopWorldsLocalFlags(true);
-                SaveData->SetGameFlag(103, 0);
-                CoopWorldsLocalFlags(false);
-                std::fprintf(stderr, "catchup: test: game flag 103 cleared after the apply (snap_scene_flags_lost)\n");
-            }
             std::fprintf(stderr, "catchup: after the apply: task %d, event mode %d, script %d, scene flags 103 %d 100 %d\n", (int) gameTask, (int) BtEventMode,
                          (int) BtEventInfo.running_script_no, SaveData != nullptr ? (int) SaveData->GetGameFlag(103) : -1,
                          SaveData != nullptr ? (int) SaveData->GetGameFlag(100) : -1);
             CoopWorldsJoinedGroupApplied(g_link.tick); // R1: a running group's set: its worlds merge here (none for a pair's: its J's)
         } else {
             std::fprintf(stderr, "catchup: the snapshot could not be applied (%s): asking for the pads from tick 0\n", why.c_str());
-            g_snap.said_refused = true;
-            if (!g_catch.star_join) {
+            cx.s.said_refused = true;
+            if (!cx.c.star_join) {
                 MembersAlikeFrom(0, g_link.source, "the state set refused: the pads from tick 0");
             }
         }
-        g_snap.in.clear();
-        g_snap.in.shrink_to_fit();
+        cx.s.in.clear();
+        cx.s.in.shrink_to_fit();
     }
 
-    if (TakesState() && g_snap.said_refused && g_catch.active && g_catch.have_to <= 0) {
-        COOP_LOCAL_FN(own) static auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-        auto        now = std::chrono::steady_clock::now();
+    // (coop-v04-answered: said once, on the channel, answered; before, every 200 ms while it waited for the pads from tick 0)
+    if (TakesState(cx) && cx.s.said_refused && !cx.s.refused_told && cx.c.active && cx.c.have_to <= 0) {
+        Busy refused{};
 
-        if (now - last > std::chrono::milliseconds(200)) {
-            Busy refused{};
-
-            refused.magic = kSnapRefusedMagic;
-            refused.player = (std::uint32_t) g_link.player.n();
-            refused.session = g_link.session;
-            LinkSend(&refused, sizeof refused);
-            last = now;
-        }
+        refused.magic = kSnapRefusedMagic;
+        refused.player = (std::uint32_t) g_link.player.n();
+        refused.session = g_link.session;
+        CtlSend(px, &refused, sizeof refused);
+        cx.s.refused_told = true;
     }
 }

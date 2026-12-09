@@ -10,6 +10,9 @@
 #include "coop/coop_worlds.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <utility>
 #include <cstdio>
 #include <cstring>
 
@@ -28,20 +31,29 @@ struct Meet {
     bool                                  joined = false; // the arriver's own ticks say it plays with the first
     bool                                  lone = false;   // the first was alone: the pair's merge (MeetPass)
     std::uint8_t                          linked = 0;     // (lone) who has linked for it: its link's datagrams came
-    bool                                  over = false;   // (lone) one of them left it: its word is passed on a moment
+    bool                                  over = false;   // (lone) one of them left it: its word is passed on till answered
+    bool                                  ended = false;  // (lone, over) the leave's answer passed back, or nobody to answer it: it ends
+    coop::MaybePlayer                     leaver;         // (lone, over) the one whose leave is passed on
     coop::Where                           place[2];       // (lone) where the arriver and the first were as it began
-    std::chrono::steady_clock::time_point at{};           // when it began, or the arriver joined
-    std::chrono::steady_clock::time_point hello_at{};
+    std::chrono::steady_clock::time_point at{};           // when it began (the tests' DC_NETPLAY_TEST_MEET_LATE)
+    std::chrono::steady_clock::time_point hello_at{};     // (its Hello: a link's opener, said again by its own clock till linked)
 };
 Meet g_meets[coop::kMaxPlayers]; // by the arriver (the first: Link::served_by)
 COOP_LOCAL(g_meets, "this copy's link: the joins it passes on (transport)");
+// coop-v04-meetproto: the meetings whose offer was accepted (an Accept passed on), by the arriver: the first, and where the arriver was; opened as
+// soon as NetplayMeet can (another meeting of either one over, player 1 caught up)
+struct Accepted {
+    coop::MaybePlayer first;
+    coop::Where       place;
+};
+Accepted g_accepted[coop::kMaxPlayers];
+COOP_LOCAL(g_accepted, "this copy's link: the meetings accepted, still to open (transport)");
 
 // The host, relaying others, come where this player is alone, there first: its copy leads a group of one, which takes him in as any group does (H5).
 // Every group he relays was ended for it, its players apart till they had merged again.
 struct Coming {
     coop::MaybePlayer                     first;
-    std::chrono::steady_clock::time_point at{};
-    std::chrono::steady_clock::time_point hello_at{};
+    std::chrono::steady_clock::time_point hello_at{}; // (its Hello: a link's opener, said again by its own clock till linked)
 };
 Coming g_coming;
 COOP_LOCAL(g_coming, "this copy's link: the player it comes to (transport)");
@@ -88,24 +100,58 @@ Meet *LoneMeetOf(coop::PlayerNum player, coop::MaybePlayer &other) {
 
 void MeetJoined(Meet &meet, coop::PlayerNum arriver, coop::MaybePlayer first) {
     meet.joined = true;
-    meet.at = std::chrono::steady_clock::now();
     std::fprintf(stderr, "netplay: star: meeting: %02x plays in the group of %02x, player 1 not in it [link tick %lld]\n", (unsigned) CopyBit(arriver), (unsigned) CopyBit(first), (long long) g_link.tick);
 }
 
-// The host: a datagram of one of two lone players merging, on to the other as his own. False: his link's as any other.
-bool MeetPass(coop::PlayerNum sender, std::uint32_t magic, const void *data, int got) {
+// The words a meeting passes on (a lone pair's: MeetPass; a group's arriver's, behind a Via: ViaPassBack, which a Hello is too).
+// coop-v04-answered: the control words among them (a Leave, an ask for a fresh state set, a refused state set) go on the control channel
+// (kCtlMagic): passed as the words they carry were (CtlPassed), so the channel runs end to end; an answer to player 1 is his own.
+constexpr std::uint32_t kLonePassed[] = {kChunkMagic, kAckMagic, kBusyMagic, kCtlMagic, kCaughtMagic, kEntranceShownMagic, kPageNeedMagic, kPageWholeMagic};
+constexpr std::uint32_t kViaPassed[] = {kNetplayHelloMagic, kChunkMagic, kAckMagic, kBusyMagic, kCtlMagic, kCaughtMagic, kEntranceShownMagic,
+                                        kPageNeedMagic, kPageWholeMagic};
+constexpr std::uint32_t kCtlPassed[] = {kLeaveMagic, kRestartMagic, kSnapRefusedMagic}; // (the words a Ctl may carry on: the ones passed alone before)
+constexpr int kPassMax = 2048; // (a passed datagram's bytes at most, its Via head in them)
+
+template <std::size_t N> bool AmongPassed(const std::uint32_t (&list)[N], std::uint32_t magic) {
+    return std::find(std::begin(list), std::end(list), magic) != std::end(list);
+}
+
+// A Ctl player 1's copy passes on: a word it carries that was passed alone before, or an answer to another player's words (not his).
+bool CtlPassed(const void *data, int got) {
+    const std::uint32_t word = CtlInner(data, got);
+
+    return word != 0 ? AmongPassed(kCtlPassed, word) : CtlTo(data, got) != (std::uint8_t) (coop::kHost.slot() + 1);
+}
+
+// The passing's words read for what they carry: a Ctl's own word (0: an answer alone).
+std::uint32_t PassedWord(std::uint32_t magic, const void *data, int got) {
+    return magic == kCtlMagic ? CtlInner(data, got) : magic;
+}
+
+// (the reader's, once a size: a datagram over kPassMax is not passed on; it was dropped silently before)
+void PassTooLongSay(std::uint32_t magic, int got) {
+    COOP_LOCAL_FN(log) static std::atomic<int> said{0};
+
+    if (said.exchange(got) != got) {
+        std::fprintf(stderr, "netplay: star: meeting: a datagram of %d bytes (magic %08x) is over %d: not passed on\n", got, (unsigned) magic, kPassMax);
+    }
+}
+
+// The host: a datagram of one of two lone players merging: the socket reader passes it on to the other as his own (MeetPassBy); here its
+// bookkeeping (its session, who has linked, a leave). False: his link's as any other.
+bool MeetPass(PeerIx px, coop::PlayerNum sender, std::uint32_t magic, const void *data, int got) {
     coop::MaybePlayer other;
     Meet             *meet = LoneMeetOf(sender, other);
 
-    if (meet == nullptr || got < 12 || got > 2048 || (meet->joined && magic != kNetplayHelloMagic && magic != kChunkMagic && magic != kAckMagic)) {
+    if (meet == nullptr || got < 12 || got > kPassMax || (meet->joined && magic != kNetplayHelloMagic && magic != kChunkMagic && magic != kAckMagic)) {
         return false;
     }
     if (magic == kNetplayHelloMagic) { // (its session, which its ticks come under; never a join to player 1)
         if (got == (int) sizeof(NetplayHello)) {
-            std::memcpy(&LinkPeer().peer_hello, data, sizeof(NetplayHello));
-            LinkPeer().peer_hello_got = true;
+            std::memcpy(&LinkPeer(px).peer_hello, data, sizeof(NetplayHello));
+            LinkPeer(px).peer_hello_got = true;
             if (!meet->joined && !meet->over) { // (over: its next link's, his to take)
-                LinkPeer().last_peer_session = LinkPeer().peer_hello.session;
+                LinkPeer(px).last_peer_session = LinkPeer(px).peer_hello.session;
             }
         }
         return true;
@@ -113,35 +159,30 @@ bool MeetPass(coop::PlayerNum sender, std::uint32_t magic, const void *data, int
     if (magic == kMagic) { // (its ticks: relayed, RelayTargets)
         return false;
     }
-    static constexpr std::uint32_t kPassed[] = {kChunkMagic, kAckMagic,         kBusyMagic,     kLeaveMagic,   kCaughtMagic,
-                                                kEntranceShownMagic, kRestartMagic, kSnapRefusedMagic, kPageNeedMagic, kPageWholeMagic};
-
-    if (std::find(std::begin(kPassed), std::end(kPassed), magic) == std::end(kPassed)) {
+    if (!AmongPassed(kLonePassed, magic) || (magic == kCtlMagic && !CtlPassed(data, got))) {
         return false;
     }
-    std::uint32_t       session;
-    unsigned char       out[2048];
-    const std::uint32_t host = (std::uint32_t) coop::kHost.slot() + 1; // (the wire's number)
+    std::uint32_t session;
 
     std::memcpy(&session, (const unsigned char *) data + 8, 4);
-    if (session != LinkPeer().peer_hello.session) {
+    if (session != LinkPeer(px).peer_hello.session) {
         return true; // (an earlier link's)
     }
-    LinkPeer().word_at = std::chrono::steady_clock::now();
-    if (magic == kLeaveMagic) {
+    LinkPeer(px).word_at = std::chrono::steady_clock::now();
+    // (coop-v04-meetproto: over, it ends as the leave's answer passes back to the one that left: the channel's own answer, no clock. It ended a
+    // second on)
+    if (meet->over && meet->leaver.has() && magic == kCtlMagic && CtlInner(data, got) == 0 && CtlTo(data, got) == (std::uint8_t) (meet->leaver.get().slot() + 1)) {
+        meet->ended = true;
+    }
+    if (const std::uint32_t word = PassedWord(magic, data, got); word == kLeaveMagic) {
         if (!meet->over) {
             std::fprintf(stderr, "netplay: star: meeting: %02x leaves it before they play together [link tick %lld]\n", (unsigned) CopyBit(sender), (long long) g_link.tick);
             meet->over = true;
-            meet->at = std::chrono::steady_clock::now();
+            meet->leaver = sender;
+            meet->ended = (meet->linked & CopyBit(other)) == 0; // (the other never linked: nobody to answer it)
         }
-    } else if (magic != kBusyMagic) {
+    } else if (word != kBusyMagic && word != 0) { // (a Busy, or an answer alone, says no link)
         meet->linked |= CopyBit(sender);
-    }
-    std::memcpy(out, data, (std::size_t) got);
-    std::memcpy(out + 4, &host, 4);
-    std::memcpy(out + 8, &g_link.session, 4);
-    if (const int k = PeerOfPlayer(other); k >= 0) {
-        NetSocketSendTo(k, out, (std::size_t) got);
     }
     return true;
 }
@@ -205,9 +246,9 @@ void MeetHello(coop::PlayerNum to, coop::PlayerNum first, coop::PlayerNum arrive
 // (the host) this player's copy hears that the link it is in is given up: it plays on apart, and links again.
 void MeetGaveUpSay(coop::PlayerNum player) {
     if (const int k = PeerOfPlayer(player); k >= 0) {
-        PeerScope scope(k);
+        [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
 
-        JoinGaveUpSay();
+        JoinGaveUpSay(px);
     }
 }
 
@@ -218,7 +259,7 @@ bool SamePlace(const coop::Where &a, const coop::Where &b) {
 // coop-sixstall: two lone players are to meet in one place. One of them gone from there before it linked, or linked with player 1 instead, and the
 // meeting is off for both: whoever linked for it hears so, and each meets whoever is where it is now. It went on 40 s, wherever they were.
 // DC_NETPLAY_MUTATE=meet_outlives_place (twin): as before.
-void MeetOffIfLeft(Meet &meet, coop::PlayerNum arriver, coop::PlayerNum first) {
+void MeetOffIfLeft(PeerIx px, Meet &meet, coop::PlayerNum arriver, coop::PlayerNum first) {
     if (!meet.lone || meet.joined || meet.over || NetplayMutated("meet_outlives_place")) {
         return;
     }
@@ -239,7 +280,7 @@ void MeetOffIfLeft(Meet &meet, coop::PlayerNum arriver, coop::PlayerNum first) {
             }
         }
         meet.over = true;
-        meet.at = std::chrono::steady_clock::now() - std::chrono::milliseconds(meet.linked != 0 || his ? 0 : 1001); // (nobody linked: over at once)
+        meet.ended = true; // (each linked one heard so on the channel: it ends now. It went on a second, or ended at once when nobody had linked)
         return;
     }
 }
@@ -265,8 +306,9 @@ void ComingServe(std::chrono::steady_clock::time_point now) {
         NetSocketSendTo(k, &hello, sizeof hello);
         g_coming.hello_at = now;
     }
-    if (!g_catch.active && now - g_coming.at > std::chrono::seconds(10)) {
-        std::fprintf(stderr, "netplay: star: player 1 never came in to %02x: it plays on apart [link tick %lld]\n", (unsigned) CopyBit(first), (long long) g_link.tick);
+    // (coop-v04-meetproto: he left its place before he came in: it plays on apart, at once. It was 10 s from his coming, wherever he was)
+    if (coop::Where his, its; !RootCatch().c.active && CoopWorldsWhere(coop::kHost, &his) && CoopWorldsWhere(first, &its) && !SamePlace(his, its)) {
+        std::fprintf(stderr, "netplay: star: player 1 left before he came in to %02x: it plays on apart [link tick %lld]\n", (unsigned) CopyBit(first), (long long) g_link.tick);
         HostlessOneEnd(first);
         g_coming = Coming{};
     }
@@ -276,41 +318,21 @@ void ComingServe(std::chrono::steady_clock::time_point now) {
 
 namespace netplay_internal {
 
-// coop-sixstall, the last resort: a joiner's ticks say it plays with player 1, who plays without it, 10 s on end: it waits for pads that never come.
-// Its link is given up (apart, it links again), whatever brought it there. DC_NETPLAY_MUTATE=stranded_for_good (twin): it waits on.
-void MeetStranded(coop::PlayerNum player, std::uint8_t copies) {
-    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point since[coop::kMaxPlayers], last[coop::kMaxPlayers];
-    const auto                                   now = std::chrono::steady_clock::now();
-    auto                                        &from = since[player.slot()];
-    const bool                                   stranded = (copies & CopyBit(coop::kHost)) != 0 && (MembersNowAndNext() & CopyBit(player)) == 0;
-
-    if (!stranded || now - last[player.slot()] > std::chrono::seconds(1)) {
-        from = now;
-    }
-    last[player.slot()] = now;
-    if (now - from > std::chrono::seconds(10) && !NetplayMutated("stranded_for_good")) {
-        from = now;
-        std::fprintf(stderr, "netplay: star: %02x plays with player 1, who plays without it (%02x): its link is given up, it links again [link tick %lld]\n",
-                     (unsigned) CopyBit(player), (unsigned) MembersNow(), (long long) g_link.tick);
-        MeetGaveUpSay(player);
-    }
-}
-
 bool ComingTo(coop::PlayerNum player) {
     return g_coming.first == player;
 }
 
 void MeetByHost(coop::PlayerNum first) {
     {
-        PeerScope scope(PeerOfPlayer(first));
+        [[maybe_unused]] const PeerIx px = PeerIx::Of(PeerOfPlayer(first));
 
-        PeerLinkFresh();
+        PeerLinkFresh(px);
     }
     g_link.said_copies[first.slot()] = 0;
     g_link.sums_from[first.slot()] = INT64_MAX;
     g_link.star_left &= (std::uint8_t) ~CopyBit(first);
     HostlessGroupAdd(CopyBit(first));
-    g_coming = Coming{first, std::chrono::steady_clock::now(), {}};
+    g_coming = Coming{first, {}};
     std::fprintf(stderr, "netplay: star: player 1 came where %02x was first, alone: its copy takes him in, the groups he relays go on [link tick %lld]\n",
                  (unsigned) CopyBit(first), (long long) g_link.tick);
 }
@@ -334,7 +356,7 @@ coop::MaybePlayer MeetOther() {
     return OfBit((std::uint32_t) g_link.meet_copies & ~(g_link.player.has() ? CopyBit(g_link.player) : 0u));
 }
 
-void HostlessFromHere(const char *why) {
+void HostlessFromHere(PeerIx px, const char *why) {
     std::uint8_t made[coop::kMaxPlayers];
 
     // (player 1 plays none of this link's ticks: as in a group he left, this copy waits for none and says no more link Hellos for them)
@@ -366,21 +388,15 @@ bool ViaTake(unsigned char *buffer, int &got) {
     if (!from.joiner() || !to.joiner()) {
         return false;
     }
-    if (g_link.player.host()) { // on to the arriver, as this copy's own
-        const int           k = PeerOfPlayer(to);
+    if (g_link.player.host()) { // on to the arriver, as this copy's own: by the socket reader (MeetPassBy); a Hello kept for the tests' again
         const std::uint32_t host = (std::uint32_t) coop::kHost.slot() + 1; // (the wire's number)
         std::uint32_t       magic = 0;
 
         std::memcpy(&magic, buffer, 4);
-        std::memcpy(buffer + 4, &host, 4);
         if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello)) {
+            std::memcpy(buffer + 4, &host, 4);
             std::memcpy(buffer + offsetof(NetplayHello, session), &g_link.session, 4);
             std::memcpy(&g_test_passed, buffer, sizeof g_test_passed);
-        } else {
-            std::memcpy(buffer + 8, &g_link.session, 4);
-        }
-        if (k >= 0 && g_link.up && g_link.served_by[to.get().slot()] == from.get()) {
-            NetSocketSendTo(k, buffer, (std::size_t) got);
         }
         return false;
     }
@@ -393,7 +409,7 @@ bool ViaTake(unsigned char *buffer, int &got) {
     return true;
 }
 
-bool ViaPassBack(int from, std::uint32_t magic, const void *data, int got) {
+bool ViaPassBack(PeerIx px, int from, std::uint32_t magic, const void *data, int got) {
     const coop::MaybePlayer sender = from >= 0 && from < kNetSocketPeers ? g_link.peers[from].player : coop::MaybePlayer{};
 
     if (!g_link.player.host() || !g_link.up || !sender.joiner()) {
@@ -403,38 +419,145 @@ bool ViaPassBack(int from, std::uint32_t magic, const void *data, int got) {
         return false;
     }
     if (coop::MaybePlayer other; LoneMeetOf(sender.get(), other) != nullptr) {
-        return MeetPass(sender.get(), magic, data, got);
+        return MeetPass(px, sender.get(), magic, data, got);
     }
-    if (!g_meets[sender.get().slot()].on || got + (int) sizeof(Via) > 2048) {
+    if (!g_meets[sender.get().slot()].on || got + (int) sizeof(Via) > kPassMax) {
         return false;
     }
-    static constexpr std::uint32_t kPassed[] = {kNetplayHelloMagic, kChunkMagic,   kAckMagic,         kBusyMagic,     kLeaveMagic,    kCaughtMagic,
-                                                kEntranceShownMagic, kRestartMagic, kSnapRefusedMagic, kPageNeedMagic, kPageWholeMagic};
-
-    if (std::find(std::begin(kPassed), std::end(kPassed), magic) == std::end(kPassed)) {
-        return false; // (its ticks: relayed, RelayTargets; its worlds' words: this copy's)
+    if (!AmongPassed(kViaPassed, magic) || (magic == kCtlMagic && !CtlPassed(data, got))) {
+        return false; // (its ticks: relayed, RelayTargets; its worlds' words: this copy's; a Ctl answering him or carrying his own words)
     }
-    const coop::MaybePlayer first = g_link.served_by[sender.get().slot()];
-    const int               k = PeerOfPlayer(first);
-    const Via               head{kViaMagic, CopyBit(sender), CopyBit(first), 0};
-    unsigned char           out[2048];
+    // (to the copy that serves it, behind a Via: by the socket reader, MeetPassBy)
+    LinkPeer(px).word_at = std::chrono::steady_clock::now();
+    // (a Hello heard is the arriver's session, which its ticks come under: kept as any Hello of its is)
+    if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello)) {
+        std::memcpy(&LinkPeer(px).peer_hello, data, sizeof(NetplayHello));
+        LinkPeer(px).peer_hello_got = true;
+    }
+    return true;
+}
 
-    LinkPeer().word_at = std::chrono::steady_clock::now();
+// coop-v04-relay (design part 6, step 6.3): the game thread's meetings as the relay plan carries them (RelayPlanNow, each Receive's end).
+void MeetPlanNow(MeetPlan &plan) {
+    plan = MeetPlan{};
+    plan.up = g_link.player.host() && g_link.up;
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const Meet             &meet = g_meets[p.slot()];
+        const coop::MaybePlayer first = g_link.served_by[p.slot()];
+
+        plan.served_by[p.slot()] = first;
+        if (meet.on && meet.lone && first.has()) { // (LoneMeetOf's: the first meeting found, in the players' order)
+            for (const auto &[one, other] : {std::pair{p, first.get()}, std::pair{first.get(), p}}) {
+                if (plan.lone_other[one.slot()].none()) {
+                    plan.lone_other[one.slot()] = other;
+                    plan.lone_joined[one.slot()] = meet.joined;
+                }
+            }
+        } else if (meet.on) {
+            plan.via_on[p.slot()] = true;
+        }
+    }
+    for (int k = 0; k < kNetSocketPeers; k++) {
+        plan.hello_session[k] = g_link.peers[k].peer_hello.session;
+    }
+}
+
+// The passing on of one datagram by plan: on the socket reader's thread (the game thread's only for one the plan could not judge), reading the
+// plan and sending, nothing else (one rule for every player's: ViaTake's, MeetPass's and ViaPassBack's decisions, their sends here).
+bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], std::uint32_t session, int from_peer, coop::MaybePlayer sender,
+                std::uint32_t heard_session, const unsigned char *data, int got) {
+    const std::uint32_t host = (std::uint32_t) coop::kHost.slot() + 1; // (the wire's number)
+    std::uint32_t       magic = 0;
+    unsigned char       out[kPassMax];
+
+    if (!plan.up || got < 12) {
+        return false;
+    }
+    std::memcpy(&magic, data, 4);
+    if (magic == kViaMagic) { // (ViaTake's: from the copy that serves the arriver, on to it as this copy's own)
+        Via head;
+
+        if (got < (int) (sizeof head + 12)) {
+            return false;
+        }
+        std::memcpy(&head, data, sizeof head);
+        const coop::MaybePlayer from = OfBit(head.from);
+        const coop::MaybePlayer to = OfBit(head.to);
+        const int               n = got - (int) sizeof head;
+
+        if (!from.joiner() || !to.joiner() || !(plan.served_by[to.get().slot()] == from.get())) {
+            return false;
+        }
+        const int k = peer_of[to.get().slot()];
+
+        std::memcpy(out, data + sizeof head, (std::size_t) n);
+        std::memcpy(&magic, out, 4);
+        std::memcpy(out + 4, &host, 4);
+        std::memcpy(out + (magic == kNetplayHelloMagic && n == (int) sizeof(NetplayHello) ? offsetof(NetplayHello, session) : 8), &session, 4);
+        if (k >= 0) {
+            NetSocketSendTo(k, out, (std::size_t) n);
+        }
+        return true;
+    }
+    if (!sender.joiner() || from_peer < 0 || from_peer >= kNetSocketPeers) {
+        return false;
+    }
+    if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) && !NetplayMutated("meet_keeps_back")) { // (MeetEndsByBack's: the game thread's)
+        NetplayHello hello;
+
+        std::memcpy(&hello, data, sizeof hello);
+        if (hello.start_mode == kStarBack) {
+            return false;
+        }
+    }
+    const int s = sender.get().slot();
+
+    if (plan.lone_other[s].has()) { // (MeetPass's: on to the other one as this copy's own)
+        if (got > kPassMax) {
+            PassTooLongSay(magic, got);
+            return false;
+        }
+        if ((plan.lone_joined[s] && magic != kNetplayHelloMagic && magic != kChunkMagic && magic != kAckMagic) || !AmongPassed(kLonePassed, magic) ||
+            (magic == kCtlMagic && !CtlPassed(data, got))) {
+            return false;
+        }
+        std::uint32_t said;
+
+        std::memcpy(&said, data + 8, 4);
+        if (said != plan.hello_session[from_peer] && said != heard_session) {
+            return false; // (an earlier link's)
+        }
+        const int k = peer_of[plan.lone_other[s].get().slot()];
+
+        std::memcpy(out, data, (std::size_t) got);
+        std::memcpy(out + 4, &host, 4);
+        std::memcpy(out + 8, &session, 4);
+        if (k >= 0) {
+            NetSocketSendTo(k, out, (std::size_t) got);
+        }
+        return true;
+    }
+    if (!plan.via_on[s] || !AmongPassed(kViaPassed, magic) || (magic == kCtlMagic && !CtlPassed(data, got))) {
+        return false;
+    }
+    if (got + (int) sizeof(Via) > kPassMax) {
+        PassTooLongSay(magic, got);
+        return false;
+    }
+    const coop::MaybePlayer first = plan.served_by[s]; // (ViaPassBack's: to the copy that serves it, behind a Via)
+    const Via               head{kViaMagic, CopyBit(sender.get()), first.has() ? CopyBit(first.get()) : 0u, 0};
+    const int               k = first.has() ? peer_of[first.get().slot()] : -1;
+
     std::memcpy(out, &head, sizeof head);
     std::memcpy(out + sizeof head, data, (std::size_t) got);
     if (k >= 0) {
         NetSocketSendTo(k, out, sizeof head + (std::size_t) got);
     }
-    // (a Hello heard is the arriver's session, which its ticks come under: kept as any Hello of its is)
-    if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello)) {
-        std::memcpy(&LinkPeer().peer_hello, data, sizeof(NetplayHello));
-        LinkPeer().peer_hello_got = true;
-    }
     return true;
 }
 
 // The host, each tick his link is up: two lone players told to link till they have; a meeting over once its arriver plays there.
-void MeetServe() {
+void MeetServe(PeerIx px) {
     if (!g_link.player.host()) {
         return;
     }
@@ -456,11 +579,11 @@ void MeetServe() {
             }
         }
         if (first.has()) {
-            MeetOffIfLeft(meet, p, first.get());
+            MeetOffIfLeft(px, meet, p, first.get());
         }
-        // (its last answers passed on a while; or it never came)
-        if (first.none() || (g_link.hostless & CopyBit(first)) == 0 || (g_link.hostless & CopyBit(p)) == 0 ||
-            now - meet.at > std::chrono::seconds(meet.over ? 1 : meet.joined ? 5 : 40)) {
+        // (coop-v04-meetproto: it ends by its words: the arriver's In (NetplayMeetEnded), a leave answered (MeetPass), either one out of the
+        // place (MeetOffIfLeft) or of the group. It ended by a clock: 40 s if never joined, 5 s once joined, 1 s once over)
+        if (first.none() || (g_link.hostless & CopyBit(first)) == 0 || (g_link.hostless & CopyBit(p)) == 0 || (meet.over && meet.ended)) {
             if (!meet.joined) {
                 std::fprintf(stderr, "netplay: star: meeting: the join of %02x into the group of %02x is given up [link tick %lld]\n", (unsigned) CopyBit(p), (unsigned) CopyBit(first), (long long) g_link.tick);
                 const std::uint8_t out = (std::uint8_t) (CopyBit(p) | (meet.lone && first.has() ? CopyBit(first) : 0));
@@ -478,7 +601,7 @@ void MeetServe() {
             meet = Meet{};
             g_link.served_by[p.slot()] = coop::MaybePlayer{};
             if (g_link.hostless == 0 && (CopiesAt(g_link.tick) & ~CopyBit(coop::kHost)) == 0) {
-                CloseGroupOver("the meeting is over: every player apart");
+                CloseGroupOver(RootCatch(), px, "the meeting is over: every player apart");
                 return;
             }
             continue;
@@ -502,7 +625,7 @@ void ThereWatch() {
     COOP_LOCAL_FN(log) static std::chrono::steady_clock::time_point last{};
     COOP_LOCAL_FN(log) static long long                             worst = 0, worst_at = 0, ticks = 0, rests = 0, after = -1;
     const auto                                   now = std::chrono::steady_clock::now();
-    const bool                                   joining = g_link.up && ((g_catch.active && SendsState()) || StarJoinAny() || NetplayMeeting() != 0);
+    const bool                                   joining = g_link.up && ((RootCatch().c.active && SendsState(RootCatch())) || StarJoinAny() || NetplayMeeting() != 0);
 
     if (joining && after < 0) {
         worst = ticks = rests = 0;
@@ -514,13 +637,39 @@ void ThereWatch() {
 
         const long long gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
 
+        // (v04 catchupspeed: where a long gap went: the netplay tick's own time, its pad waits, and the game thread's longest wait for the
+        // socket's send lock (the piece thread's burst held it; NetSocketSendWaitTake) between the two ticks)
+        const NetplayCostTotals costs = NetplayCosts();
+        COOP_LOCAL_FN(log) static NetplayCostTotals costs_last{};
+        COOP_LOCAL_FN(log) static double            lock_most = 0.0;
+        COOP_LOCAL_FN(log) static long long         own_most = 0, own_at = 0;
+        const double                                lock = NetSocketSendWaitTake();
+        const double                                tick = costs.tick_ms - costs_last.tick_ms;
+        // (the last netplay tick's own work: its time less its waits for the others' pads, which are theirs and the link's. The no-hitch bar
+        // this copy's code answers for; the whole gap also holds the game's step, its frame and what else the machine runs)
+        const long long                             own = ticks == 0 ? 0 : (long long) (tick - (costs.wait_ms - costs_last.wait_ms) + 0.5);
+
+        lock_most = ticks == 0 ? lock : std::max(lock_most, lock);
+        own_at = ticks == 0 || own > own_most ? (long long) g_link.tick : own_at;
+        own_most = ticks == 0 ? own : std::max(own_most, own);
+        if (gap >= 40 && ticks > 0) {
+
+            std::fprintf(stderr, "netplay: there first: a %lld ms gap before link tick %lld [t %lld]: netplay tick %.0f ms (pads %.0f, the send lock at most %.1f), "
+                                 "the rest %.0f\n", gap, (long long) g_link.tick, LogMs(), tick, costs.wait_ms - costs_last.wait_ms, lock, (double) gap - tick);
+        }
+        costs_last = costs;
         worst_at = gap > worst ? (long long) g_link.tick : worst_at;
         worst = std::max(worst, gap);
         ticks++;
+        // (DC_NETPLAY_MUTATE=serve_tick_stall, the twin of the rows' no-hitch checks: one netplay tick 60 ms long, 30 ticks into a join)
+        if (ticks == 30 && NetplayMutated("serve_tick_stall")) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        }
         rests += pad.buttons == 0 && std::abs((int) pad.left_x - 128) <= 40 && std::abs((int) pad.left_y - 128) <= 40;
         if (--after < 0) {
-            std::fprintf(stderr, "netplay: there first: %02x's copy while another joined, %lld ticks: the worst gap %lld ms (before link tick %lld), its own pad at rest on %lld [link tick %lld]\n",
-                         (unsigned) CopyBit(g_link.player), ticks, worst, worst_at, rests, (long long) g_link.tick);
+            std::fprintf(stderr, "netplay: there first: %02x's copy while another joined, %lld ticks: the worst gap %lld ms (before link tick %lld), its own pad at rest on %lld, the send lock waited at most %.1f ms, "
+                                 "the worst netplay tick's own %lld ms (before link tick %lld) [link tick %lld]\n",
+                         (unsigned) CopyBit(g_link.player), ticks, worst, worst_at, rests, lock_most, own_most, own_at, (long long) g_link.tick);
         }
     }
     last = now;
@@ -531,6 +680,7 @@ void MeetForget() {
     g_coming = Coming{};
     for (const coop::PlayerNum p : coop::Joiners()) {
         g_meets[p.slot()] = Meet{};
+        g_accepted[p.slot()] = Accepted{};
         g_link.served_by[p.slot()] = coop::MaybePlayer{};
     }
     for (int k = 1; k < kNetSocketPeers && g_link.player.joiner(); k++) { // (a joiner's own: its way to each was this link's)
@@ -547,10 +697,10 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
     int kf = PeerOfPlayer(first);
     int ka = PeerOfPlayer(arriver);
 
-    if (coop::MaybePlayer other; !g_link.player.host() || kf < 0 || ka < 0 || g_meets[arriver.slot()].on || g_catch.active || LoneMeetOf(first, other) != nullptr ||
+    if (coop::MaybePlayer other; !g_link.player.host() || kf < 0 || ka < 0 || g_meets[arriver.slot()].on || RootCatch().c.active || LoneMeetOf(first, other) != nullptr ||
                                  LoneMeetOf(arriver, other) != nullptr) {
         // (test_hubload's third arriving: player 2 never taken into the group of 3 and 4, 3 runs in 8: which of these holds it, said as it changes)
-        const int        why = (kf < 0 || ka < 0 ? 1 : 0) | (g_meets[arriver.slot()].on ? 2 : 0) | (g_catch.active ? 4 : 0) |
+        const int        why = (kf < 0 || ka < 0 ? 1 : 0) | (g_meets[arriver.slot()].on ? 2 : 0) | (RootCatch().c.active ? 4 : 0) |
                                (LoneMeetOf(first, other) != nullptr ? 8 : 0) | (LoneMeetOf(arriver, other) != nullptr ? 16 : 0);
         COOP_LOCAL_FN(log) static int       said = 0;
         COOP_LOCAL_FN(log) static std::uint8_t said_of = 0;
@@ -588,9 +738,9 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
         const coop::PlayerNum p = k == kf ? first : arriver;
 
         if ((g_link.hostless & CopyBit(p)) == 0) { // (the first may lead a group already)
-            PeerScope scope(k);
+            [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
 
-            PeerLinkFresh();
+            PeerLinkFresh(px);
             g_link.said_copies[p.slot()] = 0;
             g_link.sums_from[p.slot()] = INT64_MAX;
             g_link.star_left &= (std::uint8_t) ~CopyBit(p);
@@ -606,6 +756,75 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
     CoopWorldsWhere(first, &g_meets[arriver.slot()].place[1]);
     std::fprintf(stderr, "netplay: star: meeting: %02x came where %02x was first, player 1 elsewhere: they become one group [link tick %lld]\n", (unsigned) CopyBit(arriver), (unsigned) CopyBit(first),
                  (long long) g_link.tick);
+}
+
+// coop-v04-meetproto: the host, each tick (the worlds' MeetWordsTick): the meetings accepted open as soon as NetplayMeet takes them, while both
+// players are where it was accepted
+void NetplayMeetOpenAccepted() {
+    if (!g_link.player.host()) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) { // (coop-v04-meetproto: an accepted meeting, while both are where it was accepted)
+        Accepted   &a = g_accepted[p.slot()];
+        coop::Where at, its;
+
+        if (a.first.none() || g_meets[p.slot()].on) {
+            a = g_meets[p.slot()].on ? Accepted{} : a;
+            continue;
+        }
+        if (!CoopWorldsWhere(p, &at) || !SamePlace(at, a.place) || !CoopWorldsWhere(a.first.get(), &its) || !SamePlace(its, a.place)) {
+            std::fprintf(stderr, "netplay: star: meeting: %02x and %02x are no longer in the place it was accepted in: not opened [link tick %lld]\n",
+                         (unsigned) CopyBit(p), (unsigned) CopyBit(a.first), (long long) g_link.tick);
+            a = Accepted{};
+            continue;
+        }
+        NetplayMeet(a.first.get(), p);
+    }
+}
+
+// coop-v04-meetproto: the host passed on the arriver's Accept of its first's offer: their meeting opens (MeetServe, as soon as NetplayMeet can)
+void NetplayMeetAccepted(coop::PlayerNum first, coop::PlayerNum arriver) {
+    if (!g_link.player.host() || first == arriver) {
+        return;
+    }
+    Accepted a{first, {}};
+
+    if (!CoopWorldsWhere(arriver, &a.place)) {
+        return;
+    }
+    std::fprintf(stderr, "netplay: star: meeting: %02x accepted the offer of %02x: their meeting opens [link tick %lld]\n", (unsigned) CopyBit(arriver),
+                 (unsigned) CopyBit(first), (long long) g_link.tick);
+    g_accepted[arriver.slot()] = a;
+    NetplayMeetOpenAccepted();
+}
+
+// coop-v04-meetproto: the host passed on the arriver's In (it plays in its first's lockstep: the meeting is over, what its copy sends from here is
+// its group's) or its Decline (it left: the meeting is off for both)
+void NetplayMeetEnded(coop::PlayerNum arriver, bool in) {
+    if (!g_link.player.host()) {
+        return;
+    }
+    g_accepted[arriver.slot()] = Accepted{};
+    Meet &meet = g_meets[arriver.slot()];
+
+    if (!meet.on) {
+        return;
+    }
+    if (in) {
+        MeetOver(arriver);
+        return;
+    }
+    if (!meet.joined && !meet.over) {
+        std::fprintf(stderr, "netplay: star: meeting: %02x declined it before they played together: off for both [link tick %lld]\n", (unsigned) CopyBit(arriver),
+                     (long long) g_link.tick);
+        for (const coop::PlayerNum q : {arriver, g_link.served_by[arriver.slot()].has() ? g_link.served_by[arriver.slot()].get() : arriver}) {
+            if ((meet.linked & CopyBit(q)) != 0) {
+                MeetGaveUpSay(q);
+            }
+        }
+        meet.over = true;
+        meet.ended = true;
+    }
 }
 
 std::uint8_t NetplayMeeting() {

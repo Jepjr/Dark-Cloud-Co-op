@@ -232,57 +232,9 @@ void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ti
 // WS5 (DC_COOP_TEST_FRAME_WATCH=<ms>): no frame drawn on this copy for <ms> around a merge: the game thread's call chain, each
 // 40 ms of the wait. Off unless the test switch is set: a player's copy starts no thread (l-local-play-houseout-slowreplay's
 // 250-280 ms on her screen, which no log line placed).
-static std::atomic<long long> g_frame_beat{0};
-COOP_LOCAL(g_frame_beat, "this copy's threads and locks");
-static std::atomic<long long> g_frame_tick{0};
-COOP_LOCAL(g_frame_tick, "this copy's threads and locks");
-static std::atomic<bool>      g_frame_armed{false};
-COOP_LOCAL(g_frame_armed, "this copy's threads and locks");
 
 static long long FrameNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-static void FrameWatchRun(int limit_ms) {
-    long long said_at = 0;
-    int       said = 0;
-
-    for (;;) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        const long long beat = g_frame_beat.load(), now = FrameNowMs();
-
-        if (!g_frame_armed.load() || beat == 0 || now - beat < limit_ms || now - said_at < 40 || said >= 200) {
-            continue;
-        }
-        ULONG_PTR frames[32] = {};
-        const int count = StallStack(frames);
-
-        said_at = now;
-        said++;
-        if (count > 0) {
-            char head[120];
-
-            std::snprintf(head, sizeof head, "frame-watch: %lld ms with no frame drawn (link tick %lld) [t %lld]; stack:", now - beat, g_frame_tick.load(), now % 10000000);
-            StallSay(head, frames, count);
-        }
-    }
-}
-
-void CoopFrameBeat(bool armed, long long link_tick) {
-    static const int limit_ms = TestEnvInt("DC_COOP_TEST_FRAME_WATCH", 0);
-    COOP_LOCAL_FN(own) static bool      started = false;
-
-    if (limit_ms <= 0) {
-        return;
-    }
-    if (!started) {
-        started = true;
-        CoopStallAdopt();
-        std::thread(FrameWatchRun, limit_ms).detach();
-    }
-    g_frame_tick = link_tick;
-    g_frame_beat = FrameNowMs();
-    g_frame_armed = armed;
 }
 
 // coop-standwitness (Jep 12-06: test_sixperf's 3+3 rows on PC-02 went red at 53-144 ms ticks on a 10-minute wall-clock grid, minute x5,
@@ -438,6 +390,5 @@ std::string CoopPinGlDriver() {
 }
 void CoopStallAdopt() {}
 void CoopStallSample(const char *, bool, long long, long, long long) {}
-void CoopFrameBeat(bool, long long) {}
 void CoopStandWitness() {}
 #endif

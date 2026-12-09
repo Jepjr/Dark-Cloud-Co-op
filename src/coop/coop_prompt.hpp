@@ -117,7 +117,7 @@ bool RevivePowderOn();
 void RevivePowderAdopt(bool on);
 // The free get-up, only while the session's debug mode is on (game.debug_mode: the host's, the same on every copy, as
 // coop-debuggate's switches read it): one lying down gets up by itself after kDownTicks (3 s) with a quarter of its life.
-// Off (the base game) it lies there until revived or both are down. DC_COOP_MUTATE=getup_always (twin): the old get-up in any mode.
+// Off (the base game) it lies there until revived or both are down.
 bool ReviveFreeGetUp();
 
 // Steps the question each tick player downed (1 up) lies down, for one alive player (reviver, 1 up) and whether it stands
@@ -131,19 +131,16 @@ void ReviveNoneTick();
 
 // Session reset (CoopResetForSession): no question waiting, the player's pad unlocked.
 void PromptResetForSession();
-// coop-goneasks: player (1 up) left this copy's lockstep while it plays on (the members command's out, on every copy left alike): a
-// swap or revive question it asked or was asked ends as a withdrawal does.
-void QuestionGone(int player);
 
 // coop-townwheel (Jep, 2026-11-02: the Triangle menu's Allies pick asks as the Select ring's does): retail's Cross on the
 // Allies page writes the party's member before the change loads, so the partner's pick saw the player take her member and
 // moved her to his, and the load then found nothing to ask. True when chara is the partner's member: the Cross leaves the
-// party's member alone (the question is asked at the load, MenuCharaChange). DC_COOP_MUTATE=menu_takes_partner: as before.
+// party's member alone (the question is asked at the load, MenuCharaChange).
 bool MenuCharaAsks(int chara);
 
 // coop-townwheel: both players stand while the swap question is up (Jep, 2026-11-02: the asker counts as paused while its
 // waiting box is up, the one asked answers in the game's box), as a gate's question holds them (CoopWorldsQuestionHolds).
-// port 0 player 1, 1 player 2. DC_COOP_MUTATE=swap_no_hold (twin): neither held, as before.
+// port 0 player 1, 1 player 2.
 bool PromptHolds(int port);
 
 // The question up, for its draw: players numbered 1 and 2.

@@ -166,6 +166,11 @@ struct Own {
     bool local_engine = false; // on is a local engine (this copy is its player's)
     int  bit_ticks = 0;        // ticks its player's town bit has been set (every copy alike: his Triangle's wait reads player 2's)
     int  close_jump = -1;      // its closed local engine's map jump, till the close command carries it
+    // coop-v04-townout (Jep's 12-08 playtest: player 2's "go outside" in a house took nobody out, and player 1 was warped when he left the
+    // house later): its closed local engine's way out of the room (retail's interior-out page), till the close command carries it; and the
+    // close command's, every copy alike, till the room's step takes it (its player's own door out of the room, CoopTownMenuTakeRoomOut).
+    bool close_room_out = false;
+    bool room_out = false;
     int  shop = 0;             // (coop-six5 N2: was g_her_shop) a keeper's talk's shop due for its player, ED_MENU_* (0 none)
     // (coop-six5 N4 tail: its player's own town pause; coop-sixlintdown: player 2's too, her globals before: see PausedOf)
     bool         paused = false;
@@ -263,13 +268,13 @@ bool GoesOnAlone(int player) {
     }
     const Own &own = g_owns[player - 1];
 
-    return ((own.on && own.local_engine) || own.paused) && !NetplayLinkUp() && coop::OwnPlayer().n() == player && mode == kTownMode &&
+    return ((own.on && own.local_engine) || own.paused) && !NetplayLinkUp() && coop::OwnPlayer() == coop::PlayerFromWire(player) && mode == kTownMode &&
            MapNo == own.map && !Mutated(player == kHisPlayer ? "his_menu_ends_alone" : "her_menu_ends_alone");
 }
 bool HisAlone() {
     return GoesOnAlone(kHisPlayer);
 }
-bool          HisHere() { return coop::LinkPlayer().n() == kHisPlayer || HisAlone(); }
+bool          HisHere() { return coop::LinkPlayer() == coop::kHost || HisAlone(); }
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
 bool          g_his_was_alone = false; // coop-menustays: his engine last stepped alone (for its line)
 COOP_LOCAL(g_his_was_alone, "a log's: his engine last stepped alone (his copy's)");
@@ -284,6 +289,8 @@ bool          g_his_room_out = false; // indoors: the room left with it (retail'
 COOP_SHARED(g_his_room_out); // R2 5c: as g_his_jump
 constexpr int kRoomOut = 0x10000;
 constexpr int kClearOver = 0x20000; // coop-stage4 r6: his battle menu's close (retail's EdClearItemOverFlag)
+constexpr int kCloseJump = 0xFFFF;  // (his map jump + 1, 0 none)
+COOP_BITS_APART("his close command's code", kCloseJump, kRoomOut, kClearOver); // coop-v04-flagbits
 
 // coop-stage4 (Jep, 2026-11-07: town menus local for both players, always): linked with local menus on, her menu's engine runs on
 // her copy alone. Her Triangle (her agreed pad: every copy sees it on one tick) sets her in-menu bit on every copy (town + local)
@@ -296,7 +303,7 @@ constexpr int kClearOver = 0x20000; // coop-stage4 r6: his battle menu's close (
 // mode on its copy. As a merge comes, the sender's goes on as its local engine (its pack, globals and pad are the ones in place:
 // the town back in its walk, the bit in the state set), so it stays exactly where it is. The taker's cannot: the state set replaces
 // the texture table and the menu's work memory, so it closes as the link starts and opens again on its page once the copy has
-// landed (g_reopen). DC_COOP_MUTATE=merge_menu_retail (twin): retail's mode holds the merge, as before.
+// landed (g_reopen).
 // (coop-foldtalks, v0.3 same rules: every player's, players 3-6's own engines by OwnFor; was players 1 and 2's alone)
 int  g_reopen[kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // the page each player's parked menu opens again on (-1 none)
 COOP_LOCAL(g_reopen, "this copy's own: its player's parked menu page (parked by its own link, opened again on its copy alone)");
@@ -327,7 +334,7 @@ CUserStatus *Status() {
 bool Linked() {
     float at[3];
 
-    return Enabled() && coop::LinkPlayer().has() && mode == kTownMode && (EdInteriorFlag == 0 || (CoopTownIndoorPose(at) && !Mutated("no_indoor_menu"))) &&
+    return Enabled() && coop::LinkPlayer().has() && mode == kTownMode && (EdInteriorFlag == 0 || CoopTownIndoorPose(at)) &&
            (!CoopWorldsPairApart() || (NetplayStepsAlike() && !Mutated("catchupmenu_apart"))); // (R1 11-27: the schedule's window)
 }
 
@@ -418,7 +425,7 @@ void ViewBegin(Own &engine, int player) {
         engine.bag_swapped = MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("her_menu_ends_alone") ? MenuSwapBag(BagTwo() ? 2 : player) : false; // (the twin: player 2's bag by number)
         // (a row's word: whose bag this menu's pack holds, once an open)
         COOP_LOCAL_FN(log) static int said_bag[kMaxPlayers] = {};
-        const int  holds = engine.bag_swapped ? MenuBagInPackPlayer() : CoopWorldsBagsSwapped() ? coop::LinkedAs().n() : 1;
+        const int  holds = engine.bag_swapped ? MenuBagInPackPlayer() : CoopWorldsBagsSwapped() ? coop::PlayerToWire(coop::LinkedAs()) : 1; // (the town menus' records are by number)
 
         if (player >= 1 && player <= kMaxPlayers && said_bag[player - 1] != holds) {
             said_bag[player - 1] = holds;
@@ -445,10 +452,6 @@ void ViewEnd(Own &engine) {
     engine.chara = -1;
 }
 
-bool OwnSet() {
-    return !Mutated("townmenu_oneset");
-}
-
 // Her menu in place around its init, step and draw: its globals (the ones in place aside), the town menu allocator over
 // its own buffer, her pad as the game pad, her member and bag. HerOut puts all back.
 // coop-stage4 4b: an engine's in and out, hers (g_own) or his (g_his): its globals, allocator and pad; her member and bag hers.
@@ -458,10 +461,8 @@ COOP_LOCAL(g_engine_player, "a call's: the player whose engine steps now, 0 agai
 
 void EngineIn(Own &engine, int player) {
     g_engine_player = player;
-    if (OwnSet()) {
-        MenuStateSave(engine.aside);
-        MenuStateLoad(engine.state);
-    }
+    MenuStateSave(engine.aside);
+    MenuStateLoad(engine.state);
     std::swap(EdMenuBuffer, engine.alloc);
     std::swap(GamePad, engine.pad);
     MenuCameraSwap(engine.camera); // coop-stabfix2: its pages' camera its own, the world's kept
@@ -480,10 +481,8 @@ void EngineOut(Own &engine, int player) {
     MenuCameraSwap(engine.camera);
     std::swap(GamePad, engine.pad);
     std::swap(EdMenuBuffer, engine.alloc);
-    if (OwnSet()) {
-        MenuStateSave(engine.state);
-        MenuStateLoad(engine.aside);
-    }
+    MenuStateSave(engine.state);
+    MenuStateLoad(engine.aside);
 }
 
 void HerIn() {
@@ -609,9 +608,8 @@ void CountSaveDraw(int whose, bool hidden) {
 // ("frame_image", the Weapons page's side bands), which only the walk's own menu kept (EdInitModeFinish), so hers showed
 // whatever was kept last. Her copy keeps her screen's frame before her menu as she opens it (the town's step takes it
 // from the frame before, EdSaveFrameImageTask). The still is drawing only: no lockstep state.
-// DC_COOP_MUTATE=menubackdrop_stale (twin): none kept, as before.
 void KeepStill(int player = 2) {
-    if (coop::LinkPlayer().n() != player || Mutated("menubackdrop_stale")) {
+    if (coop::LinkPlayer() != coop::PlayerFromWire(player)) {
         return;
     }
     if (CTexture *still = TexManager.GetTexture("frame_image", -1)) {
@@ -651,15 +649,17 @@ void HisEnd(const char *why) {
 void HisTick() {
     // coop-stage4: retail's save screen opens with EditSave (the town's live Georama and clock into the SaveData), now on the
     // saver's copy alone. That state is every copy's alike, so while a town menu runs local every copy writes it each tick
-    // before the menus step: the saver's own call then changes nothing the others lack. DC_COOP_MUTATE=townsave_here (twin):
-    // the saver's copy alone, as the local menu first had it.
+    // before the menus step: the saver's own call then changes nothing the others lack.
     // (coop-p1parts: a parts menu has the Save page too; coop-six5: players 3-6's own town menus as player 2's)
     bool a_menu = CoopPartsMenuLocalOpen();
 
-    for (int player = 1; player <= kMaxPlayers && !a_menu; player++) {
+    for (const coop::PlayerNum player : coop::Players()) {
+        if (a_menu) {
+            break;
+        }
         a_menu = PlayerInMenu(player, kActorMenuTown | kActorMenuLocal);
     }
-    if (LocalOn() && Linked() && pEditGround != nullptr && a_menu && !Mutated("townsave_here")) {
+    if (LocalOn() && Linked() && pEditGround != nullptr && a_menu) {
         EditSave();
     }
     g_his_bit_ticks = PlayerInMenu(1, kActorMenuTown) ? g_his_bit_ticks + 1 : 0;
@@ -719,6 +719,15 @@ void HisTick() {
     if (open != 0 && EdInteriorFlag != 0 && CoopTownRoomMenuTestClose()) { // (coop-roommenu's test hook, as the room's menu step)
         open = 0;
     }
+    // (coop-v04-townout's test hook DC_COOP_TEST_ROOM_MENU_OUT=1: his menu's way out of the room at its 30th tick, as players 2-6's: HerEngineStep)
+    if (static const char *room_out = TestEnv("DC_COOP_TEST_ROOM_MENU_OUT");
+        room_out != nullptr && std::atoi(room_out) == 1 && open != 0 && g_his.ticks == 30 && EdInteriorFlag != 0) {
+        std::fprintf(stderr, "coop-townmenu: test: player 1's menu picks the room's way out at link tick %lld\n", (long long) NetplayLinkTick());
+        std::fflush(stderr);
+        MenuMapJumpMode = 0;
+        SetInteriorOutFlag(1);
+        open = 0;
+    }
     const int  page = MenuSelect[1];
     const int  jump = MenuMapJumpMode;
     const bool room_out = EdInteriorFlag != 0 && GetInteriorOutFlag() != 0;
@@ -751,11 +760,6 @@ bool ShopCall(Own &engine, int player) {
     EngineIn(engine, player);
     FullMenuStepping(player);
     FullMenuWritesBegin(true);
-    COOP_TEST_SWITCH(bool, stock_test, TestEnv("DC_COOP_TEST_SHOP_STOCKWRITE") != nullptr);
-    if (stock_test && engine.ticks == 30 && SaveData != nullptr) {
-        SaveData->GetStockItem()->dungeon_items[0] = 0x71; // (the row's: a stock word the shop wrote, carried to every copy)
-        std::printf("coop-townmenu: test: player %d's shop writes a stock word\n", player);
-    }
     const bool closed = CommonShopLoop() != 0;
     FullMenuWritesEnd();
     FullMenuStepping(0);
@@ -780,15 +784,12 @@ static void AtlaBlockCheck() {
 // coop-pt1108 (Jep's 11-08 playtest: the battle menu's Georama Parts page: half the screen frozen, its bands lit differently): retail's pages draw pieces of the
 // still "frame_image" over themselves (the Atla page's right half and its top and bottom bands, the Weapons page's bands), which match only a backdrop that is that
 // still at retail's dim (FrameImageDraw at 0x40). Over the live town the still was the one kept as the menu opened. So here it is the town as just drawn, every frame,
-// before the dim, and the dim is retail's half. Drawing only. DC_COOP_MUTATE=townmenu_still_open (twin): kept at the opening alone, the old dim.
+// before the dim, and the dim is retail's half. Drawing only.
 const spRGBA *KeepLiveStill() {
     AtlaBlockCheck();
     static const spRGBA kDim = {0x00, 0x00, 0x00, 0x40};
     static const spRGBA kDimOld = {0x00, 0x00, 0x00, 0x50};
 
-    if (Mutated("townmenu_still_open")) {
-        return &kDimOld;
-    }
     MenuStillFromScreen(); // (coop-swapmenulook: shared with the floor's menus)
     return &kDim;
 }
@@ -892,9 +893,9 @@ void CoopTownNoteMenu(int menu_no) {
 }
 
 // coop-menubackdrop: his menu opening beside hers keeps no still on her copy (it would be her open menu, under his
-// hidden one); hers stays. DC_COOP_MUTATE=menubackdrop_his (twin): his kept there as before.
+// hidden one); hers stays.
 bool CoopTownMenuStillHere() {
-    if (g_own.on && HerCopy() && Linked() && !Mutated("menubackdrop_his")) {
+    if (g_own.on && HerCopy() && Linked()) {
         std::fprintf(stderr, "coop-townmenu: player 1's menu keeps no still on player 2's copy (her menu open)\n");
         return false;
     }
@@ -953,7 +954,7 @@ bool CoopP2TownMenuDrawing() {
 
 void CoopTownMenuStepBegin() {
     // coop-downrevive: the Items page's Revival Powder on a member played apart (another world), as the local menus' step has it
-    ApartReviveViewBegin(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::LinkedAs().n());
+    ApartReviveViewBegin(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::PlayerToWire(coop::LinkedAs()));
     g_his_sound.emplace(1);
     // DC_COOP_DEBUG: where player 2 stands while his menu is open, every 30 ticks (the tests read her walk).
     COOP_LOCAL_FN(log) static int ticks = 0;
@@ -1015,8 +1016,8 @@ static void TestTownMenuUse(int owner) {
 }
 
 void CoopTownMenuStepEnd() {
-    TestTownMenuUse(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::LinkedAs().n()); // coop-downrevive (a test's)
-    ApartReviveViewCheck(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::LinkedAs().n()); // coop-downrevive
+    TestTownMenuUse(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::PlayerToWire(coop::LinkedAs())); // coop-downrevive (a test's)
+    ApartReviveViewCheck(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::PlayerToWire(coop::LinkedAs())); // coop-downrevive
     ApartReviveViewEnd();
     HiddenEnd();
     g_his_sound.reset();
@@ -1042,12 +1043,8 @@ bool CoopTownP1MenuLive() {
 }
 
 // coop-menuflash (Jep's 2026-10-27 playtest: "when P1 closes his menu, a blue flash shows on both screens"): the tick his
-// live menu closes, editloop's step returns before its draw; it draws the town instead. DC_COOP_MUTATE=townclose_flash (twin):
-// that tick draws nothing, as before.
+// live menu closes, editloop's step returns before its draw; it draws the town instead.
 bool CoopTownMenuCloseFrame() {
-    if (Mutated("townclose_flash")) {
-        return false;
-    }
     std::printf("coop-townmenu: player 1's menu closes over the live town: its close tick draws the town\n");
     return true;
 }
@@ -1125,8 +1122,20 @@ bool CoopTownMenuRunsLocalHere(int player) {
     return player >= 1 && player <= kMaxPlayers && g_owns[player - 1].on && g_owns[player - 1].local_engine; // (R3 S6b: his too)
 }
 
+bool CoopTownMenuRunsLocalHere(coop::MaybePlayer player) {
+    return player.has() && g_owns[player.get().slot()].on && g_owns[player.get().slot()].local_engine;
+}
+
 int CoopTownMenuCloseJump(int player) {
-    return player == kHisPlayer ? g_his_close_code : player >= 1 && player <= kMaxPlayers ? g_owns[player - 1].close_jump + 1 : 0;
+    if (player == kHisPlayer) {
+        return g_his_close_code;
+    }
+    if (player < 1 || player > kMaxPlayers) {
+        return 0;
+    }
+    const Own &own = g_owns[player - 1];
+
+    return (own.close_jump + 1) | (own.close_room_out ? kRoomOut : 0);
 }
 
 static int g_quest_shop_item = -1; // coop-pt1111e: the open quest shop's first good (CoopTownMenuQuestShopTick), -1 none
@@ -1154,7 +1163,7 @@ void CoopTownMenuClosedByCommand(int player, int code, long long tick) {
     }
     if (player == 1) {
         // coop-stage4 4b: his close on every copy, its tick: his map jump (and indoors the room's way out) for the town to take
-        g_his_jump = (code & 0xFFFF) - 1;
+        g_his_jump = (code & kCloseJump) - 1;
         g_his_room_out = (code & kRoomOut) != 0;
         g_his_close_code = 0;
         if ((code & kClearOver) != 0 && EdCheckItemOver() != 0) {
@@ -1175,12 +1184,24 @@ void CoopTownMenuClosedByCommand(int player, int code, long long tick) {
         LetGoOf(2) = tick; // coop-menucross: the close's press is the menu's on every copy (player 2's pad hold)
     }
     CoopWorldsBagDump("her shop over"); // (DC_WORLDS_TEST_BAGDUMP; x-town-hershop reads it on both copies)
-    if (code > 0) {
-        g_own.jump = code - 1;
+    const int  jump = (code & kCloseJump) - 1;
+    const bool room_out = (code & kRoomOut) != 0;
+
+    // coop-v04-townout: in a room retail's menu has no map jump (its step clears MenuMapJumpMode, edit_in.cpp): its way out is the room's
+    // (the interior-out page's flag), which takes its player alone out by the room's door (CoopTownMenuTakeRoomOut). A map jump read there
+    // (her step took the page's MenuMapJumpMode 0 for one) was kept on every copy and taken by the next copy to walk the town: player 1's,
+    // after his own door split him off, which jumped him to Norune. DC_COOP_MUTATE=room_pick_jumps (twin): kept as a map jump, as before.
+    if (room_out && !Mutated("room_pick_jumps")) {
+        g_own.room_out = true;
+        std::fprintf(stderr, "coop-townmenu: player %d's menu leaves the room (her close command at link tick %lld)\n", player, tick);
+        std::fflush(stderr);
+    } else if (jump >= 0 && (EdInteriorFlag == 0 || Mutated("room_pick_jumps"))) {
+        g_own.jump = jump;
+        g_own.map = MapNo;
         std::fprintf(stderr, "coop-townmenu: player %d's menu leaves town for map %d (her close command at link tick %lld)\n", player, g_own.jump, tick);
         std::fflush(stderr);
     }
-    std::printf("coop-townmenu: player %d's local menu close runs at link tick %lld (map jump %d)\n", player, tick, code - 1);
+    std::printf("coop-townmenu: player %d's local menu close runs at link tick %lld (map jump %d%s)\n", player, tick, jump, room_out ? ", out of the room" : "");
 }
 
 bool CoopTownP1MenuLocalOn() {
@@ -1265,9 +1286,7 @@ static void HisEngineStart(int page) {
         // (the twin, here too: a saved state's EdMenuBuffer is the work area InitWorkBuffer gave it, so his engine's allocator alone takes retail's span)
         g_his.alloc.base = reinterpret_cast<unsigned char *>(read_buffer) - 0x180000;
     }
-    if (OwnSet()) {
-        MenuStateSave(g_his.state);
-    }
+    MenuStateSave(g_his.state);
     KeepStill(1); // the pages' still (retail's EdInitModeFinish keeps it)
     EngineIn(g_his, 1);
     FullMenuWritesBegin(true);
@@ -1309,6 +1328,16 @@ bool CoopTownP1MenuTakeRoomOut() {
     if (!g_his_room_out) {
         return false;
     }
+    // coop-v04-townout (one rule for every player, as players 2-6's menu way out and every player's own door): together in the room, his menu's way
+    // out takes him alone out, the others stay inside (CoopWorldsLeaveBuildingBy splits his copy off, as his door's Cross does when no door window
+    // opens); it took every copy out with him. DC_COOP_MUTATE=his_room_menu_all_out (twin): every copy goes out with him, as before.
+    if (!Mutated("his_room_menu_all_out") && !CoopWorldsLeaveBuildingBy(coop::kHost)) {
+        std::fprintf(stderr, "coop-townmenu: player 1's menu takes him out of the room alone; this copy stays inside (his close command)\n");
+        std::fflush(stderr);
+        g_his_room_out = false;
+        g_his_jump = -1;
+        return false;
+    }
     MenuMapJumpMode = g_his_jump; // (as retail's close leaves it for the town)
     SetInteriorOutFlag(1);
     std::fprintf(stderr, "coop-townmenu: player 1's menu leaves the room (map jump %d, his close command)\n", g_his_jump);
@@ -1322,7 +1351,7 @@ bool CoopTownP1MenuLocal() {
 }
 
 bool CoopTownOwnMenuAlone() {
-    return GoesOnAlone(coop::OwnPlayer().n());
+    return GoesOnAlone(coop::PlayerToWire(coop::OwnPlayer())); // (the town menus' records are by number)
 }
 
 // coop-foldtalks (v0.3 same rules): the players whose retail town menu parks or goes on through a merge: every player (players 3-6 by
@@ -1345,7 +1374,7 @@ static bool RetailBattleMenu() {
 bool CoopTownMenuCarries() {
     // (apart there is no linked partner yet, so not LocalOn(): its own conditions but that one)
     return Enabled() && MenusOn() && !Mutated("fullmenu_lockstep") && !Mutated("fullmenufreeze") && !Mutated("townmenu_lockstep") && !Mutated("p1townmenu_lockstep") &&
-           !Mutated("merge_menu_retail") && RetailBattleMenu();
+           RetailBattleMenu();
 }
 
 // The town (or the room) back in its walk under the menu, as retail's close leaves it.
@@ -1396,9 +1425,7 @@ void CoopTownMenuRetailToLocal(int player) {
     engine.pad = GamePad;
     NetplayMenuPad(coop::PlayerFromWire(player), engine.before);
     engine.alloc = EdMenuBuffer;
-    if (OwnSet()) {
-        MenuStateSave(engine.state);
-    }
+    MenuStateSave(engine.state);
     engine.on = true;
     engine.map = MapNo;
     engine.ticks = 0;
@@ -1440,7 +1467,7 @@ void CoopTownMenuParkCarriedForResync() {
     g_his_ran_alone = false;
     g_carried = false;
 
-    const int player = coop::LinkPlayer().n();
+    const int player = coop::PlayerToWire(coop::LinkPlayer()); // (the town menus' records are by number)
     const Own &engine = g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1]; // (coop-foldtalks: its own record; R3 S6b: his too)
 
     if (player >= 1 && player <= PlayersCarried() && engine.on && engine.kind == ED_MENU_BATTLE) {
@@ -1461,7 +1488,7 @@ bool CoopP2TownPaused() {
 // coop-a3-p2town (same rules): one rule for players 2-6, each its own record's pause or town menu (OwnFor: HerMenuOpen is the record in
 // scope's); it was player 2's pause and menu but players 3-6's pause alone (their menus came in through the callers' PlayerInMenu).
 bool CoopTownWalkerPaused(coop::MaybePlayer player) {
-    const int number = player.n(); // (the records here are still by number: the townmenu family's own typing)
+    const int number = coop::PlayerToWire(player); // (the town menus' records are by number)
 
     if (!player.joiner() || !PauseFor(number)) { // (players 2-6; player 1's are retail's)
         return false;
@@ -1490,8 +1517,7 @@ void CoopP2TownPauseForTest() {
 // alone reset its session (her pause gone); hers kept her paused through the split until the merge ended it, and held her
 // pad on the link tick it let go: her first step after the state set walked on his replay and stood on hers, and her place
 // and camera parted from there. Her pause, its count, the tick it let go and her last buttons travel with the state set
-// (an extra beside her town place): taken on the sender, put back on the taker. DC_COOP_MUTATE=town_pause_own (twin): each
-// copy keeps its own, as before.
+// (an extra beside her town place): taken on the sender, put back on the taker.
 // coop-seed090 (the v0.3 release soak's 3-copy seed 20261124090, red on main 3 of 3: OUT OF SYNC at tick 1080 on player 3's copy, a
 // RESET at 1331): player 2's town menu had been open 900 ticks when player 3 joined by the host's state set. The set carried her menu bit
 // (the actor table) but not its count (her record's bit_ticks), so on the joiner's copy alone it began again at 0, and player 1's Triangle
@@ -1522,22 +1548,23 @@ unsigned char *CoopP2TownPauseBytes(std::size_t *size) {
 void CoopP2TownPauseTake() {
     g_pause_sync = PauseSync{};
     g_pause_sync.menu_on = HerMenuOpen() ? 1 : 0;
-    for (int p = 2; p <= kMaxPlayers; p++) {
-        g_pause_sync.seat_paused[p - 1] = g_owns[p - 1].paused ? 1 : 0;
-        g_pause_sync.seat_paused_ticks[p - 1] = g_owns[p - 1].paused_ticks;
-        g_pause_sync.seat_let_go[p - 1] = g_owns[p - 1].let_go;
-        g_pause_sync.seat_map[p - 1] = g_owns[p - 1].map;
-        g_pause_sync.seat_bit_ticks[p - 1] = g_owns[p - 1].bit_ticks;
-        g_pause_sync.seat_prev[p - 1] = g_owns[p - 1].prev;
+    for (const coop::PlayerNum player : coop::Joiners()) {
+        const int k = player.slot();
+
+        g_pause_sync.seat_paused[k] = g_owns[k].paused ? 1 : 0;
+        g_pause_sync.seat_paused_ticks[k] = g_owns[k].paused_ticks;
+        g_pause_sync.seat_let_go[k] = g_owns[k].let_go;
+        g_pause_sync.seat_map[k] = g_owns[k].map;
+        g_pause_sync.seat_bit_ticks[k] = g_owns[k].bit_ticks;
+        g_pause_sync.seat_prev[k] = g_owns[k].prev;
     }
     g_pause_sync.his_bit_ticks = g_his_bit_ticks;
 }
 
 void CoopP2TownPauseApply() {
-    if (Mutated("town_pause_own")) {
-        return;
-    }
-    for (int p = 2; p <= kMaxPlayers; p++) { // (each walker's said, as hers was)
+    for (const coop::PlayerNum player : coop::Joiners()) { // (each walker's said, as hers was)
+        const int p = coop::PlayerToWire(player); // (the town menus' records are by number)
+
         if (g_pause_sync.seat_paused[p - 1] != (PausedOf(p) ? 1 : 0) || g_pause_sync.seat_let_go[p - 1] != LetGoOf(p)) {
             std::fprintf(stderr, "coop-townmenu: player %d's pause from the state set: paused %d (here %d), let go at %lld (here %lld)\n", p,
                          (int) g_pause_sync.seat_paused[p - 1], PausedOf(p) ? 1 : 0, (long long) g_pause_sync.seat_let_go[p - 1], LetGoOf(p));
@@ -1548,8 +1575,9 @@ void CoopP2TownPauseApply() {
     }
     const bool counts_own = Mutated("townmenu_counts_own");
 
-    for (int p = 2; p <= kMaxPlayers; p++) {
-        Own &record = g_owns[p - 1];
+    for (const coop::PlayerNum player : coop::Joiners()) {
+        const int p = coop::PlayerToWire(player); // (the town menus' records are by number)
+        Own      &record = g_owns[p - 1];
 
         record.paused = g_pause_sync.seat_paused[p - 1] != 0;
         record.paused_ticks = g_pause_sync.seat_paused_ticks[p - 1];
@@ -1608,7 +1636,7 @@ static bool HerShopDue(const InputPadState &pad) {
     g_own.map = MapNo;
     g_close_jump = -1;
     std::fprintf(stderr, "coop-townmenu: player %d's shop opens on her own copy at link tick %lld (menu %d)\n", MenuOwnPlayer(), (long long) NetplayLinkTick(), kind);
-    if (coop::LinkPlayer().n() == MenuOwnPlayer()) {
+    if (coop::LinkPlayer() == coop::PlayerFromWire(MenuOwnPlayer())) {
         HerEngineStart(pad, true, false, -1, kind);
     }
     return true;
@@ -1638,9 +1666,7 @@ static void HerEngineStart(const InputPadState &pad, bool local, bool beside, in
     g_own.alloc = EdMenuBuffer;
     g_own.alloc.base = reinterpret_cast<u_char *>(MenuCalcBufAlignment(g_own.buffer));
     g_own.alloc.used = 0;
-    if (OwnSet()) {
-        MenuStateSave(g_own.state);
-    }
+    MenuStateSave(g_own.state);
     HerIn();
     if (local) {
         FullMenuWritesBegin(true);
@@ -1713,9 +1739,25 @@ static void HerEngineStep(const InputPadState &agreed) {
         std::fprintf(stderr, "coop-townmenu: test: player %d's Allies page picks member %d\n", MenuOwnPlayer(), std::atoi(std::strchr(allies, ':') + 1));
         coop::TownAlliesPick(std::atoi(std::strchr(allies, ':') + 1));
     }
+    // coop-v04-townout test hook (DC_COOP_TEST_ROOM_MENU_OUT=<player>): in a room, at its 30th tick that player's own town menu engine ends as
+    // retail's interior-out page's Yes leaves it (the page's MenuMapJumpMode 0, the room's way-out flag, the menu closed), on its own copy.
+    if (static const char *room_out = TestEnv("DC_COOP_TEST_ROOM_MENU_OUT");
+        room_out != nullptr && g_local_engine && std::atoi(room_out) == MenuOwnPlayer() && g_own.ticks == 30 && EdInteriorFlag != 0) {
+        std::fprintf(stderr, "coop-townmenu: test: player %d's menu picks the room's way out at link tick %lld\n", MenuOwnPlayer(), (long long) NetplayLinkTick());
+        std::fflush(stderr);
+        MenuMapJumpMode = 0;
+        SetInteriorOutFlag(1);
+        open = 0;
+    }
     FullMenuStepping(0);
     int page = MenuSelect[1];
     int jump = MenuMapJumpMode; // her menu's own (its globals are hers till HerOut)
+    // coop-v04-townout: in a room her menu's way out is the room's (retail's interior-out page sets its flag; the room reads no map jump)
+    const bool room_out = EdInteriorFlag != 0 && GetInteriorOutFlag() != 0;
+
+    if (EdInteriorFlag != 0 && !Mutated("room_pick_jumps")) {
+        jump = -1;
+    }
     NoteSaveScreen(MenuOwnPlayer());
     HerOut();
 
@@ -1738,22 +1780,37 @@ static void HerEngineStep(const InputPadState &agreed) {
         End("closed");
         if (local) {
             // its close command (ActorMenuSync, next tick) carries the jump to every copy
-            if (jump >= 0) {
-                std::fprintf(stderr, "coop-townmenu: player %d's menu picks map %d on her copy\n", MenuOwnPlayer(), jump);
+            if (jump >= 0 || room_out) {
+                std::fprintf(stderr, "coop-townmenu: player %d's menu picks map %d%s on her copy\n", MenuOwnPlayer(), jump, room_out ? " (out of the room)" : "");
             }
-            g_close_jump = jump >= 0 && !Mutated("p2menu_nojump") ? jump : -1;
+            g_close_jump = jump >= 0 ? jump : -1;
+            g_own.close_room_out = room_out;
             return;
         }
 
         // Her menu's way out of town (its "go to the dungeon", or a world map's place): she takes it, as his menu's
-        // takes him (editloop's TownMapJump). DC_COOP_MUTATE=p2menu_nojump (twin): dropped, as before (Jep's
-        // 2026-10-24 playtest: "xiao can't enter the dungeon with the menu option").
-        if (jump >= 0 && !Mutated("p2menu_nojump")) {
+        // takes him (editloop's TownMapJump).
+        if (room_out && !Mutated("room_pick_jumps")) {
+            g_own.room_out = true;
+            std::fprintf(stderr, "coop-townmenu: player %d's menu leaves the room\n", MenuOwnPlayer());
+            std::fflush(stderr);
+        } else if (jump >= 0) {
             g_own.jump = jump;
+            g_own.map = MapNo;
             std::fprintf(stderr, "coop-townmenu: player %d's menu leaves town for map %d\n", MenuOwnPlayer(), g_own.jump);
             std::fflush(stderr);
         }
     }
+}
+
+// coop-v04-townout: player's (2-6) menu way out of the room, its close command's on every copy: true once, as the room's step takes it (that
+// player alone goes out by the room's way in, the door retail's interior-out takes: CoopTownInteriorStep).
+bool CoopTownMenuTakeRoomOut(coop::PlayerNum player) {
+    if (player == coop::kHost || !g_owns[player.slot()].room_out) {
+        return false;
+    }
+    g_owns[player.slot()].room_out = false;
+    return true;
 }
 
 // coop-sixlintdown: a walker's own town menu or pause holds its pad (or let it go this tick), players 2-6 by its record.
@@ -1770,14 +1827,14 @@ bool CoopP2TownMenuHoldsPad() {
 // coop-stage4 4c: a parked menu opens again as soon as this copy has landed and its player stands in the town's walk. Only this copy
 // runs it, so the bit comes by its command (ActorMenuSync), as any local engine's change does.
 static void ReopenParked() {
-    const int player = coop::LinkPlayer().n();
+    const int player = coop::PlayerToWire(coop::LinkPlayer()); // (the town menus' records are by number)
 
     // coop-stayer36: and landed means at its lockstep (the arriver's link start to its lockstep: NetplayArrivingNow; the catch-up itself, as
     // the parked Georama's press waits, CoopGeoramaParkedPress): a player taken back into its group's lockstep is out of apart from its
     // link's start (the worlds' merge at Begin), so its menu opened again at link tick 1, before the group's state set came, and the set
-    // landed over its engine. DC_COOP_MUTATE=reopen_in_catchup (twin): as soon as not apart, as before.
+    // landed over its engine.
     if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed(coop::LinkPlayer()) || !TownWalks() || CoopWorldsPairApart() || PlayerInMenu(player) ||
-        ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(coop::PlayerFromWire(player)))) && !Mutated("reopen_in_catchup"))) { // (R1 step 6: not in the set at the tick yet)
+        ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(coop::PlayerFromWire(player)))))) { // (R1 step 6: not in the set at the tick yet)
         return;
     }
     const int page = g_reopen[player - 1];
@@ -1987,7 +2044,7 @@ static void PlayerTownTick(int player) {
                 g_bit_ticks = 0;
                 g_own.map = MapNo;
                 g_close_jump = -1;
-                if (coop::LinkPlayer().n() != player) {
+                if (coop::LinkPlayer() != coop::PlayerFromWire(player)) {
                     std::printf("coop-townmenu: player %d's menu opens on her own copy (member %d)%s at link tick %lld%s\n", player, PartnerMember(),
                                 beside ? ", beside player 1's" : "", (long long) NetplayLinkTick(), CoopWorldsPairApart() ? ", apart in a catch-up" : "");
                     g_own.before = pad;
@@ -2075,11 +2132,24 @@ int CoopTownMenuTakeJump() {
     const int last = Mutated("menu_jump_two_only") ? kMenuPlayer : kMaxPlayers;
     int       map = -1;
 
+    bool apart[kMaxPlayers] = {}; // (by slot: the players this copy is apart from)
+
+    for (const coop::PlayerNum who : coop::Joiners()) {
+        apart[who.slot()] = CoopWorldsApartFrom(who);
+    }
     for (int player = kMenuPlayer; player <= last; ++player) {
-        OwnFor    own(player);
-        const int jump = MapNo == g_own.map ? g_own.jump : -1; // a town left meanwhile drops it
+        OwnFor own(player);
+        int    jump = MapNo == g_own.map ? g_own.jump : -1; // a town left meanwhile drops it
 
         g_own.jump = -1;
+        g_own.room_out = false; // (a room left meanwhile drops its way out)
+        // coop-v04-townout: a pick is its player's alone: a copy apart from that player (split off since its close command) never takes it as
+        // its own (TownEventBy keeps its starter apart: the jump took player 1's copy). DC_COOP_MUTATE=room_pick_jumps (twin): taken, as before.
+        if (jump >= 0 && apart[player - 1] && !Mutated("room_pick_jumps")) {
+            std::fprintf(stderr, "coop-townmenu: player %d's menu way out to map %d dropped at link tick %lld: this copy is apart from them\n", player, jump,
+                         (long long) NetplayLinkTick());
+            jump = -1;
+        }
         if (jump >= 0) {
             CoopWorldsTownEventBy(player);
             std::fprintf(stderr, "coop-townmenu: player %d's menu way out of town to map %d taken at link tick %lld\n", player, jump, (long long) NetplayLinkTick());
@@ -2094,7 +2164,7 @@ int CoopTownMenuTakeJump() {
 
 // Her pause on her copy: the town's own (editloop's: the screen's dim and the "pause" picture where retail puts it).
 static void DrawPause() {
-    const int self = coop::LinkPlayer().n();
+    const int self = coop::PlayerToWire(coop::LinkPlayer()); // (the town menus' records are by number)
 
     if (self < 2 || self > kMaxPlayers || !PauseFor(self) || !PausedOf(self)) { // (coop-six5 N4 tail: this copy's own player's pause)
         return;
@@ -2147,7 +2217,7 @@ void CoopTownMenusDraw() {
         DrawPause();
     }
     // (coop-six5 N4: this copy's own player's record when its engine runs here, players 3-6; else player 2's, as before)
-    const int  local = coop::LinkPlayer().n();
+    const int  local = coop::PlayerToWire(coop::LinkPlayer()); // (the town menus' records are by number)
     const int  whose = local > 1 && local <= kMaxPlayers && g_owns[local - 1].on ? local : kMenuPlayer;
     OwnFor     own(whose);
     BodyScope  body(OwnSlotFor(whose));
@@ -2157,7 +2227,7 @@ void CoopTownMenusDraw() {
         return;
     }
 
-    bool hers = coop::LinkPlayer().n() == whose;
+    bool hers = coop::LinkPlayer() == coop::PlayerFromWire(whose);
 
     if (IsShop(g_own.kind)) { // coop-stage4 r6: her shop carried through her merge
         g_drawing_hers = true;
@@ -2225,7 +2295,7 @@ void CoopTownMenusDraw() {
 // DC_COOP_MUTATE=saveload_p2load (twin): her Load opens, as before.
 bool CoopMenuLoadAllowed() {
     const int  stepping = FullMenuSteppingPlayer();
-    const int  owner = stepping != 0 ? stepping : g_in_hers ? 2 : NetplayJoins() ? coop::OwnPlayer().n() : 1; // (coop-foldself: a joiner copy's own player)
+    const int  owner = stepping != 0 ? stepping : g_in_hers ? 2 : NetplayJoins() ? coop::PlayerToWire(coop::OwnPlayer()) : 1; // (coop-foldself: a joiner copy's own player)
     const bool session = Linked() || CoopWorldsPairApart() || NetplayLinkUp();
 
     if (owner == 1 || !session || Mutated("saveload_p2load")) {
@@ -2233,7 +2303,7 @@ bool CoopMenuLoadAllowed() {
     }
 
     std::printf("coop-saveload: player %d's Load refused (the host's game: only the host loads)\n", owner);
-    if (coop::LinkPlayer().n() == owner || (CoopWorldsPairApart() && coop::OwnPlayer().n() == owner)) {
+    if (coop::LinkPlayer() == coop::PlayerFromWire(owner) || (CoopWorldsPairApart() && coop::OwnPlayer() == coop::PlayerFromWire(owner))) {
         NetplayShowNotice("Only the host can load a save");
     }
     return false;
@@ -2285,7 +2355,9 @@ void CoopP2TownMenuResetForSession(int slot_alone) {
         std::fprintf(stderr, "coop-townmenu: the session reset leaves the menu carried through the merge\n");
         return;
     }
-    for (int player = 1; player <= kMaxPlayers; player++) { // (coop-six5 N4: every player's record; R3 S6b: his too)
+    for (const coop::PlayerNum who : coop::Players()) { // (coop-six5 N4: every player's record; R3 S6b: his too)
+        const int player = coop::PlayerToWire(who); // (the town menus' records are by number)
+
         if (slot_alone >= 0 && PlayerSlot(player) != slot_alone) {
             continue; // (coop-rejoin: one gone player's alone, PlayerForget)
         }

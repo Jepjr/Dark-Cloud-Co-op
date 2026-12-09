@@ -67,6 +67,7 @@ extern int se_table_no;
 extern int basic_se_table_no;
 extern sceVu0FVECTOR camera_pos;
 extern sceVu0FVECTOR camera_dir;
+extern std::array<SND_SE_SEQ, 32> se_seq; // root1 design E: out of snd.cpp's anonymous namespace (its recipe)
 // repin: snd.cpp's tables, out of its anonymous namespace (recipe 0052).
 extern SND_SE_INFO                     se_info[2801];
 extern SND_SE_INFO                     geo[199];
@@ -116,11 +117,38 @@ bool KeySound(int se_no) {
 }
 } // namespace
 
-void KeySoundRecord(int player, int se_no) {
-    if (player < 1 || player > kMaxPlayers || !KeySound(se_no) || g_key_sounds.count[player - 1] >= 64) {
+void KeySoundRecord(coop::MaybePlayer player, int se_no) {
+    if (!player.has() || !KeySound(se_no) || g_key_sounds.count[player.get().slot()] >= 64) {
         return;
     }
-    g_key_sounds.list[player - 1][g_key_sounds.count[player - 1]++] = se_no;
+    g_key_sounds.list[player.get().slot()][g_key_sounds.count[player.get().slot()]++] = se_no;
+}
+
+// root1 design E (Jep): a sequence a body's key starts in its step (UngagaKey_Play's charge sound, SndSeSeqPlayStop(0x192, 30, 1)) is
+// its sound: the game's sequence step plays a new one later in the frame, out of the swap, as the game's player's (his member's set, his
+// place). Taken at the end of the body's step, still in its swap: each sequence the step started (the slot new, on its first step) is
+// played now as its other sounds are there (SndSePlay: its member's voice set, where it stands, its player's) and left on its next
+// step, so the game's step runs out its length and stops it as retail's. DC_COOP_AUDIO_MUTATE=seq_game (twin): the game's, as before.
+namespace {
+bool AudioMutated(const char *what); // (below)
+} // namespace
+
+void BodySeqSounds(const std::array<std::uint64_t, 32> &raw) {
+    if (ActorSwapped() < 0 || AudioMutated("seq_game")) {
+        return;
+    }
+    std::array<SND_SE_SEQ, 32> before;
+
+    static_assert(sizeof before == sizeof raw, "a slot is 8 bytes");
+    std::memcpy(before.data(), raw.data(), sizeof before);
+    for (std::size_t i = 0; i < dc::game::se_seq.size(); i++) {
+        SND_SE_SEQ &seq = dc::game::se_seq[i];
+
+        if (seq.se_no >= 0 && seq.step == 0 && (before[i].se_no != seq.se_no || before[i].step != 0)) {
+            dc::game::SndSePlay(seq.se_no, -1, seq.voice);
+            seq.step = 1;
+        }
+    }
 }
 
 void KeySoundsClear(int player) {
@@ -194,21 +222,21 @@ bool MenuSound(int se_no) {
 // Whether the sound belongs on the other player's copy, not this one. Logged (DC_COOP_AUDIO_LOG) for every owned
 // sound and for every menu sound nobody owns while linked, so a test reads each copy's.
 bool OthersSound(int se_no) {
-    const int  local = coop::LinkPlayer().n();
-    const bool owned = g_owner.player != 0 && (!g_owner.menu_only || MenuSound(se_no));
+    const coop::MaybePlayer local = coop::LinkPlayer();
+    const bool              owned = g_owner.player != 0 && (!g_owner.menu_only || MenuSound(se_no));
 
     if (!owned) {
-        if (Logging() && local != 0 && MenuSound(se_no)) {
-            std::printf("coop-audio: menu sound %d of nobody played on player %d's copy\n", se_no, local);
+        if (Logging() && local.has() && MenuSound(se_no)) {
+            std::printf("coop-audio: menu sound %d of nobody played on player %d's copy\n", se_no, local.n());
         }
         return false;
     }
 
-    const bool others = local != 0 && local != g_owner.player && !AudioMutated("menuse");
+    const bool others = local.has() && coop::PlayerFromWire(g_owner.player) != local && !AudioMutated("menuse");
 
     if (Logging()) {
         std::printf("coop-audio: menu sound %d of player %d %s on player %d's copy\n", se_no, g_owner.player,
-                    others ? "left out" : "played", local);
+                    others ? "left out" : "played", local.n());
     }
     return others;
 }
@@ -289,13 +317,13 @@ const float *PlayerStands(int p) {
 
 int NearestPlayer(const float *at) {
     if (CoopWorldsPairApart()) { // apart: this copy's world holds its own player alone
-        return coop::OwnPlayer().or_host().n();
+        return coop::PlayerToWire(coop::OwnPlayer().or_host()); // (an output board's number, as the others below)
     }
     int   best = 0;
     float best_d = 0.0f;
     for (int index = 0; index < kMaxPlayers; index++) {
-        // (coop-splitaudio: the players on this copy's output; DC_COOP_AUDIO_MUTATE=output_all_players (twin): every player)
-        const bool   here = AudioOnOutput(ActorNumber(index)) || AudioMutated("output_all_players");
+        // (coop-splitaudio: the players on this copy's output)
+        const bool   here = AudioOnOutput(ActorNumber(index));
         const float *pos = here && ActorPresent(index) ? PlayerStands(ActorNumber(index)) : nullptr;
         if (pos == nullptr) {
             continue;
@@ -318,7 +346,7 @@ bool SplitHears(const float *at, int se_no, const char *kind) {
         return true;
     }
     const int  nearest = at != nullptr ? NearestPlayer(at) : AudioOutputLowest();
-    const bool here = nearest == coop::OwnPlayer().or_host().n() || AudioMutated("split_all");
+    const bool here = coop::PlayerFromWire(nearest) == coop::OwnPlayer().or_host() || AudioMutated("split_all");
     if (SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: %s (nearest player %d)\n", kind, se_no, (long long) NetplayLinkTick(), here ? "played" : "left",
                     nearest);
@@ -340,10 +368,10 @@ bool SplitFlat(int se_no, const char *kind) {
     const bool apart = !before && CoopWorldsPairApart();
     // (coop-splitaudio: player 1's copy is the output's lowest player; an owner on another output has its own copy play it there,
     // and this output's lowest plays it here)
-    const int  me = coop::OwnPlayer().or_host().n();
-    const int  lowest = AudioOutputLowest();
+    const coop::PlayerNum me = coop::OwnPlayer().or_host();
+    const int             lowest = AudioOutputLowest();
     const bool here = AudioMutated("split_all") ||
-                      (before || (!apart && owner == 0) ? me == lowest : apart || me == (AudioOnOutput(owner) ? owner : lowest));
+                      (before || (!apart && owner == 0) ? coop::PlayerFromWire(lowest) == me : apart || coop::PlayerFromWire(AudioOnOutput(owner) ? owner : lowest) == me);
     if (SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: %s (flat: %s)\n", kind, se_no, (long long) NetplayLinkTick(), here ? "played" : "left",
                     apart ? "this copy's own world" : !before && owner != 0 ? "its player's copy" : "player 1's copy");
@@ -569,7 +597,7 @@ float NearestMonster(const float *from) {
 static bool OneCopyNearest(float *nearest) {
     bool any = false;
 
-    ForEachBody([&](int player) {
+    ForEachBody([&](coop::PlayerNum player) {
         BodyScope body(PlayerSlot(player));
         LintSite  site("audio");
         if (!ScopeIsResident() && PartnerOnFloor()) { // (R3 S11: the game's player's place is the caller's, the globals')
@@ -638,11 +666,9 @@ struct Voice {
     int   set_no = -1;
     int   motion_no = -1;
     float time = 0.0f;
-    int   invincible = 0;
     int   down = 0;
     int   swings = 0;
     bool  attack_hit = false;
-    int   key_motion = -1; // coop-comboaudio: her attack's motion last step
 };
 // coop-six wave 1: one per body (by slot), CurVoice() the one CurBody() has.
 Voice g_voices[kMaxPlayers];
@@ -651,74 +677,7 @@ Voice &CurVoice() {
     return g_voices[CurSlot()];
 }
 
-// coop-comboaudio (Jep's rc3 playtest 11-13: "P2 can do their full combo as Toan, but the audio always plays the sound from the first attack
-// instead of the ones from the rest of the combo"): a melee member's key plays its swing and shout sounds at its motions' frames, each stage
-// its own pair. These are the keys' tables, as they stand there: ToanKey_Play (charakey.cpp:165-176: 825/833/842/852/864 the five stages,
-// 193 the leap's strike, 717 the rising slash), UngagaKey_Play (charakey.cpp:693-695) and GoroKey_Play (charakey.cpp:986-1004, half-open).
-// The old cues (kStrikeCue: 400 and 420 on every hit) gave every stage the first one's. DC_COOP_AUDIO_MUTATE=combo_cue (the rows' twin): as before.
-struct KeyCue {
-    float from;
-    float to;
-    bool  closed;
-    int   se_no;
-};
-
-constexpr KeyCue kToanCues[] = {
-    {825.0f, 825.3f, true, 0x190}, {833.0f, 833.3f, true, 0x191}, {842.0f, 842.3f, true, 0x190}, {852.0f, 852.3f, true, 0x190},
-    {864.0f, 864.3f, true, 0x191}, {193.0f, 193.3f, true, 0x191}, {717.0f, 717.3f, true, 0x191}, {825.0f, 825.3f, true, 0x1A4},
-    {833.0f, 833.3f, true, 0x1A5}, {842.0f, 842.3f, true, 0x1A5}, {852.0f, 852.3f, true, 0x1A4}, {864.0f, 864.3f, true, 0x1A6},
-};
-constexpr KeyCue kUngagaCues[] = {{675.0f, 675.3f, true, 0x1A4}, {687.0f, 687.3f, true, 0x1A5}, {700.0f, 700.3f, true, 0x1A5}};
-constexpr KeyCue kGoroCues[] = {
-    {98.0f, 98.3f, false, SE_CHARA_SHOUT},     {471.0f, 471.4f, false, SE_CHARA_SHOUT_2}, {471.0f, 471.4f, false, SE_CHARA_ACTION_3},
-    {478.0f, 478.4f, false, SE_CHARA_ACTION_3}, {481.0f, 481.4f, false, SE_CHARA_ACTION_4},
-};
-
-// The keys' sounds at a motion's start (their SndSePlay where the key moves to it): Toan's strike out of the air (3: SE_CHARA_SHOUT_3,
-// charakey.cpp:542) and rising slash (0x18: SE_CHARA_SHOUT_4, charakey.cpp:462), Ungaga's charge pose (14 after his 13: SE_CHARA_SHOUT_3,
-// charakey.cpp:849), Goro's smash (14: SE_GORO_SMASH, charakey.cpp:1091). -1 none.
-int KeyStartCue(int chara, int motion, int was) {
-    if (chara == CHARA_TOAN) {
-        return motion == 3 ? SE_CHARA_SHOUT_3 : motion == 0x18 ? SE_CHARA_SHOUT_4 : -1;
-    }
-    if (chara == CHARA_UNGAGA) {
-        return motion == 14 && was == 13 ? SE_CHARA_SHOUT_3 : -1;
-    }
-    if (chara == CHARA_GORO) {
-        return motion == 14 ? SE_GORO_SMASH : -1;
-    }
-    return -1;
-}
-
 void PartnerSound(int se_no);
-
-// Her key's sounds this step (her attack runs her member's key).
-void StepKeyCues() {
-    const int chara = CurVoice().chara;
-    const int motion = CurBody().attacking ? CurBody().attack_motion : -1;
-
-    if (motion >= 0 && motion != CurVoice().key_motion) {
-        const int cue = KeyStartCue(chara, motion, CurVoice().key_motion);
-        if (cue >= 0) {
-            PartnerSound(cue);
-        }
-    }
-    CurVoice().key_motion = motion;
-
-    if (motion < 0) {
-        return;
-    }
-
-    const KeyCue *cues = chara == CHARA_TOAN ? kToanCues : chara == CHARA_UNGAGA ? kUngagaCues : chara == CHARA_GORO ? kGoroCues : nullptr;
-    const int     count = chara == CHARA_TOAN ? (int) std::size(kToanCues) : chara == CHARA_UNGAGA ? (int) std::size(kUngagaCues) : chara == CHARA_GORO ? (int) std::size(kGoroCues) : 0;
-    const float   time = CurBody().chara->motion_type.state.time;
-
-    for (int i = 0; i < count; i++) {
-        if (time >= cues[i].from && (cues[i].closed ? time <= cues[i].to : time < cues[i].to)) {
-            PartnerSound(cues[i].se_no);
-        }
-    }
-}
 
 // The voice cues of a swing, as retail's own attacks play them: at its start (BattleActionOn_Jinn's
 // wind-up) and where it strikes (BattleActionPlay_Jinn's throw, BattleActionPlay_Ruby's shot, the
@@ -732,13 +691,16 @@ constexpr int kStrikeCue[6][2] = {
 // Plays one sound of the partner's at where it stands: its voice set's from the partner's port, the
 // rest as any placed sound.
 void PartnerSound(int se_no) {
-    KeySoundRecord(coop::BodyPlayerNo().n(), se_no); // coop-comboaudio (the tests'; coop-foldaudio: the body's own player)
-    if (!OwnedNow(se_no) && !SplitHears(CurBody().pos, se_no, "partner")) { // coop-splitscreen
+    KeySoundRecord(coop::BodyPlayerNo(), se_no); // coop-comboaudio (the tests'; coop-foldaudio: the body's own player)
+    // (root1 step 7b: inside the body's own swap its place is CharaMain's; its record holds the resident's meanwhile)
+    const float *at = ActorSwapped() == CurSlot() && CurSlot() > 0 ? CharaMain.pos : CurBody().pos;
+
+    if (!OwnedNow(se_no) && !SplitHears(at, se_no, "partner")) { // coop-splitscreen
         return;
     }
     float volume;
     float pan;
-    PlacedVolPan(se_no, &volume, &pan, CurBody().pos, kNear, kFar); // (coop-splitaudio step 5)
+    PlacedVolPan(se_no, &volume, &pan, at, kNear, kFar); // (coop-splitaudio step 5)
 
     if (se_no >= 400 && se_no < 500) {
         const int          set_no = AudioMutated("voice") ? now_voice_set : CurVoice().chara;
@@ -793,7 +755,6 @@ void StepVoice() {
         CurVoice().loaded = CurVoice().chara >= 0 && CurVoice().chara < 11 && voice_info[CurVoice().chara] != nullptr &&
                          SoundCoopLoadVoice(CurVoice().chara);
         CurVoice().motion_no = -1;
-        CurVoice().invincible = CurBody().invincible;
         CurVoice().down = CurBody().down;
         CurVoice().swings = CurBody().swings;
         CurVoice().attack_hit = CurBody().attack_hit;
@@ -832,14 +793,9 @@ void StepVoice() {
         CurVoice().time = now;
     }
 
-    // A swing's start and its strike; a melee member's key, its own sounds at its frames (coop-comboaudio).
+    // A swing's start and its strike (root1 step 5: a retail key's member's are its key's own, sound_play in its step).
     const int  chara_no = std::clamp(CurVoice().chara, 0, 5);
-    const bool key = PartnerMeleeKey() && !AudioMutated("combo_cue");
-    if (key) {
-        StepKeyCues();
-    } else {
-        CurVoice().key_motion = -1;
-    }
+    const bool key = KeyOwns();
     if (!key && CurBody().swings != CurVoice().swings && CurBody().attacking && kStartCue[chara_no] >= 0) {
         PartnerSound(kStartCue[chara_no]);
     }
@@ -851,20 +807,11 @@ void StepVoice() {
     CurVoice().swings = CurBody().swings;
     CurVoice().attack_hit = CurBody().attack_hit;
 
-    // A hit (TakeHits sets the partner's invincibility) and a fall (it lies down). Jep, 2026-11-01: a hit in her menu is a hit
-    // (her hurt voice and her launch, as anywhere); 2026-10-20's "xiao whining sound" was the voice at every menu opening,
-    // from a guard's invincibility, which the hit-rise rule below keeps quiet.
-    // coop-soundpt: a guard (her key's presentation, a menu, a test) holds her unhurt with an invincibility of 2 each tick;
-    // a hit gives her kInvincibleTicks. Only a hit's rise is a hurt (Jep's playtest, 2026-10-30: "p2 played hurt noise when
-    // picking up the crest"). DC_COOP_AUDIO_MUTATE=guardhurt: any rise, as before (twin).
-    const bool hit_rise = CurBody().invincible > 2 || AudioMutated("guardhurt");
+    // A fall (it lies down). (root1 step 7b: a hit's hurt voice is retail's own now, BtCheckDamageProc's SE_CHARA_HURT under the body's
+    // swap, from its own set where it stands: BodyStepWorldSounds; co-op's rule for it, a rise in its invincibility, is gone with it.)
     if (CurBody().down > 0 && CurVoice().down == 0) {
         PartnerSound(SE_CHARA_KNOCKED_OUT);
-    } else if (CurBody().invincible > CurVoice().invincible && hit_rise && CurBody().down == 0 &&
-               !(AudioMutated("menu_hurt_muted") && FullMenuHoldsPartner())) { // (twin: muted in her menu, as before)
-        PartnerSound(SE_CHARA_HURT);
     }
-    CurVoice().invincible = CurBody().invincible;
     CurVoice().down = CurBody().down;
 }
 
@@ -919,10 +866,10 @@ bool HelpCallMemberSound(int member, int se_no) {
     return true;
 }
 
-bool HelpCallSound(int player, int se_no) {
-    if (player == ResidentPlayer()) {
+bool HelpCallSound(coop::PlayerNum player, int se_no) {
+    if (player == coop::Resident()) {
         SndSePlay(se_no, -1, 0);
-        std::printf("coop-audio: player %d's call for help: voice %d from the game's voice set %d on player %d's copy at link tick %lld\n", player, se_no,
+        std::printf("coop-audio: player %d's call for help: voice %d from the game's voice set %d on player %d's copy at link tick %lld\n", player.n(), se_no,
                     now_voice_set, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
         return true;
     }
@@ -932,11 +879,11 @@ bool HelpCallSound(int player, int se_no) {
     const SND_SE_INFO *info = table != nullptr && se_no >= 400 && se_no < 500 ? &table[se_no - 400] : nullptr;
 
     if (info == nullptr || info->bank < 0) {
-        std::printf("coop-audio: player %d's call for help: voice set %d has no sound %d\n", player, set_no, se_no);
+        std::printf("coop-audio: player %d's call for help: voice set %d has no sound %d\n", player.n(), set_no, se_no);
         return false;
     }
     SoundCoopVoice(set_no, info->bank, info->prog, HardwarePan(0.0f), Level(info, -1, 1.0f));
-    std::printf("coop-audio: player %d's call for help: voice %d from voice set %d on player %d's copy at link tick %lld\n", player, se_no, set_no,
+    std::printf("coop-audio: player %d's call for help: voice %d from voice set %d on player %d's copy at link tick %lld\n", player.n(), se_no, set_no,
                 coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     return true;
 }
@@ -1152,27 +1099,25 @@ namespace {
 // copy (and the couch's one copy): the body in scope's player, players 2-6 (player 2's copy alone before). Today each presentation
 // plays on its own copy's engine (retail's sounds, SndSPSePlay), so this path is not reached; one rule for when it is.
 bool HearsPartnerPresentation() {
-    const int local = coop::LinkPlayer().n();
-    const int opener = coop::BodyPlayerNo().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
-    return local == 0 || local == opener;
+    return !local.has() || local == coop::BodyPlayerNo();
 }
 
 } // namespace
 
 void PartnerSpecialLoad(int set_no) {
-    if (AudioMutated("specialse") || !HearsPartnerPresentation()) {
+    if (!HearsPartnerPresentation()) {
         return;
     }
     SoundCoopLoadSpecial(set_no);
 }
 
 void PartnerSpecialSound(int set_no, int se_no) {
-    const int local = coop::LinkPlayer().n();
 
-    if (AudioMutated("specialse") || !HearsPartnerPresentation()) {
+    if (!HearsPartnerPresentation()) {
         if (Logging()) {
-            std::printf("coop-audio: partner special sound %d of set %d left out on player %d's copy\n", se_no, set_no, local);
+            std::printf("coop-audio: partner special sound %d of set %d left out on player %d's copy\n", se_no, set_no, coop::LinkPlayer().n());
         }
         return;
     }
@@ -1185,7 +1130,7 @@ void PartnerSpecialSound(int set_no, int se_no) {
 
     if (Logging()) {
         std::printf("coop-audio: partner special sound %d of set %d %s on player %d's copy\n", se_no, set_no,
-                    played ? "played" : "missing", local);
+                    played ? "played" : "missing", coop::LinkPlayer().n());
     }
 }
 
@@ -1306,11 +1251,7 @@ void PartnerWeaponWarning() {
 
     // coop-router: her beep is hers (present::For forwards SoundOwner). Test hook (DC_COOP_TEST_PRESENT_ROLL=1, x-dungeon-p2
     // -Case guard): the beep rolls the generator once, as a presentation that wrote the step's state would, for the guard.
-    const present::Scope hers(present::For{coop::BodyPlayerNo().n()}, COOP_PRESENT_HERE);
-
-    if (static const bool roll = TestEnvOn("DC_COOP_TEST_PRESENT_ROLL"); roll) {
-        rand();
-    }
+    const present::Scope hers(present::For{coop::BodyPlayerNo()}, COOP_PRESENT_HERE);
 
     SndSePlay(SE_WARNING, -1, 0);
 }
@@ -1327,6 +1268,20 @@ SoundOwner::~SoundOwner() {
 
 int SoundOwnerPlayer() {
     return g_owner.player;
+}
+
+BodyStepWorldSounds::BodyStepWorldSounds() {
+    if (const int slot = ActorSwapped(); slot > 0) {
+        owner_.emplace(slot + 1, true);
+        from_.emplace(CharaMain.pos);
+    }
+    std::memcpy(seq_.data(), dc::game::se_seq.data(), sizeof seq_);
+}
+
+BodyStepWorldSounds::~BodyStepWorldSounds() {
+    BodySeqSounds(seq_); // (under its owner still: the step's sequences its own)
+    from_.reset();
+    owner_.reset();
 }
 
 // coop-warmreset (WS7): the partner voice's edge memory as a fresh copy has it, so the job's first step copies the partner's state
@@ -1873,8 +1828,11 @@ void CoopAudioStep() {
     // coop-foldaudio (v0.3 same rules): every body's voice, each from its own member's set (player 2's partner body, players 3-6's
     // own: a star copy's or a test seat's). Only player 2's stepped: players 3-6 swung, were hurt and fell without a voice, and
     // there was one co-op voice bank. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
-    for (int player = 2; player <= (AudioMutated("voice_two_only") ? 2 : kMaxPlayers); player++) {
-        if (!NetplayJoinerPlays(coop::PlayerFromWire(player))) { // (coop-onepath S1: every joiner alike)
+    for (const coop::PlayerNum player : coop::Joiners()) {
+        if (AudioMutated("voice_two_only") && coop::PastFirstSeat(player)) {
+            break;
+        }
+        if (!NetplayJoinerPlays(player)) { // (coop-onepath S1: every joiner alike)
             continue;
         }
         BodyScope body(BodySlotOf(player));
@@ -1908,17 +1866,6 @@ void CoopAudioStep() {
     }
     // coop-splitaudio test hook DC_COOP_AUDIO_TEST_OWN_TRACK=<set>@<link tick>: at that tick this copy's driver plays music set <set>,
     // the game's words untouched (as a copy whose own place plays another track). Off in play.
-    if (static const char *own_test = TestEnv("DC_COOP_AUDIO_TEST_OWN_TRACK"); own_test != nullptr) {
-        COOP_LOCAL_FN(test) static bool done = false;
-        int         set = -1;
-        long long   at = 0;
-        if (!done && std::sscanf(own_test, "%d@%lld", &set, &at) == 2 && NetplayLinkTick() >= at) {
-            done = true;
-            const bool played = SndCoopDriverPlaySet(set);
-            std::fprintf(stderr, "coop-audio: test: this copy's driver plays music set %d: %s (the game's words: track %d)\n", set,
-                         played ? "playing" : "not loaded", now_bgm_no);
-        }
-    }
     if (COOP_LOCAL_FN(log) static int drv_wait = 0; Logging() && AudioOutputSelf() > 0 && --drv_wait <= 0) {
         drv_wait = 60;
         std::fprintf(stderr, "coop-audio: music player %d tick %lld: driver track %d playing %d, words track %d playing %d\n",
@@ -1984,10 +1931,10 @@ void CoopAudioStep() {
         // The floor music this copy plays, by the monster nearest its own player (both in couch co-op).
         float near = 10000.0f;
         if (NowMonstorUnit != nullptr) {
-            const int player = coop::LinkPlayer().n();
+            const coop::MaybePlayer player = coop::LinkPlayer();
             // (coop-sixlintdown: players 2-6 by their own body)
-            near = player >= 2 && player <= kMaxPlayers ? NearestMonster(g_bodies[BodySlotOf(player)].pos) : NearestMonster(CharaMain.pos);
-            if (player == 0) {
+            near = player.joiner() ? NearestMonster(g_bodies[BodySlotOf(player.get())].pos) : NearestMonster(CharaMain.pos);
+            if (!player.has()) {
                 near = std::min(near, NearestMonster(CurBody().pos));
             }
         }
@@ -2005,7 +1952,7 @@ void SndSePlay(int se_no, int vol, int voice) {
     if (coop::HerOwnVoiceSound(se_no)) { // coop-gapvoice: her own voice from her member's set
         return;
     }
-    coop::KeySoundRecord(1, se_no); // coop-comboaudio (the tests'): the player's own key sounds
+    coop::KeySoundRecord(coop::Resident(), se_no); // coop-comboaudio (the tests'): the player's own key sounds (root1 step 5: a body's in its swap)
     // pt4-osmondsound test trace (DC_COOP_TEST_SE_TRACE=1): every sound the game starts on this copy, by number and link tick.
     if (static const bool se_trace = TestEnvOn("DC_COOP_TEST_SE_TRACE"); se_trace) {
         std::fprintf(stderr, "coop-se: sound %d started on this copy at link tick %lld\n", se_no, (long long) NetplayLinkTick());
@@ -2093,7 +2040,7 @@ void SndSePlay(int se_no, int vol, int voice) {
     }
 
     // coop-entrance2 (the cave's carried walk-in, DCO-45): his sounds placed where he is drawn, not at CharaMain.pos ((0 0 0) while a
-    // scene's node carries him: his steps down the cave's stairs went silent on her copy). DC_COOP_MUTATE=farplayer_main_pos: as before.
+    // scene's node carries him: his steps down the cave's stairs went silent on her copy).
     sceVu0FVECTOR player_drawn;
 
     coop::PlayerDrawnAt(player_drawn);
@@ -2192,12 +2139,11 @@ void SndSPSePlay(int se_no, int vol) {
 
 // retail's, then this copy's own battle music (BattleMix).
 namespace dc::game { // repin: was PORT_OVERRIDE; a recipe removes the game's own definition
-float SetBattleStyle(int map_no, int preserve_bgm) {
+// root1 step 8: the nearest revealed monster to the player (CharaMain: a body's own under its swap), SetBattleStyle's.
+static float BattleStyleNearest() {
     float         nearest = 10000;
     sceVu0FVECTOR position;
     sceVu0FVECTOR player;
-    float         bgm_volume = 0.0f;     // 9418a550 starts both at 0
-    float         ambient_volume = 0.0f;
 
     sceVu0CopyVector(player, CharaMain.pos);
 
@@ -2213,6 +2159,19 @@ float SetBattleStyle(int map_no, int preserve_bgm) {
         if (distance < nearest) {
             nearest = distance;
         }
+    }
+    return nearest;
+}
+
+float SetBattleStyle(int map_no, int preserve_bgm) {
+    const float nearest = BattleStyleNearest();
+    float       bgm_volume = 0.0f; // 9418a550 starts both at 0
+    float       ambient_volume = 0.0f;
+
+    // root1 step 8: a body's step (its lock-on area) takes its battle stance by its own nearest monster; the music and its board are the
+    // game's player's, left alone.
+    if (coop::ActorSwapped() >= 0) {
+        return nearest;
     }
 
     if (map_no != 5) {

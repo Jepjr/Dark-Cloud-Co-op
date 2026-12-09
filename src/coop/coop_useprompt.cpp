@@ -197,19 +197,18 @@ struct Prompt {
 };
 
 Prompt        g_prompts[kMaxPlayers]; // coop-six: by player number - 1
-// (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): its map by whether it is the floor's (NowDngMap).
+// (R2 5d, Jep 11-28: an address is no meaning the copies share): its map by whether it is the floor's (NowDngMap).
 std::uint32_t PromptSum(int k) {
     state::Fnv sum;
     Prompt     p = g_prompts[k];
 
-    if (!Mutated("raw_pointer_sums")) {
-        sum.Add(p.map == nullptr ? 0 : p.map == NowDngMap ? 1 : 2);
-        p.map = nullptr;
-    }
+    sum.Add(p.map == nullptr ? 0 : p.map == NowDngMap ? 1 : 2);
+    p.map = nullptr;
+    __builtin_clear_padding(&p); // (v04-carrylint: padding is no value)
     sum.Bytes(&p, sizeof p);
     return sum.value;
 }
-COOP_SHARED_SUM(g_prompts, PromptSum);
+COOP_SHARED_SUM(g_prompts, PromptSum, COOP_IMAGE_ONLY, "UsePromptResetForSession makes every player's Prompt{}");
 
 // coop-wave2 (localaudit 3.5, Jep-approved Wave 2: prompts local): linked together, a prompt's hand (its cursor on a choice's rows or
 // the gate's) and the press that moves it on (a read message's Cross, a row's Cross, a Circle, the gate's pick, a town door's message
@@ -238,17 +237,8 @@ int    g_who = 2;
 // coop-readylast (Jep 11-28): the prompt helpers' user (Cur, Who, Close, Chosen, Harm, KeyPack, UserPos), set by each step and entry
 // before its call and put back by UsePromptEndForLeaver: a call's selector, its value between calls history. Apart one copy's ready box
 // or prompt set it (his: 1) and her catch-up into his ticks did not: test_arrivals' his arrival before her hello parted on it (OUT OF
-// SYNC at 180) once coop_ready's g_last no longer did. Carried as bytes still, summed as nothing. DC_COOP_MUTATE=prompt_who_summed
-// (twin): summed, as before.
-std::uint32_t WhoSum(int) {
-    state::Fnv sum;
-
-    if (Mutated("prompt_who_summed")) {
-        sum.Add(g_who);
-    }
-    return sum.value;
-}
-COOP_SHARED_SUM(g_who, WhoSum);
+// SYNC at 180) once coop_ready's g_last no longer did. Carried as bytes still, summed as nothing.
+COOP_SHARED_UNSUMMED(g_who, COOP_IMAGE_ONLY, "a call's selector the step reads: each step and entry sets it before its call; between calls it is history");
 int    g_escape_answer = 0; // the gate's escape window, answered already (1 the next floor, 2 back to town), once
 COOP_SHARED(g_escape_answer);
 
@@ -257,10 +247,14 @@ Prompt &Cur() {
 }
 
 // (coop-foldprompt: players 3-6 by number; coop-seat3r2: player 2 too, so a --seat run reads its joiner's lines alike)
-const char *PlayerNamed(int player) {
+const char *PlayerNamed(coop::MaybePlayer player) {
     static const char *const kNames[] = {"player 1's", "player 2's", "player 3's", "player 4's", "player 5's", "player 6's"};
 
-    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "a player's";
+    return player.has() ? kNames[player.get().slot()] : "a player's";
+}
+
+const char *PlayerNamed(int player) {
+    return PlayerNamed(coop::PlayerFromWire(player));
 }
 
 const char *Who() {
@@ -557,31 +551,21 @@ void Chosen(int row) {
         // the flag; Btl_InitItemMode / BattleMenuInit: CheckItemThrow). So no room check: player 1's pick through the party's
         // status, player 2's (a bag item: her own bag) through the same routine with her bag in the status, as her menu puts it
         // there (MenuSwapP2Bag); her overflow flag is her bag's (PartnerOverflowTake), so her own menu opens on it.
-        // DC_COOP_MUTATE=clown_no_room (twin): a full bag is refused with "There is no room for it." and the chest stays shut,
-        // its next Cross a new roll, as before.
         auto      *status = (CDngStatusData *) UserStatus;
         const bool hers = PartnerKeeps(g_who, item);
-
-        if (Mutated("clown_no_room") && PartnerCheckItemGet(g_who, item) != 0) {
-            Note("There is no room for it.");
-            Close("no room");
-            return;
-        }
 
         {
             // coop-chestrolls (Jep 11-13: "check if big chest is handling its rolls for King Mimic and the clown event properly"):
             // retail's script 16 gives the pick through _SITEM_GET (editloop3.cpp), which hands a stat attachment (Attack,
             // Endurance, Speed, Magical Power: GetAddAttachItem) over at level 3 and names that in _ITEM_GET_MES; this gave
-            // level 0, which SetAttachMentValue makes +1. DC_COOP_MUTATE=piero_level1 (twin): level 0, as before.
-            const int level = GetAddAttachItem(item) != 0 && !Mutated("piero_level1") ? 3 : 0;
+            // level 0, which SetAttachMentValue makes +1.
+            const int level = GetAddAttachItem(item) != 0 ? 3 : 0;
 
             MessageBy by(g_who); // coop-itemprompt: on the user's screen only
             // (her bag swapped in brings her overflow flag with it; a party item of hers (a weapon, an attachment) keeps the
             // party's flag aside, so a pick of hers past the room opens her menu, not player 1's)
             const bool swapped = hers && MenuSwapBag(g_who);
-            // DC_COOP_MUTATE=shared_overflow_party_flag (twin): her pick of a party item past the room sets the party's flag, so
-            // player 1's menu opens for it.
-            const bool aside = g_who != 1 && !swapped && !Mutated("shared_overflow_party_flag");
+            const bool aside = g_who != 1 && !swapped;
             const int  kept = status->overflow_flag;
 
             if (aside) {
@@ -671,9 +655,9 @@ bool PromptLocal() {
 }
 
 // This copy's own hand on player's prompt (made afresh as the prompt or its step changes, from the step's own start).
-PromptOwn &OwnPrompt(int player) {
-    PromptOwn     &own = g_prompt_own[player - 1];
-    const Prompt  &p = g_prompts[player - 1];
+PromptOwn &OwnPrompt(coop::PlayerNum player) {
+    PromptOwn     &own = g_prompt_own[player.slot()];
+    const Prompt  &p = g_prompts[player.slot()];
 
     if (own.id != p.id || own.seq != p.seq) {
         own.id = p.id;
@@ -685,8 +669,14 @@ PromptOwn &OwnPrompt(int player) {
 }
 
 // The cursor a prompt shows on this copy: its player's own hand there, linked together.
-int ShownCursor(int player, const Prompt &p) {
-    return PromptLocal() && coop::RoleEntryPlayer(player) == coop::LinkPlayer().n() ? OwnPrompt(player).cursor : p.cursor; // (rolesslice: entry 1 the game's player's)
+// (the prompts' player by number, g_who's)
+PromptOwn &OwnPrompt(int player) {
+    return OwnPrompt(coop::PlayerFromWire(player).get());
+}
+
+int ShownCursor(coop::PlayerNum player, const Prompt &p) {
+    // (rolesslice: entry 1 the game's player's)
+    return PromptLocal() && coop::PlayerFromWire(coop::RoleEntryPlayer(coop::PlayerToWire(player))) == coop::LinkPlayer() ? OwnPrompt(player).cursor : p.cursor;
 }
 
 void PromptSend(int player, int act, int row) {
@@ -754,7 +744,6 @@ bool Usable(int player) {
 // after the roll (the level twin needs a stat attachment on offer).
 void RollLine(unsigned int before, int entry_no) {
     static const bool lists = TestEnvInt("DC_COOP_ROLL_LOG", 0) != 0;
-    static const int  forced = TestEnvInt("DC_COOP_TEST_PIERO_ITEM", -1);
     char              line[200];
 
     std::snprintf(line, sizeof line, "the clown's roll at box %d: items %d and %d, random %08x before, %08x after, link tick %lld", entry_no,
@@ -778,20 +767,6 @@ void RollLine(unsigned int before, int entry_no) {
         std::fflush(stderr);
     }
 
-    if (forced > 0) {
-        Cur().piero[1] = forced;
-        std::snprintf(line, sizeof line, "test: the clown's second item is %d", forced);
-        Log(line);
-    }
-
-    // (coop-bagoverflow, x-clown-apart -Full: DC_COOP_TEST_PIERO_FIRST=N, the first item N, the one a Cross alone takes)
-    static const int first = TestEnvInt("DC_COOP_TEST_PIERO_FIRST", -1);
-
-    if (first > 0) {
-        Cur().piero[0] = first;
-        std::snprintf(line, sizeof line, "test: the clown's first item is %d", first);
-        Log(line);
-    }
 }
 
 } // namespace
@@ -810,8 +785,7 @@ bool OpenChestPrompt(int player, int active, int entry_no) {
     // coop-chestrolls: one roll per clown chest, as retail's (its Cross takes the chest's event away at once, movechara.cpp, so
     // script 16 and its one _GET_PIERO_ITEM run once per chest). While one player's prompt is open at the chest another's Cross
     // opened a second prompt with a roll of its own: the pair chose from four items. Now that Cross gets a note and no roll.
-    // DC_COOP_MUTATE=piero_tworolls (twin): a prompt and a roll each, as before.
-    if (box.trap_no == 5 && !Mutated("piero_tworolls")) {
+    if (box.trap_no == 5) {
         for (int other = 1; other <= (int) std::size(g_prompts); other++) { // (every other player's)
             const Prompt &open = g_prompts[other - 1];
 
@@ -843,10 +817,6 @@ bool OpenChestPrompt(int player, int active, int entry_no) {
 
     if (Cur().kind == Kind::Piero) {
         const unsigned int before = PortRandState();
-
-        if (Mutated("piero_extradraw")) { // (twin: a draw that is not retail's shifts the roll off its formula)
-            rand();
-        }
 
         GetPieroItem(selectMapNo, BtUraDongeon, &Cur().piero[0], &Cur().piero[1]);
         RollLine(before, entry_no);
@@ -1009,8 +979,8 @@ bool TownNotePrompt(int player, int mes) {
     // coop-cavehold (Jep's 2026-11-02 playtest: "a big key hole." let Toan walk on and went after a second unasked): retail's
     // event shows message 300 and waits for its Cross, its player held. So does the note in the game's window: up, its player
     // standing (the game's pad held for the walker, her walk for her), until their next Cross (StepTownNote); the other plays
-    // on. DC_COOP_MUTATE=doornote_timed (twin): its time runs out and nobody is held, as before.
-    if (Cur().note_mes >= 0 && !Mutated("doornote_timed")) {
+    // on.
+    if (Cur().note_mes >= 0) {
         Cur().note_waits = true;
         Cur().held = kInputCross; // (the Cross that opened it, let go first)
         Opened(player); // coop-wave2
@@ -1054,7 +1024,7 @@ bool StepTownNote(int player, const InputPadState &pad, bool in_town) {
 
     Cur().held = pad.buttons;
     Cur().due = 0;
-    if (local && why == nullptr && (pressed & kInputCross) != 0 && player == coop::LinkPlayer().n() && !OwnPrompt(player).sent) {
+    if (local && why == nullptr && (pressed & kInputCross) != 0 && coop::PlayerFromWire(player) == coop::LinkPlayer() && !OwnPrompt(player).sent) {
         PromptSend(player, kActNoteClose, 0);
     }
     if (why == nullptr) {
@@ -1075,8 +1045,8 @@ bool StepTownNote(int player, const InputPadState &pad, bool in_town) {
 
 // Both copies at a split (SplitTo): a waiting message closes, whoever's it was (the leaver's copy leaves the town with it).
 void TownNotesEnd() {
-    for (int player = 1; player <= kMaxPlayers; player++) {
-        g_who = player;
+    for (const coop::PlayerNum player : coop::Players()) {
+        g_who = coop::PlayerToWire(player); // (the prompts' player: g_who, by number)
         if (Cur().note_waits) {
             char line[128];
 
@@ -1173,7 +1143,7 @@ bool StepUsePrompt(int player, const InputPadState &pad) {
         Cur().due = 0;
         // rolesslice (G4): this copy's own player's prompt, by its entry: entry 1 is the game's player's, whatever its number (it was player
         // 1's by number: a host-less group's leader's clown chest took no press on any copy, stuck). DC_COOP_MUTATE=role_entry_one (twin).
-        if (act == kActNone && (coop::RoleEntryPlayer(player) != coop::LinkPlayer().n() || OwnPrompt(player).sent)) {
+        if (act == kActNone && (coop::PlayerFromWire(coop::RoleEntryPlayer(player)) != coop::LinkPlayer() || OwnPrompt(player).sent)) {
             pressed = 0;
         }
     }
@@ -1274,14 +1244,9 @@ void SetEscapeWindowAnswer(int answer) {
 // the prompts are no part of the state set, so the next floor's merge left it on her copy alone. There, with his menu open, the
 // pause rule read her as in her prompt and held the world (coop_pause PauseZoneHeld) while his copy ran it: the floor's step
 // (motionDrive's heal counter, the bag's melt timer) went on one copy only. A player leaving the floor closes their prompt on every
-// copy at the split. DC_WORLDS_MUTATE=split_prompt_kept (twin): kept, as before.
+// copy at the split.
 void UsePromptEndForLeaver(int player) {
     if (player < 1 || player > (int) std::size(g_prompts) || g_prompts[player - 1].kind == Kind::None) {
-        return;
-    }
-    if (CoopWorldsMutated("split_prompt_kept")) { // (the twin's own line: its stop line)
-        std::fprintf(stderr, "coop: test: player %d's prompt kept at the split (split_prompt_kept)\n", player);
-        std::fflush(stderr);
         return;
     }
     const int was = g_who;
@@ -1297,14 +1262,13 @@ void UsePromptEndForLeaver(int player) {
 // in player 1's slot: her Cross after the merge found "another player's" prompt at her own clown chest, and the arriving copy,
 // which took her state without the prompts at all (not in the state set), opened a new one and rolled again: OUT OF SYNC, the
 // resync left the floor and her pick was never given. The prompts are in the state set now (build\snapshot-allow.txt) and her
-// prompt moves to player 2's slot here, before the set is taken. DC_COOP_MUTATE=useprompt_slot_kept (twin): left in player 1's
-// slot, as before.
+// prompt moves to player 2's slot here, before the set is taken.
 // rolesslice (the transitions audit's G3): to her own player's entry, the stayer's whose body she becomes (players 2-6); it went to player 2's
 // by number: a player 3 staying had her prompt answered by player 2's Cross and never by hers. DC_COOP_MUTATE=useprompt_to_two (twin): player 2's.
 void UsePromptToPartner(coop::PlayerNum to) {
     const int her = Mutated("useprompt_to_two") ? 1 : to.slot();
 
-    if (g_prompts[0].kind == Kind::None || her < 1 || her >= (int) std::size(g_prompts) || Mutated("useprompt_slot_kept")) {
+    if (g_prompts[0].kind == Kind::None || her < 1 || her >= (int) std::size(g_prompts)) {
         return;
     }
 
@@ -1578,7 +1542,7 @@ COOP_LOCAL(g_text_files, "this copy's prompt boxes, windows and their text (pres
 std::string            g_text_laid[kTextWindows];
 COOP_LOCAL(g_text_laid, "this copy's prompt boxes, windows and their text (presentation)");
 
-void PutWindow(Window &w, const Prompt &p, int player, int local) {
+void PutWindow(Window &w, const Prompt &p, coop::PlayerNum player, coop::MaybePlayer local) {
     if (w.made != p.mes) {
         DrawRngEnter(); // coop-drawrng: the draw stream
         int                at[4] = {0, 0, 0, 0};
@@ -1593,7 +1557,7 @@ void PutWindow(Window &w, const Prompt &p, int player, int local) {
         w.mes.text_rate = p.step == Step::Choose ? 0.0f : w.mes.text_rate_set;
         w.mes.MakeMesWin(p.mes);
         // Couch: his on the left, hers on the right.
-        w.mes.auto_pos = local != 0 ? MES_POS_BOTTOM : player == 1 ? MES_POS_BOTTOM_LEFT : MES_POS_BOTTOM_RIGHT;
+        w.mes.auto_pos = local.has() ? MES_POS_BOTTOM : player.host() ? MES_POS_BOTTOM_LEFT : MES_POS_BOTTOM_RIGHT;
         w.mes.AutoSet(at);
         DrawRngLeave();
         w.made = p.mes;
@@ -1617,7 +1581,7 @@ void DrawWindow(Window &w) {
 
 } // namespace
 
-bool DrawTextInGameWindow(int slot, int player, int local, const std::string &text, int head, int cursor) {
+bool DrawTextInGameWindow(int slot, coop::PlayerNum player, coop::MaybePlayer local, const std::string &text, int head, int cursor) {
     if (Mutated("keylook_box") || slot < 0 || slot >= (Mutated("textwin_four") ? 4 : kTextWindows) || text.empty() || EdEventInfo.messages[1] == nullptr) {
         return false;
     }
@@ -1641,12 +1605,12 @@ bool DrawTextInGameWindow(int slot, int player, int local, const std::string &te
         w.mes.text_rate = rows ? 0.0f : w.mes.text_rate_set;
         w.mes.MakeMesWin(0);
         // Couch: his on the left, hers on the right (as PutWindow's).
-        w.mes.auto_pos = local != 0 ? MES_POS_BOTTOM : player == 1 ? MES_POS_BOTTOM_LEFT : MES_POS_BOTTOM_RIGHT;
+        w.mes.auto_pos = local.has() ? MES_POS_BOTTOM : player.host() ? MES_POS_BOTTOM_LEFT : MES_POS_BOTTOM_RIGHT;
         w.mes.AutoSet(at);
         DrawRngLeave();
         g_text_laid[slot] = text;
         if (static const bool trace = TestEnvOn("DC_COOP_TEXTWIN_TRACE"); trace) {
-            std::fprintf(stderr, "coop: text window %d (player %d) in the game's window: \"%s\" at %d,%d, %d head line(s)\n", slot, player, text.c_str(),
+            std::fprintf(stderr, "coop: text window %d (player %d) in the game's window: \"%s\" at %d,%d, %d head line(s)\n", slot, player.n(), text.c_str(),
                          (int) w.mes.text_x, (int) w.mes.text_y, head);
         }
     }
@@ -1663,6 +1627,10 @@ bool DrawTextInGameWindow(int slot, int player, int local, const std::string &te
         std::fprintf(stderr, "coop: text window %d drawn: at %d,%d row %d\n", slot, (int) w.mes.text_x, (int) w.mes.text_y, (int) w.mes.cursor_row);
     }
     return true;
+}
+
+bool DrawTextInGameWindow(int slot, int player, int local, const std::string &text, int head, int cursor) {
+    return DrawTextInGameWindow(slot, coop::PlayerFromWire(player).get(), coop::PlayerFromWire(local), text, head, cursor);
 }
 
 namespace {
@@ -1835,10 +1803,6 @@ unsigned PlatePlantMake() {
 // The popup, as the menu's Go Outside question: its first line (or two) the title, the rest the description, YES and NO,
 // the hand on cursor (0 Yes, 1 No).
 bool DrawYesNoPopup(const char *question, bool changed, int cursor) {
-    if (Mutated("gatherbubble")) {
-        return false;
-    }
-
     // The title: the first line; the description: the other lines, kept as they are broken (the modal's WrapText breaks at
     // each newline, so a question written in lines of like length reads evenly; Jep, 2026-10-28).
     std::string title, description;
@@ -1982,12 +1946,12 @@ COOP_LOCAL(g_death_text, "this copy's prompt boxes, windows and their text (pres
 int               g_death_drawn = 0;
 COOP_LOCAL(g_death_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
-void DrawDeathMenu(int local) {
+void DrawDeathMenu(coop::MaybePlayer local) {
     int         cursor = 0, gilda = 0, powders = 0;
     bool        grey = false, waits = false;
     const char *note = nullptr;
 
-    if (local == 0 || !DeathMenuView(local, &cursor, &grey, &waits, &note, &gilda, &powders)) {
+    if (local.none() || !DeathMenuView(local, &cursor, &grey, &waits, &note, &gilda, &powders)) {
         g_death_text.clear();
         g_death_drawn = 0;
         DrawDeathMenuRetailReset();
@@ -2023,7 +1987,7 @@ void DrawDeathMenu(int local) {
             std::string line = std::string(title) + "/" + lines;
 
             std::replace(line.begin(), line.end(), '\n', '/');
-            std::fprintf(stderr, "coop-deathmenu: laid out on this copy (player %d's screen): %s; Use Stand-in Powder.%s / Leave (1/2 the $) / %s%s\n", local,
+            std::fprintf(stderr, "coop-deathmenu: laid out on this copy (player %d's screen): %s; Use Stand-in Powder.%s / Leave (1/2 the $) / %s%s\n", local.n(),
                          line.c_str(), grey ? " (greyed)" : "", deathrules::kRowRequest, waits ? " (waits)" : "");
         }
         g_death_text = text;
@@ -2033,11 +1997,11 @@ void DrawDeathMenu(int local) {
     g_death_box.Draw(0x80);
     DrawRngLeave();
     if (g_death_drawn++ % 60 == 0) {
-        std::fprintf(stderr, "coop-deathmenu: drawn on player %d's screen, hand on row %d, %d frames\n", local, cursor, g_death_drawn);
+        std::fprintf(stderr, "coop-deathmenu: drawn on player %d's screen, hand on row %d, %d frames\n", local.n(), cursor, g_death_drawn);
     }
 }
 
-void DrawGatherQuestion(int local, bool call) {
+void DrawGatherQuestion(coop::MaybePlayer local, bool call) {
     // coop-gatepopup2 (Jep's 2026-10-28 log: apart her popup was laid out again every frame, its hand snapped back each time):
     // apart only the call's path draws (DrawCallQuestion), together only the prompts' (DrawUsePrompts); the other path, also
     // reached apart indoors, leaves the laid-out question alone.
@@ -2051,14 +2015,14 @@ void DrawGatherQuestion(int local, bool call) {
 
     // Together: the gate's question; apart: the other player's call (CoopWorldsCallQuestion), on this copy.
     if (!call && EdEventInfo.messages[1] != nullptr && CoopWorldsGatherQuestion(&asked, &asker, &map, &to, &gather, &cursor, &stage, &where)) {
-        if (local != 0 && local != asked) {
+        if (local.has() && local != coop::PlayerFromWire(asked)) {
             return; // the asker's copy waits in its box (DrawWaitingBox)
         }
 
         key = (((asker * 8 + map) * 128 + to) * 4 + gather) * 8 + (stage - 1) * 3 + where;
         GatherText(text, sizeof text, asker, gather, to); // (an item scene's: coop-samevote, the one question beside the game)
     } else if (call && EdEventInfo.messages[1] != nullptr && CoopWorldsCallQuestion(&asker, &map, &to, &floor, &cursor)) {
-        asked = local; // (coop-samevote: a call is drawn on the asked player's own copy, this one: any player 1-6, not the asker's other)
+        asked = coop::PlayerToWire(local); // (coop-samevote: a call is drawn on the asked player's own copy, this one: any player 1-6, not the asker's other)
         key = 0x100000 + ((asker * 8 + map) * 128 + to) * 128 + floor;
         if (int chara = -1, theirs = -1; CoopWorldsCallForce(&chara, &theirs)) { // coop-forcefloor
             DrawForceQuestion(asker, to, chara, theirs, cursor);
@@ -2068,7 +2032,7 @@ void DrawGatherQuestion(int local, bool call) {
     } else if (call == CoopWorldsApart() && CoopWorldsDoorQuestion(&asked, text, sizeof text, &cursor, &key)) {
         // coop-doorgate: a shut door's call, on the asked player's copy (together both copies step it; apart it came here and
         // is drawn with the call's, from the town's draw, indoors too).
-        if (local != 0 && local != asked) {
+        if (local.has() && local != coop::PlayerFromWire(asked)) {
             return;
         }
     }
@@ -2100,28 +2064,9 @@ void DrawGatherQuestion(int local, bool call) {
 
         if (g_gather_drawn++ % 60 == 0) {
             std::fprintf(stderr, "coop: %s drawn on this copy (player %d's screen) in the game's popup, hand on %s, %d frames\n",
-                         key >= 0x100000 ? "call question" : "gate question", local, cursor == 0 ? "Yes" : "No", g_gather_drawn);
+                         key >= 0x100000 ? "call question" : "gate question", local.n(), cursor == 0 ? "Yes" : "No", g_gather_drawn);
         }
 
-        // Test hook (coop-readyscreen, DC_COOP_TEST_READY_SHOT=DIR): a ready check's question, its 30th frame on the asked copy, to
-        // DIR/ready-question.png (in-process), once.
-        if (static const char *const ready_shot = TestEnv("DC_COOP_TEST_READY_SHOT"); ready_shot != nullptr && coop::ready::IsOpen() && g_gather_drawn == 30) {
-            COOP_LOCAL_FN(test) static char path[512];
-
-            std::snprintf(path, sizeof path, "%s/ready-question.png", ready_shot);
-            NetplayTestShot(path);
-        }
-
-        // Test hook (coop-callanchor, DC_COOP_TEST_CALL_SHOT=DIR): a call question's 20th frame written to DIR/call.png
-        // (in-process), once: apart the menu presses' clock (the link's) stands still, so DC_COOP_MENUSHOTS never comes.
-        static const char *const call_shot = TestEnv("DC_COOP_TEST_CALL_SHOT");
-
-        if (call_shot != nullptr && key >= 0x100000 && g_gather_drawn == 20) {
-            COOP_LOCAL_FN(test) static char path[512];
-
-            std::snprintf(path, sizeof path, "%s/call.png", call_shot);
-            NetplayTestShot(path);
-        }
         return;
     }
 
@@ -2142,7 +2087,7 @@ void DrawGatherQuestion(int local, bool call) {
         w.mes.cursor_y = 0;
         w.mes.text_rate = 0.0f;
         w.mes.MakeMesWin(0);
-        w.mes.auto_pos = local != 0 ? MES_POS_BOTTOM : asked == 1 ? MES_POS_BOTTOM_LEFT : MES_POS_BOTTOM_RIGHT;
+        w.mes.auto_pos = local.has() ? MES_POS_BOTTOM : asked == 1 ? MES_POS_BOTTOM_LEFT : MES_POS_BOTTOM_RIGHT;
         w.mes.AutoSet(at);
         DrawRngLeave();
         g_gather_key = key;
@@ -2157,7 +2102,7 @@ void DrawGatherQuestion(int local, bool call) {
 
     if (g_gather_drawn++ % 60 == 0) {
         std::fprintf(stderr, "coop: %s drawn on this copy (player %d's screen) in the game's window, hand on row %d (%s), %d frames\n",
-                     key >= 0x100000 ? "call question" : "gate question", local, cursor, cursor == 0 ? "yes" : "no", g_gather_drawn);
+                     key >= 0x100000 ? "call question" : "gate question", local.n(), cursor, cursor == 0 ? "yes" : "no", g_gather_drawn);
     }
 }
 
@@ -2234,7 +2179,7 @@ bool DrawReadyBox() {
         // story-arrival box. DC_COOP_MUTATE=ready_row_two_only (twin): player 2's alone, as before)
         const bool two_only = Mutated("ready_row_two_only");
 
-        if (member < 0 && mode == 2 && players[i] == (two_only ? 2 : coop::BesidePlayer().n())) { // (coop-onepath S5: BesidePlayer, was the pair partner) // (2: a town, as DrawEntranceOverlays reads 3 a floor)
+        if (member < 0 && mode == 2 && coop::PlayerFromWire(players[i]) == (two_only ? coop::FirstJoinerSeat() : coop::BesidePlayer())) { // (coop-onepath S5: BesidePlayer, was the pair partner) // (2: a town, as DrawEntranceOverlays reads 3 a floor)
             member = CoopTownPartnerMember();
         } else if (member < 0 && players[i] == 1) {
             member = mode == 2 || UserStatus == nullptr ? 0 : UserStatus->cur_chara; // (a town's walker is Toan)
@@ -2335,18 +2280,6 @@ bool DrawReadyBox() {
     }
     // Test hook (DC_COOP_TEST_READY_SHOT=DIR): the box's 30th frame written to DIR/ready-box.png (in-process), once; and as the
     // waiting box's (DC_COOP_TEST_WAIT_SHOT=DIR: DIR/waiting.png, x-door-gate refuse and cancel).
-    if (static const char *const shot = TestEnv("DC_COOP_TEST_READY_SHOT"); shot != nullptr && drawn == 30) {
-        COOP_LOCAL_FN(test) static char path[512];
-
-        std::snprintf(path, sizeof path, "%s/ready-box.png", shot);
-        NetplayTestShot(path);
-    }
-    if (static const char *const wait_shot = TestEnv("DC_COOP_TEST_WAIT_SHOT"); wait_shot != nullptr && drawn == 30) {
-        COOP_LOCAL_FN(test) static char path[512];
-
-        std::snprintf(path, sizeof path, "%s/waiting.png", wait_shot);
-        NetplayTestShot(path);
-    }
     return true;
 }
 
@@ -2390,97 +2323,8 @@ bool DrawWaitingBox() {
     DrawRngLeave();
 
     // Test hook (DC_COOP_TEST_WAIT_SHOT=DIR): its 30th frame written to DIR/waiting.png (in-process), once.
-    static const char *const shot_dir = TestEnv("DC_COOP_TEST_WAIT_SHOT");
     COOP_LOCAL_FN(test) static int               drawn = 0;
 
-    if (shot_dir != nullptr && ++drawn == 30) {
-        COOP_LOCAL_FN(test) static char path[512];
-
-        std::snprintf(path, sizeof path, "%s/waiting.png", shot_dir);
-        NetplayTestShot(path);
-    }
-    return true;
-}
-
-// coop-gatepopup test hook (DC_COOP_TEST_POPUP_TOUR=DIR[:FROM]): from this copy's town frame FROM (900 unset) on, every question
-// the popup asks, 40 frames each, its fit logged and one frame of each written to DIR/popup-NN.png (in-process): every door of
-// the table, the cave door, each town's Georama scene, the gathered gate's story and boss and the call (one- and two-digit floors).
-bool PopupTour() {
-    static const char *const spec = TestEnv("DC_COOP_TEST_POPUP_TOUR");
-    COOP_LOCAL_FN(test) static std::vector<std::string> questions;
-    COOP_LOCAL_FN(test) static int                      frame = 0, widest = 0, wrapped = 0;
-    COOP_LOCAL_FN(test) static bool                     done = false;
-
-    if (spec == nullptr || done) {
-        return false;
-    }
-
-    COOP_LOCAL_FN(test) static std::string dir = spec;
-    COOP_LOCAL_FN(test) static int         from = 900;
-
-    if (questions.empty()) {
-        if (const std::size_t colon = dir.rfind(':'); colon != std::string::npos && colon > 1) {
-            from = std::atoi(dir.c_str() + colon + 1);
-            dir.resize(colon);
-        }
-
-        char text[320], question[320];
-        auto add = [&]() {
-            QuestionHead(question, sizeof question, text);
-            questions.emplace_back(question);
-        };
-
-        for (int row = 0; row < CoopWorldsDoorRows(); row++) {
-            CoopWorldsDoorQuestionText(1, row, false, text, sizeof text);
-            add();
-        }
-        CoopWorldsDoorQuestionText(2, -1, true, text, sizeof text);
-        add();
-        for (int town = 0; town < 5; town++) {
-            CoopWorldsDoorQuestionText(2, -2 - town, false, text, sizeof text);
-            add();
-        }
-        for (int to : {4, 14}) {
-            GatherText(text, sizeof text, 1, 1, to);
-            add();
-            GatherText(text, sizeof text, 2, 2, to);
-            add();
-            CallText(text, sizeof text, 1, to);
-            add();
-        }
-    }
-
-    const int at = frame++ - from;
-
-    if (at < 0) {
-        return false;
-    }
-
-    const int n = at / 40;
-
-    if (n >= (int) questions.size()) {
-        done = true;
-        std::fprintf(stderr, "coop: popup tour done: %zu questions, widest %d of %d, %d wrapped\n", questions.size(), widest, kPopupWrap, wrapped);
-        std::fflush(stderr);
-        return false;
-    }
-
-    const char *question = questions[n].c_str();
-
-    if (at % 40 == 0) {
-        std::fprintf(stderr, "coop: popup tour %02d: %s\n", n, question);
-        const int fit = PopupFit(question);
-
-        widest = std::max(widest, fit);
-        wrapped += fit < 0 ? 1 : 0;
-    } else if (at % 40 == 20) {
-        COOP_LOCAL_FN(test) static char path[512];
-
-        std::snprintf(path, sizeof path, "%s/popup-%02d.png", dir.c_str(), n);
-        NetplayTestShot(path);
-    }
-
-    DrawYesNoPopup(question, at % 40 == 0, n % 2);
     return true;
 }
 
@@ -2490,7 +2334,6 @@ bool PopupTour() {
 // question (and the revive powder's) in the game's Yes/No popup on the asked player's copy, the hand where their pad put it
 // (coop_prompt StepPrompt); the asker's copy waits in the gate's kind of box, its Circle the cancel. Neither over that copy's
 // own menu (its question waits for it, StepPrompt). Couch (one screen): the question alone.
-// DC_COOP_MUTATE=swap_caption (twin): the old white caption line on the asked player's copy.
 namespace {
 
 dc::ui::DialogBox g_swap_box;
@@ -2522,24 +2365,6 @@ void CloseSwapBox() {
 }
 
 } // namespace
-
-// coop-swapcombo part 4 (DC_COOP_TEST_SWAP_SHOT=<path prefix>, tests): the popup's and the waiting box's 10th drawn frame to
-// <prefix>-question.png and <prefix>-box.png, once each, to compare the trade's look together and apart.
-void SwapShot(int drawn, const char *what) {
-    static const char *prefix = TestEnv("DC_COOP_TEST_SWAP_SHOT");
-    COOP_LOCAL_FN(test) static bool        taken[2] = {};
-    const int          k = what[0] == 'q' ? 0 : 1;
-
-    if (prefix == nullptr || taken[k] || drawn != 10) {
-        return;
-    }
-    taken[k] = true;
-    COOP_LOCAL_FN(test) static std::string path[2];
-
-    path[k] = std::string(prefix) + "-" + what + ".png";
-    NetplayTestShotRequest(path[k].c_str());
-    std::fprintf(stderr, "coop-test: swap %s frame asked for %s\n", what, path[k].c_str());
-}
 
 // coop-revive2: a reviver's Cross with no Revive Powder in its bag: "You have no Revive Powder." in the game's box on that player's
 // screen alone (couch: the one screen) for a few seconds, gone by itself. Draw only (coop_prompt's frames, presentation).
@@ -2588,7 +2413,7 @@ void DrawSwapQuestion() {
 
     DrawReviveNone(); // coop-revive2
     // (coop-swapcombo: apart each copy is its own player's, the trade across zones' popup or box)
-    const int  local = CoopWorldsPairApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself)
+    const coop::MaybePlayer local = CoopWorldsPairApart() ? coop::OwnPlayer() : coop::LinkPlayer(); // (coop-foldself)
 
     if (!PromptQuestion(&v)) {
         CloseSwapBox();
@@ -2602,20 +2427,9 @@ void DrawSwapQuestion() {
     SwapQuestionText(v, text, sizeof text);
 
     // The asked player's screen: the question (couch: the one screen).
-    if (local == 0 || local == v.asked) {
+    if (local.none() || local == coop::PlayerFromWire(v.asked)) {
         CloseSwapBox();
-        if (FullMenuOpenFor(v.asked) && !Mutated("swap_over_menu")) {
-            return;
-        }
-        if (Mutated("swap_caption")) {
-            dc::text::caption::LineStyle style;
-
-            style.status_font = true;
-            style.edge_width = 1.5f;
-            dc::text::caption::DrawLine(std::string(text) + "  Cross yes / Circle no", 320.0f, 330.0f, 10.0f, 1.0f, 560.0f, style, 1.0f, 1.0f, nullptr);
-            if (g_swap_drawn++ % 60 == 0) {
-                std::fprintf(stderr, "coop: swap question drawn on this copy (player %d's screen) as a caption line, %d frames\n", local, g_swap_drawn);
-            }
+        if (FullMenuOpenFor(v.asked)) {
             return;
         }
 
@@ -2629,16 +2443,15 @@ void DrawSwapQuestion() {
             std::replace(line.begin(), line.end(), '\n', '/');
             std::fprintf(stderr, "coop: swap question laid out for player %d's screen (the popup): %s\n", v.asked, line.c_str());
         }
-        SwapShot(g_swap_drawn, "question"); // coop-swapcombo part 4
         if (g_swap_drawn++ % 60 == 0) {
-            std::fprintf(stderr, "coop: swap question drawn on this copy (player %d's screen) %s, hand on %s, %d frames\n", local,
+            std::fprintf(stderr, "coop: swap question drawn on this copy (player %d's screen) %s, hand on %s, %d frames\n", local.n(),
                          drawn ? "in the game's popup" : "NOT DRAWN (no popup pictures)", v.cursor == 0 ? "Yes" : "No", g_swap_drawn);
         }
         return;
     }
 
     // The asker's screen: its box (the revive's asker lies down and is asked nothing, so it has none).
-    if (local != v.asker || v.revive || (FullMenuOpenFor(v.asker) && !Mutated("swap_over_menu"))) {
+    if (local != coop::PlayerFromWire(v.asker) || v.revive || FullMenuOpenFor(v.asker)) {
         CloseSwapBox();
         return;
     }
@@ -2658,22 +2471,18 @@ void DrawSwapQuestion() {
         g_swap_box.Configure(lines.empty() ? "" : lines[0], description, {});
         g_swap_box.Open(0);
         g_swap_waiting = v.asked;
-        std::fprintf(stderr, "coop: swap waiting box laid out on this copy (player %d): %s\n", local, wait);
+        std::fprintf(stderr, "coop: swap waiting box laid out on this copy (player %d): %s\n", local.n(), wait);
     }
     DimForQuestion();
     g_swap_box.Draw(0x80);
     DrawRngLeave();
-    SwapShot(g_swap_drawn, "box"); // coop-swapcombo part 4
     if (g_swap_drawn++ % 60 == 0) {
-        std::fprintf(stderr, "coop: swap waiting box drawn on this copy (player %d), %d frames\n", local, g_swap_drawn);
+        std::fprintf(stderr, "coop: swap waiting box drawn on this copy (player %d), %d frames\n", local.n(), g_swap_drawn);
     }
 }
 
 // coop-floorgate: the other player's call, apart (alone on a floor or in a town, where no co-op HUD draws the prompts).
 void DrawCallQuestion() {
-    if (CoopWorldsApart() && PopupTour()) { // (together DrawUsePrompts steps it)
-        return;
-    }
     if (CoopWorldsApart()) {
         // coop-callanchor (Jep's 2026-11-04 pack 8 playtest: P2's "Player 1 left the floor for the floor menu. Go with them?" came up
         // cut down the middle): alone on a floor this is reached from CoopDrawHud, inside the dungeon HUD's status anchor, so on a
@@ -2687,7 +2496,7 @@ void DrawCallQuestion() {
         }
 
         DrawWaitingBox(); // coop-gatepopup: the asker's box (apart)
-        DrawGatherQuestion(coop::LinkPlayer().n(), true);
+        DrawGatherQuestion(coop::LinkPlayer(), true);
         DrawSwapQuestion(); // coop-swapcombo part 2: a trade across zones, as together's
     }
 }
@@ -2695,7 +2504,7 @@ void DrawCallQuestion() {
 // coop-gatepopup2: at a dungeon's entrance floor menu the floor's HUD (CoopDrawHud) is not drawn, and with it neither the call's
 // boxes nor the notice: drawn here over the menu (coop_menu's MenuDrawPromptCover, late in the floor's frame), apart.
 void DrawEntranceOverlays() {
-    if (mode != 3 || BtGameModeFlag != BT_GAME_MODE_ENTRANCE_MENU || !CoopWorldsApart() || Mutated("entrance_overlays_off")) {
+    if (mode != 3 || BtGameModeFlag != BT_GAME_MODE_ENTRANCE_MENU || !CoopWorldsApart()) {
         return;
     }
     DrawCallQuestion();
@@ -2710,36 +2519,33 @@ void DrawEntranceOverlays() {
 }
 
 // The user's prompt, on that player's copy only (couch: both; his on the left, hers on the right), and its last line for a
-// while after. DC_COOP_MUTATE=promptboth draws them on both copies (a twin for the screens' check).
+// while after.
 void DrawUsePrompts() {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
-    if (PopupTour()) { // coop-gatepopup: a test's tour of the popup's questions
-        return;
-    }
     DrawWaitingBox(); // coop-gatepopup: the asker's box (together)
     DrawGatherQuestion(local, false); // coop-floorgate: the gate's question (together)
     DrawDeathMenu(local);             // coop-downrevive: this copy's player's death menu
 
-    for (int player = 1; player <= kMaxPlayers; player++) {
-        Prompt &p = g_prompts[player - 1];
+    for (const coop::PlayerNum player : coop::Players()) {
+        Prompt &p = g_prompts[player.slot()];
 
         if (p.kind == Kind::None && (p.note_ticks == 0 || p.note_mes < 0)) {
-            g_windows[player - 1].made = -1;
+            g_windows[player.slot()].made = -1;
         }
 
-        if ((p.kind == Kind::None && p.note_ticks == 0) || (local != 0 && local != player && !Mutated("promptboth")) ||
+        if ((p.kind == Kind::None && p.note_ticks == 0) || (local.has() && local != player) ||
             (p.kind == Kind::Gate && p.step == Step::Waiting)) {
             continue;
         }
 
         if ((p.kind == Kind::Chest || p.kind == Kind::Piero || p.kind == Kind::Message) && p.mes >= 0 && !Mutated("promptcaption")) {
-            PutWindow(g_windows[player - 1], p, player, local);
-            DrawWindow(g_windows[player - 1]);
+            PutWindow(g_windows[player.slot()], p, player, local);
+            DrawWindow(g_windows[player.slot()]);
 
-            if (g_drawn[player - 1]++ % 60 == 0) {
+            if (g_drawn[player.slot()]++ % 60 == 0) {
                 std::fprintf(stderr, "coop: %s prompt drawn on this copy (player %d's screen), message %d in the game's window, %d frames\n",
-                             PlayerNamed(player), local, p.mes, g_drawn[player - 1]); // (coop-foldprompt: players 3-6 by number)
+                             PlayerNamed(player), local.n(), p.mes, g_drawn[player.slot()]); // (coop-foldprompt: players 3-6 by number)
             }
 
             continue;
@@ -2751,7 +2557,7 @@ void DrawUsePrompts() {
         style.edge_width = 1.5f;
 
         static const spRGBA kBack = {0x08, 0x10, 0x48, 0x70};
-        const int           left = player == 1 ? 30 : 350;
+        const int           left = player.host() ? 30 : 350;
         constexpr int       kTop = 300;
         constexpr int       kWidth = 260;
         const float         centre = left + kWidth / 2.0f;
@@ -2761,16 +2567,16 @@ void DrawUsePrompts() {
 
             shown.mes = p.note_mes;
             shown.step = Step::Read;
-            PutWindow(g_windows[player - 1], shown, player, local);
-            DrawWindow(g_windows[player - 1]);
-            if (g_drawn[player - 1]++ % 60 == 0) {
+            PutWindow(g_windows[player.slot()], shown, player, local);
+            DrawWindow(g_windows[player.slot()]);
+            if (g_drawn[player.slot()]++ % 60 == 0) {
                 std::fprintf(stderr, "coop: %s note drawn on this copy (player %d's screen), message %d in the game's window, %d frames\n",
-                             PlayerNamed(player), local, p.note_mes, g_drawn[player - 1]);
+                             PlayerNamed(player), local.n(), p.note_mes, g_drawn[player.slot()]);
             }
             continue;
         }
 
-        if (p.kind == Kind::None && DrawTextInGameWindow(player - 1, player, local, p.note, 1, -1)) {
+        if (p.kind == Kind::None && DrawTextInGameWindow(player.slot(), player, local, p.note, 1, -1)) {
             continue;
         }
         if (p.kind != Kind::None) {
@@ -2782,7 +2588,7 @@ void DrawUsePrompts() {
             for (int i = 0; i < p.rows.size(); i++) {
                 text += std::string(text.empty() ? "" : "\n") + p.rows[i];
             }
-            if (DrawTextInGameWindow(player - 1, player, local, text, (int) p.head.size(), p.step == Step::Read ? -1 : ShownCursor(player, p))) {
+            if (DrawTextInGameWindow(player.slot(), player, local, text, (int) p.head.size(), p.step == Step::Read ? -1 : ShownCursor(player, p))) {
                 continue;
             }
         }
@@ -2791,8 +2597,8 @@ void DrawUsePrompts() {
             set2DSpriteC4(Vif1Packet, CRect_i_(left, kTop - 4, kWidth, 20), (spRGBA *) &kBack, (spRGBA *) &kBack, (spRGBA *) &kBack, (spRGBA *) &kBack);
             dc::text::caption::DrawLine(p.note, centre, (float) kTop, 8.0f, 1.0f, kWidth - 10.0f, style, 1.0f, 1.0f, nullptr);
             // coop-menucross: the note's draw, once a second (the menucross test's line)
-            if (CoopDebug() && g_drawn[player - 1]++ % 60 == 0) {
-                std::fprintf(stderr, "coop: %s note drawn on this copy (player %d's screen): %s\n", PlayerNamed(player), local, p.note);
+            if (CoopDebug() && g_drawn[player.slot()]++ % 60 == 0) {
+                std::fprintf(stderr, "coop: %s note drawn on this copy (player %d's screen): %s\n", PlayerNamed(player), local.n(), p.note);
             }
             continue;
         }
@@ -2825,9 +2631,9 @@ void DrawUsePrompts() {
         dc::text::caption::DrawLine(p.step == Step::Read ? "X next" : "X choose   O back", centre, y + 2.0f, 7.0f, 1.0f, kWidth - 10.0f, style, 0.8f, 1.0f,
                           nullptr);
 
-        if (g_drawn[player - 1]++ % 60 == 0) {
+        if (g_drawn[player.slot()]++ % 60 == 0) {
             std::fprintf(stderr, "coop: %s prompt drawn on this copy (player %d's screen), message %d, %d frames\n",
-                         PlayerNamed(player), local, p.mes, g_drawn[player - 1]);
+                         PlayerNamed(player), local.n(), p.mes, g_drawn[player.slot()]);
         }
     }
 }

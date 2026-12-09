@@ -143,13 +143,6 @@ struct LogTail {
 LogTail g_log;
 COOP_LOCAL(g_log, "this copy's scripted test input (a test's)");
 
-// DC_NETPLAY_MUTATE=anchor_hold_leak (input-anchors-tick~leak): the lines after an anchor on the hold's own frame and the
-// link's read ahead past it, as before the 2026-11-04 fix: a frame-0 line shows through the hold.
-bool HoldLeaks() {
-    static const bool leak = NetplayMutated("anchor_hold_leak");
-    return leak;
-}
-
 const char *Describe(const InputAnchor &anchor, std::string &text) {
     text = anchor.event ? "@event " + anchor.pattern : "@tick " + std::to_string(anchor.tick);
     return text.c_str();
@@ -229,7 +222,7 @@ bool CoopInputScriptParse(std::string_view text, InputScript &script, std::vecto
             anchors.push_back(std::move(anchor));
             // The lines after it start on the frame after its hold: the hold shows only the lines before it (a frame-0 line
             // at the hold's own frame was held, and read ahead by the link's delay, before the anchor happened).
-            base = HoldLeaks() ? last : last + 1;
+            base = last + 1;
             last = base;
             plain += '\n';
             continue;
@@ -278,13 +271,12 @@ void CoopInputAnchorsInstall(std::vector<InputAnchor> anchors) {
     g_log.lines.clear(); // (an event counts from the script's start)
     if (!g_anchors.empty()) {
         std::fprintf(stderr, "input anchor: %d in the script%s\n", static_cast<int>(g_anchors.size()),
-                     NetplayMutated("no_input_anchor") ? " (mutation no_input_anchor: read as plain frames)" : "");
+                     "");
     }
 }
 
 std::int64_t CoopInputAnchorsFrame(std::int64_t frame) {
-    static const bool off = NetplayMutated("no_input_anchor");
-    if (g_next >= g_anchors.size() || off) {
+    if (g_next >= g_anchors.size()) {
         return frame - g_held;
     }
     std::string text;
@@ -310,7 +302,7 @@ std::int64_t CoopInputAnchorsFrame(std::int64_t frame) {
         // Not reached yet: it runs on as it was, and the next anchor's event counts from here.
         bool waited = at >= anchor.frame; // (reached: held there, if only for this frame)
         if (waited) {
-            g_held = frame - (anchor.frame + (HoldLeaks() ? 0 : 1));
+            g_held = frame - (anchor.frame + 1);
             ++g_releases;
         }
         if (!anchor.event && g_log.opened) { // (a tick: the next event counts from now)
@@ -332,12 +324,11 @@ std::int64_t CoopInputAnchorsFrame(std::int64_t frame) {
 }
 
 int CoopInputAnchorsReleases() {
-    return HoldLeaks() ? 0 : g_releases;
+    return g_releases;
 }
 
 std::int64_t CoopInputAnchorsLimit() {
-    static const bool off = NetplayMutated("no_input_anchor");
-    if (g_next >= g_anchors.size() || off || HoldLeaks()) {
+    if (g_next >= g_anchors.size()) {
         return INT64_MAX;
     }
     return g_anchors[g_next].frame;

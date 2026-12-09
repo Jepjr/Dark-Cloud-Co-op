@@ -109,9 +109,9 @@ bool Presents(int player) {
 }
 
 bool TargetFor(int index, Target &out, bool openers = true) {
-    const int player = index + 1;
+    const int player = index + 1; // (Presents and PlayerDown: their int entries)
 
-    if (!coop::TargetPoseOf(coop::PlayerFromWire(player), out.position, out.heading, &out.since_attack, &out.chara, &out.globals)) {
+    if (!coop::TargetPoseOf(coop::PlayerAtSlot(index), out.position, out.heading, &out.since_attack, &out.chara, &out.globals)) {
         return false;
     }
     if (!openers && Presents(player)) {
@@ -563,12 +563,12 @@ void CMonstorUnit::MoveCheck2() {
     // coop-six wave 2d and R3 S3: and into every other player's body standing on the floor, by player (TargetPoseOf; it was slot 1
     // outside any scope, then the seats).
     for (const coop::PlayerNum player : coop::Players()) {
-        if (!(!stopped)) {
+        if (stopped) {
             break;
         }
         bool globals = true;
 
-        if (coop::TargetPoseOf(player, partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player.n())) {
+        if (coop::TargetPoseOf(player, partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player)) {
             stopped = StepsInto(self, position, next_position, displacement, partner_position);
         }
     }
@@ -671,10 +671,10 @@ void TargetOpcodeCheck() {
 }
 
 // coop-bots: where player (1 up) stands on this floor on this copy, as the monsters see it (false: no body here, or lying down).
-bool FloorPlayerPos(int player, float *out) {
+bool FloorPlayerPos(coop::MaybePlayer player, float *out) {
     Target target{};
 
-    if (player < 1 || player > kMaxPlayers || !TargetFor(player - 1, target)) {
+    if (!player.has() || !TargetFor(player.get().slot(), target)) {
         return false;
     }
     sceVu0CopyVector(out, target.position);

@@ -133,13 +133,12 @@ static int EntryPlayer(int entry) {
 // the end that frees the opener) runs here. Linked, the link's player. Unlinked (apart, or a host alone) the copy plays one
 // player, the game's player (the resident, CharaMain): NetplayLocalPlayer() is 0 there unless the copy records a catch-up
 // (g_solo), so on her copy gone ahead alone onto a floor (no recording) her own chest was taken for another player's: no
-// engine, the others' notice, and no end (she stayed posed in it). DC_COOP_MUTATE=opener_local_only (twin): the link's player
-// alone, as before.
+// engine, the others' notice, and no end (she stayed posed in it).
 bool OpenerHere(int opener) {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
-    if (local != 0 || Mutated("opener_local_only")) {
-        return local == EntryPlayer(opener);
+    if (local.has()) {
+        return local == coop::PlayerFromWire(EntryPlayer(opener)); // (the entry's player's number)
     }
     return opener == ActorNumber(0);
 }
@@ -290,13 +289,13 @@ void PoseBody(const Present &p) {
     BtActStatus.motion_no = p.kind == kPresentBig ? 0x2C : 0x2A;
 }
 
-void EndWorld(int player, std::int64_t tick) {
-    Present &p = g_present[player - 1];
+void EndWorld(coop::PlayerNum player, std::int64_t tick) {
+    Present &p = g_present[player.slot()];
 
     if (p.kind == kPresentNone) {
         return;
     }
-    if (player == 1) { // the game's player (players past 2 get theirs with their bodies)
+    if (player.host()) { // the game's player (players past 2 get theirs with their bodies)
         if (p.kind == kPresentAtla) {
             // retail's step 5: turned round (hers to the ball, Toan's -PI), the game's camera following again
             CharaMain.SetRotation(0.0f, PlayerAtlaEndTurn(), 0.0f);
@@ -335,7 +334,7 @@ void EndWorld(int player, std::int64_t tick) {
     if (p.kind != kPresentAtla) {
         OthersResidentChestEnd(player); // coop-v03pt2-chests (draw only, the others' copies; none started: nothing)
     }
-    std::fprintf(stderr, "coop-opener: player %d's %s ends at tick %lld after %d ticks\n", player,
+    std::fprintf(stderr, "coop-opener: player %d's %s ends at tick %lld after %d ticks\n", player.n(),
                  p.kind == kPresentAtla ? "Atla" : p.kind == kPresentBig ? "large chest" : "small chest",
                  (long long) tick, (int) p.ticks);
     p = Present{};
@@ -371,15 +370,16 @@ void OthersNotice(int player) {
 
 // kCmdPresent: a = the kind that ended, b = the player (1 up). Linked, a copy speaks for its own player alone.
 void ApplyEnd(int sender, const NetCommand &command, std::int64_t tick) {
-    const int player = command.b;
+    const int               player = command.b; // (the wire's; printed)
+    const coop::MaybePlayer who = coop::PlayerFromWire(player);
 
-    if (player < 1 || player > kMaxPlayers || (NetplayLinkUp() && EntryPlayer(player) != sender)) { // (coop-chestarrive: the entry's player's own)
+    if (!who.has() || (NetplayLinkUp() && coop::PlayerFromWire(EntryPlayer(player)) != coop::PlayerFromWire(sender))) { // (coop-chestarrive: the entry's player's own)
         std::fprintf(stderr, "coop-opener: end for player %d from player %d refused at tick %lld\n", player, sender, (long long) tick);
         return;
     }
-    if (g_present[player - 1].kind != command.a) {
+    if (g_present[who.get().slot()].kind != command.a) {
         std::fprintf(stderr, "coop-opener: end of kind %d for player %d, who has %d, at tick %lld (ignored)\n", (int) command.a, player,
-                     (int) g_present[player - 1].kind, (long long) tick);
+                     (int) g_present[who.get().slot()].kind, (long long) tick);
         return;
     }
     if (command.c == kPresentMes) {
@@ -387,7 +387,7 @@ void ApplyEnd(int sender, const NetCommand &command, std::int64_t tick) {
         OthersNotice(player);
         return;
     }
-    EndWorld(player, tick);
+    EndWorld(who.get(), tick);
 }
 
 // What the engine's step may write of the world, kept and put back after it (the recipe keeps the rest off: the item, the body).
@@ -460,20 +460,13 @@ static bool EngineAgreedPad(int player, InputPadState &out) {
 
 // coop-bigchestp2: unlinked (apart, a host alone) the copy has no agreed pads (NetplayPlayerPad false: a zero pad, so her
 // engine never saw her Cross on its message and never ended). There the game's pad is the copy's own player's, as in retail:
-// the engine reads it as it is. DC_COOP_MUTATE=opener_pad_link_only (twin): the agreed pad alone, as before.
+// the engine reads it as it is.
 void PadIn(Engine &e, int player) {
     InputPadState now{};
 
     if (!EngineAgreedPad(player, now)) {
-        if (!Mutated("opener_pad_link_only")) {
-            e.pad = GamePad;
-            return;
-        }
-        if (!e.zero_pad) {
-            e.zero_pad = true;
-            std::fprintf(stderr, "coop-opener: player %d's engine pad unlinked is the agreed pad: none, a zero pad (opener_pad_link_only)\n",
-                         player);
-        }
+        e.pad = GamePad;
+        return;
     }
 
     PAD_DATA *data = reinterpret_cast<PAD_DATA *>(&e.pad);
@@ -695,9 +688,9 @@ void EngineTick(int player) {
 // retail's presentation task (BOX_*_LOOP, ATRA_GET_LOOP) until his Cross on its message, which a join's take waits out (3
 // minutes, then the replay from tick 0); on the local path the world stays at play, the set carries present[n] and the joiner
 // lands at once beside his posed body (opt7-design.md, "host alone"). Alone the path is the same: his engine's end command
-// applies at once. DC_COOP_MUTATE=present_alone_retail (twin): linked only, as before.
+// applies at once.
 bool PresentLocalOn() {
-    const bool session = NetplayPartnerLinked() || (NetplayConfigured() && !Mutated("present_alone_retail"));
+    const bool session = NetplayPartnerLinked() || NetplayConfigured();
 
     return Enabled() && MenusOn() && session && !Mutated("present_lockstep");
 }
@@ -731,7 +724,7 @@ static bool StartAtla(int player, int active) {
         float     turn = 0.0f;
         BodyScope opener(BodySlotOf(player)); // (R3 lane D, Jep 11-28: the opener's body, as the caller's Interact scope named it)
 
-        PartnerPresentAtla(index, coop::LinkPlayer().n() != player, &turn);
+        PartnerPresentAtla(index, coop::LinkPlayer() != coop::PlayerFromWire(player), &turn);
         p.turn = turn;
         p.posed = 1;
         std::fprintf(stderr, "coop-opener: player %d takes Atla %d (ball %d) at tick %lld: posed %d\n", player, p.item, index,
@@ -783,7 +776,7 @@ static bool StartAtla(int player, int active) {
 // pose per body slot (coop_interact g_atla_poses). DC_COOP_MUTATE=atla_p2_only (twin): players 3-6's Atlas on the old path (TakeAtla).
 // DC_COOP_MUTATE=present_p2_only (twin): players 1 and 2 alone, as before.
 static bool PresentRunsFor(int player, int active) {
-    if (player == 1 || player == 2) { // sixlint: players 1 and 2 always have a copy (the pair's, or this one unlinked); 3-6 their star copy
+    if (const coop::MaybePlayer who = coop::PlayerFromWire(player); who == coop::kHost || who == coop::FirstJoinerSeat()) { // (pair rule: players 1 and 2 always have a copy (the pair's, or this one unlinked); 3-6 their star copy
         return true;
     }
     return player >= 3 && player <= kMaxPlayers && NetplayCopyPlays(coop::PlayerFromWire(player)) && !Mutated("present_p2_only") &&
@@ -869,7 +862,7 @@ bool PresentStartFor(int player, int active) {
     if (!resident) {
         BodyScope opener(BodySlotOf(player)); // (R3 lane D: the opener's body, as the caller's Interact scope named it)
 
-        PartnerPresentChest(entry, big, p.item, p.refusal == 0, coop::LinkPlayer().n() != player);
+        PartnerPresentChest(entry, big, p.item, p.refusal == 0, coop::LinkPlayer() != coop::PlayerFromWire(player));
     } else if (p.refusal == 0 && !OpenerHere(player)) { // coop-v03pt2-chests: the game's player's glow and item on the others' copies
         OthersResidentChestStart(player, entry, big, p.item);
     }
@@ -1476,7 +1469,7 @@ PresentScreenIn::~PresentScreenIn() {
 PresentSetScope::PresentSetScope(bool take) : take_(take) {
     const Engine &e = g_opener_engine;
 
-    if (e.player == 0 || e.done || (!take && Mutated("present_screen_lost")) || g_engine_screen.made) { // (coop-tripwires3: own screen)
+    if (e.player == 0 || e.done || g_engine_screen.made) { // (coop-tripwires3: own screen)
         return;
     }
     ScreenSave(g_screen_kept);
@@ -1529,10 +1522,10 @@ void PresentFloorEnded() {
     if (mode != GAME_MODE_DUNGEON || NowDngMap == nullptr || Mutated("present_floor_kept")) {
         return;
     }
-    for (int player = 1; player <= kMaxPlayers; player++) {
-        if (g_present[player - 1].kind != kPresentNone) {
-            std::fprintf(stderr, "coop-opener: player %d's %s still presenting as the floor ends: ended with it\n", player,
-                         g_present[player - 1].kind == kPresentAtla ? "Atla" : "chest");
+    for (const coop::PlayerNum player : coop::Players()) {
+        if (g_present[player.slot()].kind != kPresentNone) {
+            std::fprintf(stderr, "coop-opener: player %d's %s still presenting as the floor ends: ended with it\n", player.n(),
+                         g_present[player.slot()].kind == kPresentAtla ? "Atla" : "chest");
             EndWorld(player, NetplayLinkTick());
         }
     }
@@ -1547,12 +1540,14 @@ void PresentFloorEnded() {
 // alike (netplay_hold.cpp ReleaseGoneMember); a session's reset (player 1 gone: the session over) ends what each copy drew of the others'
 // before it clears them. DC_COOP_MUTATE=present_gone_kept (twin): kept, as before.
 void PresentPlayerGone(int player, const char *why) {
-    if (player < 1 || player > kMaxPlayers || g_present[player - 1].kind == kPresentNone || Mutated("present_gone_kept")) {
+    const coop::MaybePlayer who = coop::PlayerFromWire(player); // (the going's player: netplay_hold's number)
+
+    if (!who.has() || g_present[who.get().slot()].kind == kPresentNone || Mutated("present_gone_kept")) {
         return;
     }
     std::fprintf(stderr, "coop-opener: player %d is gone (%s) with their %s still presenting: ended on this copy at link tick %lld\n", player, why,
-                 g_present[player - 1].kind == kPresentAtla ? "Atla" : "chest", (long long) NetplayLinkTick());
-    EndWorld(player, NetplayLinkTick());
+                 g_present[who.get().slot()].kind == kPresentAtla ? "Atla" : "chest", (long long) NetplayLinkTick());
+    EndWorld(who.get(), NetplayLinkTick());
 }
 
 void PresentPlayerGone(PlayerNum player, const char *why) {
@@ -1684,12 +1679,12 @@ void PresentRolesSwap(PlayerNum to) {
 
 void PresentResetForSession() {
     EngineClear("session reset");
-    for (int player = 1; player <= kMaxPlayers; player++) {
-        if (g_present[player - 1].kind != kPresentNone && !Mutated("present_gone_kept")) {
+    for (const coop::PlayerNum player : coop::Players()) {
+        if (g_present[player.slot()].kind != kPresentNone && !Mutated("present_gone_kept")) {
             OthersAtlaFxEnd(player);        // (what this copy drew of it: draw only, no world left to end)
             OthersResidentChestEnd(player);
         }
-        g_present[player - 1] = Present{};
+        g_present[player.slot()] = Present{};
     }
 }
 

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "coop/netplay_peer.hpp" // coop-peerargs: PeerIx
 #include "coop/game_ns.hpp"
+
+#include "coop/coop_bits.hpp" // coop-v04-flagbits: COOP_BITS_APART
 
 #include <cstdint>
 #include <string>
@@ -14,6 +17,16 @@
 constexpr std::uint32_t kNetplayHelloMagic = 0x44434849; // "IHCD"
 
 #pragma pack(push, 1)
+// coop-v04-flagbits: the bits of a Hello's story_gather byte (its shared settings), one block with its check (coop_bits.hpp). Bits 1, 3
+// and 4 are retired (coop-gatherpicker, coopoptions) and free.
+enum : std::uint8_t {
+    kHelloMemberSpotsAny = 1,   // G15: game.coop_member_spots_any
+    kHelloFishingOwn = 4,       // coop-eventslots: not game.coop_fishing_shared
+    kHelloSwapSameZone = 32,    // trade3: game.coop_swap_same_zone
+    kHelloFastTransitions = 64, // coop-transitions: game.coop_fast_transitions
+    kHelloReviveAnywhere = 128, // coop-downrevive: game.coop_revive_anywhere
+};
+COOP_BITS_APART("a Hello's story_gather", kHelloMemberSpotsAny, kHelloFishingOwn, kHelloSwapSameZone, kHelloFastTransitions, kHelloReviveAnywhere);
 struct NetplayHello {
     std::uint32_t magic;
     std::uint32_t player;
@@ -68,7 +81,9 @@ struct NetplayHello {
     std::uint8_t  fast_messages;
     std::uint8_t  clock;
     std::uint8_t  fast_time;
-    std::int32_t  map;
+    // coop-onemove (was game.map's, retired: always 0; same size and place): this copy's game-wide run tuning (coop::OwnRunScale, a scale on
+    // retail's run, 1.0 untouched). Every copy moves every player by it, so two copies whose differ are refused (NetplayHelloCompare).
+    float         run_tuning;
     std::uint8_t  enemy_damage;
     std::uint8_t  player_damage;
     std::uint8_t  own_bags; // (retired by coopoptions: always 0, every player's bag their own)
@@ -109,6 +124,12 @@ struct NetplayHello {
     // coop-stayer36b (step 3): the host's pair partner (2-6) in the Hello it links with, a pair's joiner and a star joiner alike: every copy
     // steps the same player's body as the pair's (NetplayPairPartner). 0 in every other Hello.
     std::uint8_t  pair_partner;
+    // coop-v04-firsttick: the round trip before tick 0. Each Hello sent says when (hello_ms: this copy's link clock, 1 up; 0 none) and
+    // echoes the other copy's last Hello heard (echo_ms, 0 none) with how long it was held here (echo_hold_ms): the Hello that brings the
+    // echo back gives a trip (Peer::hello_rtt_ms) before any tick packet. Set by LinkSend alone, never by NetplayHelloMake.
+    std::uint32_t hello_ms;
+    std::uint32_t echo_ms;
+    std::uint16_t echo_hold_ms;
 };
 #pragma pack(pop)
 
@@ -129,6 +150,8 @@ bool NetplayHelloSameBuild(const NetplayHello &mine, const NetplayHello &theirs)
 // the data's languages.json: 1 NTSC 1.02, 2 PAL, 0 another or none. Two copies link only when both are NTSC 1.02.
 std::uint8_t NetplayHelloRegion();
 bool         NetplayHelloRegionsLink(const NetplayHello &mine, const NetplayHello &theirs);
+// coop-onemove: the two copies run the game's movement alike (the run tuning their Hellos carry); else refused, never adopted.
+bool         NetplayHelloSameRun(const NetplayHello &mine, const NetplayHello &theirs);
 
 // coop-buildid: once at the link's start, this copy's version, its id and its exe's SHA-256 (AGENTS rule 5: a run names the
 // build it ran).

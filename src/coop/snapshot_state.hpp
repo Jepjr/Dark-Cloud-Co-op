@@ -118,6 +118,8 @@ bool SnapshotStatePlace(const void *pointer, std::uint32_t &name, std::uint64_t 
 void SnapshotStatePlaceNewSum();
 // Whether a pointer is in this executable's image (its code, constants or globals).
 bool SnapshotInImage(const void *pointer);
+// v04-addrcheck: whether a pointer is in this copy's image or one of the state set's arenas.
+bool SnapshotImageOrArena(const void *pointer);
 
 // coop-joinfix (tests, DC_NETPLAY_TEST_FOREIGN_CLUT): a fresh buffer of size bytes within 1 GB of close_to and outside the state
 // set, as the host's heap buffer of item 37b was; nullptr when none could be had (not Windows, or no free range).

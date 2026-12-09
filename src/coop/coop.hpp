@@ -2,6 +2,7 @@
 
 #include "coop/game_ns.hpp"
 
+#include "coop/player_no.hpp"
 #include <string> // coop-warmreset: CoopJobLeftovers
 
 // Couch co-op (game.coop, off by default): on a dungeon floor, the second controller plays a second
@@ -58,7 +59,7 @@ int CoopViewBlack(int *his);
 
 // coop-fpvisible: whether this copy draws the game's player (Toan, or whoever he plays) on the floor and its map
 // arrow. As the game has it (BtActStatus.player_visible, shared state), except on player 2's linked copy while player 1
-// looks in first person: her screen is hers, so he stays in it. Draw-only. DC_COOP_MUTATE=fp_hidden hides him (twin).
+// looks in first person: her screen is hers, so he stays in it. Draw-only.
 bool CoopPlayerShown();
 bool CoopPartnerEyeDrawn(); // coop-p2actions: this copy's draw is from player 2's first-person view (her body left out)
 // Draws him (Draw_MainUnit, which tests player_visible as well) when CoopPlayerShown, and notes where on screen.
@@ -125,9 +126,6 @@ void CoopDrawShots();
 // stands, the way it last moved, ticks since its last swing and which character it is. Any out
 // pointer but the first may be null.
 bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_attack, int *out_chara);
-
-// WS5 (DC_COOP_TEST_FRAME_WATCH=<ms>, coop_crashlog.cpp): a frame was drawn; armed: sample the game thread when the next is late.
-void CoopFrameBeat(bool armed, long long link_tick);
 
 // coop-standwitness (DC_TEST_STAND_WITNESS=<ms>, coop_crashlog.cpp): once, two threads that say this process's stands of ms or more
 // (the machine's, not the game's), with their wall-clock end.
@@ -219,6 +217,13 @@ int TestEnvInt(const char *name, int fallback);
 int TestJoinerPlayer();
 // A test spec's player number at this run's seats: 2 (the joiner's old number) is TestJoinerPlayer(), any other as it is.
 int TestSeatOf(int named);
+namespace coop {
+// A test spec's player number (an env setting) as a player at this run's seats (TestSeatOf): nobody unless 1-6. The one way a test's
+// number becomes a player (sixlint counts it, from_test).
+MaybePlayer TestSeatPlayer(int named);
+// A player a test spec names by number, as written (no seat swap: the spec's own player, nobody unless 1-6).
+MaybePlayer TestNamedPlayer(int named);
+} // namespace coop
 // Whether this copy is the test's joiner (TestJoinerPlayer): a two-copy row's copy B, at its seat (its old "player 2's copy").
 bool TestJoinerCopy();
 // A switch naming a player by number, read at this run's seats (TestSeatOf of TestEnvInt).

@@ -62,8 +62,6 @@ struct Window {
 struct Perf {
     bool              read_period = false;
     std::int64_t      period = 0;
-    bool              read_twin = false;
-    bool              twin = false;
     std::int64_t      total = 0;
     bool              started = false;
     Clock::time_point window_start;
@@ -98,17 +96,6 @@ std::int64_t Period() {
         return g_perf.period;
     }
     return ClockUnbounded() ? 0 : 3600;
-}
-
-bool Twin() {
-    if (!g_perf.read_twin) {
-        g_perf.read_twin = true;
-        g_perf.twin = TestEnvOn("DC_PERF_TWIN");
-        if (g_perf.twin) {
-            std::fprintf(stderr, "tick-stats: DC_PERF_TWIN: late ticks are dropped (the old MGFlip wait)\n");
-        }
-    }
-    return g_perf.twin;
 }
 
 // The tick time at or under which a share p of the window's ticks fall: the upper edge of its bucket.
@@ -168,10 +155,23 @@ void Report(Clock::time_point now) {
 
 } // namespace
 
+// root1 step 0: every co-op step's time so far (CoopPerfStepMsSoFar), never reset.
+double g_step_ms_so_far = 0.0;
+COOP_LOCAL(g_step_ms_so_far, "this copy's pace and timings (perf)");
+
 CoopPerfScope::CoopPerfScope(CoopPerfPart part) : part_(part), start_(Clock::now().time_since_epoch().count()) {}
 
 CoopPerfScope::~CoopPerfScope() {
-    g_perf.window.coop[part_] += Ms(Clock::now() - Clock::time_point(Clock::duration(start_)));
+    const double ms = Ms(Clock::now() - Clock::time_point(Clock::duration(start_)));
+
+    g_perf.window.coop[part_] += ms;
+    if (part_ == kCoopPerfStep) {
+        g_step_ms_so_far += ms;
+    }
+}
+
+double CoopPerfStepMsSoFar() {
+    return g_step_ms_so_far;
 }
 
 // coop-rephase (Jep's pack 8 playtest, 2026-11-04: FPS well under the monitor's in co-op, the partner's running choppy): a
@@ -235,74 +235,13 @@ static void Rephase(double waited) {
     g_perf.window.rephased++;
 }
 
-// Test hook (net-rephase-rule): DC_PERF_TEST_REPHASE_RULE=1 feeds RephaseDue planted waits once, at the first NetplayTick, and
-// says on which call each moved: a steady wait (5 ms every call), a gap under a tick (5 ms on every third call), one hitch
-// (one 270 ms call among quiet ones) and quiet (0.2 ms every call).
-static void TestRephaseRule() {
-    COOP_LOCAL_FN(test) static bool done = false;
-    if (done || !TestEnvOn("DC_PERF_TEST_REPHASE_RULE")) {
-        return;
-    }
-    done = true;
-    auto run = [](auto wait_of) {
-        RephaseState st;
-        for (int i = 0; i < 90; i++) {
-            if (RephaseDue(st, wait_of(i))) {
-                return i + 1;
-            }
-        }
-        return 0;
-    };
-    int steady = run([](int) { return 5.0; });
-    int third = run([](int i) { return i % 3 == 0 ? 5.0 : 0.2; });
-    int hitch = run([](int i) { return i == 10 ? 270.0 : 0.2; });
-    int quiet = run([](int) { return 0.2; });
-    std::fprintf(stderr, "tick-stats: test: rephase rule: steady %d, third %d, hitch %d, quiet %d (the call that moved, 0 none)\n",
-                 steady, third, hitch, quiet);
-}
-
-// Test hook (net-phase): DC_NETPLAY_TEST_PHASE_MS=N moves this copy's clock N ms later once, on its 300th linked tick, as a
-// catch-up join's end leaves a joiner behind the host.
-static void TestPhaseHit() {
-    static const int ms = TestEnvInt("DC_NETPLAY_TEST_PHASE_MS", 0);
-    COOP_LOCAL_FN(test) static int       linked = 0;
-
-    if (ms <= 0 || !NetplayLinkUp() || ++linked != 300) {
-        return;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
-    ClockSetTickRate(ClockTickRate());
-    std::fprintf(stderr, "tick-stats: test: this copy's clock moved %d ms later\n", ms);
-}
-
 // Test hook (x-apart-fps; DC_PERF_TEST_WINDOW_APART=N): N ticks after the link went down (it was up first), the tick-stats window starts
 // again, once, at that tick's end, so the window a test reads is the copy's play apart alone, not the fixture's load and the split
 // before it (a whole window sooner: about 10 s a row).
 bool g_window_restart = false;
 COOP_LOCAL(g_window_restart, "this copy's pace and timings (perf)");
 
-static void TestWindowApart() {
-    static const int n = TestEnvInt("DC_PERF_TEST_WINDOW_APART", 0);
-    COOP_LOCAL_FN(test) static bool      was_up = false;
-    COOP_LOCAL_FN(test) static bool      done = false;
-    COOP_LOCAL_FN(test) static int       apart = 0;
-
-    if (n <= 0 || done) {
-        return;
-    }
-    if (NetplayLinkUp()) {
-        was_up = true;
-        apart = 0;
-    } else if (was_up && ++apart >= n) {
-        done = true;
-        g_window_restart = true;
-    }
-}
-
 void CoopPerfNetplayTick() {
-    TestRephaseRule();
-    TestPhaseHit();
-    TestWindowApart();
     Clock::time_point start = Clock::now();
     NetplayTick();
     double waited = Ms(Clock::now() - start);
@@ -366,7 +305,7 @@ bool CoopPerfCatchingUp() {
     if (NetplayStateSetDue()) { // coop-firsttick: the frame that took a state set's last part skips its wait (netplay.cpp)
         return true;
     }
-    if (ClockUnbounded() || !g_perf.started || Twin()) {
+    if (ClockUnbounded() || !g_perf.started) {
         return false;
     }
     // The boundaries passed since the last tick ended: from one on, this tick is late.
@@ -407,12 +346,9 @@ void CoopPerfFlipEnd() {
     w.net += g_perf.tick_net;
     w.flip += flip;
     if (!ClockUnbounded()) {
-        // This tick takes one boundary; each more is owed, each fewer pays one back. The twin owes
-        // nothing: the boundaries are gone.
+        // This tick takes one boundary; each more is owed, each fewer pays one back.
         std::int64_t extra = count - g_perf.flip_count - 1;
-        if (Twin()) {
-            w.dropped += std::max<std::int64_t>(0, extra);
-        } else if (g_perf.owed + extra > kMaxOwed) {
+        if (g_perf.owed + extra > kMaxOwed) {
             w.dropped += g_perf.owed + extra;
             g_perf.owed = 0;
         } else {
@@ -457,7 +393,7 @@ void CoopPerfFlipEnd() {
         g_perf.window_start = now;
         NetplayTickPartsWindow(0); // (its parts from here too)
         std::fprintf(stderr, "tick-stats: test: the window starts again at tick %lld, %d ticks after the link went down\n",
-                     static_cast<long long>(g_perf.total), TestEnvInt("DC_PERF_TEST_WINDOW_APART", 0));
+                     static_cast<long long>(g_perf.total), 0);
         return;
     }
     // Not while a joiner replays the host's pads: the line's write to a redirected stderr stalls the next tick by

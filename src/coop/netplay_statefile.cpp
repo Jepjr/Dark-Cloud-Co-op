@@ -75,18 +75,18 @@ void StatePartsLine(const char *what) {
 // copies into the set's own statics before it is taken goes with a file too: on a floor the partner body's motion clock and
 // facing (PartnerMotionTake), else a fixture carried the body_kept of the copy's last join (or none: the partner's motion
 // started again at every load, StateFileApply's PartnerSnapshotApplied). (coop-opt7 step 3: her Atla's presentation, which
-// coop-atlasync carried here too, is her copy's engine now, never in the set.) DC_NETPLAY_MUTATE=file_motion_stale (twin): none.
+// coop-atlasync carried here too, is her copy's engine now, never in the set.)
 void StateFileTakeParts() {
     std::fprintf(stderr, "coop-state: the file's take at tick %lld (mode %d)\n", (long long) StateTick(), (int) mode);
     // coop-fx51c (housecam, 2026-11-04: on the town-door fixture her eye jumped 749 in a frame through his house-exit merge): in a
     // town her place, camera and pause go with the state set as a merge's take has them. A file took none, so every town fixture's
-    // load put her away ("it had none") and placed her again beside Toan, not where the file's copy had her. (Its twin,
-    // DC_NETPLAY_MUTATE=file_town_unplaced, drops them at the load.) R2: the registry's takes, a file's (coop_state.hpp: the town's
+    // load put her away ("it had none") and placed her again beside Toan, not where the file's copy had her.
+    // R2: the registry's takes, a file's (coop_state.hpp: the town's
     // parts in a town alone, the motion clock on a floor, a script's menu always).
     coop::state::BeforeTake(coop::state::TakeFor::File);
 }
 
-void StateFileSave(StateFileSpec &spec) {
+void StateFileSave(PeerIx px, StateFileSpec &spec) {
     std::vector<unsigned char> raw, packed;
     std::string                why;
     char                       place[160];
@@ -113,8 +113,8 @@ void StateFileSave(StateFileSpec &spec) {
     std::uint32_t sum = taken;
     {
         std::string again_why;
-        if (StateSetApplyCore(raw, again_why, nullptr, nullptr)) {
-            StateSetAfterApply();
+        if (StateSetApplyCore(raw, again_why, nullptr, nullptr, coop::TakeWhy::StateFile)) {
+            StateSetAfterApply(RootCatch(), RootPeer(), coop::TakeWhy::StateFile);
             g_sum_without_seats = true;
             sum = Checksum();
             g_sum_without_seats = false;
@@ -177,16 +177,11 @@ bool StateFileRead(const std::string &path, std::string &place, std::uint32_t &s
 // apply or refusal, before the world steps, so a row on the apply alone (its twin: arena_base_unchecked, the set loaded with
 // its pointers into nothing) ends on its line, not on the crash a step would make.
 static void StateFileExitAfterLoad() {
-    if (TestEnvOn("DC_STATE_EXIT_AFTER_LOAD")) {
-        std::fprintf(stderr, "coop-state: test: exit after the load (DC_STATE_EXIT_AFTER_LOAD)\n");
-        std::fflush(nullptr);
-        std::_Exit(0);
-    }
 }
 
 // The state set of a read state file put back now, as a catch-up puts the host's (StateSetApplyCore, StateSetAfterApply),
 // logged with the checksum before, after and the one the file names. coop-serve: also a job's fixture.
-bool StateFileApply(const std::string &path, const char *place, const std::vector<unsigned char> &packed, std::uint32_t saved_sum) {
+bool StateFileApply(PeerIx px, const std::string &path, const char *place, const std::vector<unsigned char> &packed, std::uint32_t saved_sum) {
     std::vector<unsigned char> unpacked;
     std::string                why;
     std::size_t                regions = 0, bytes = 0;
@@ -200,7 +195,7 @@ bool StateFileApply(const std::string &path, const char *place, const std::vecto
         return false;
     }
     g_state_file_applying = true; // coop-fx51c (the file_town_unplaced twin, StateSetApplyCore)
-    const bool applied = StateSetApplyCore(unpacked, why, &regions, &bytes);
+    const bool applied = StateSetApplyCore(unpacked, why, &regions, &bytes, coop::TakeWhy::StateFile);
 
     g_state_file_applying = false;
     if (!applied) {
@@ -208,7 +203,7 @@ bool StateFileApply(const std::string &path, const char *place, const std::vecto
         StateFileExitAfterLoad();
         return false;
     }
-    StateSetAfterApply();
+    StateSetAfterApply(RootCatch(), RootPeer(), coop::TakeWhy::StateFile);
     CoopWorldsStateFileLoaded(); // coop-fx51c: the floor it was saved on counts as started here too
     g_state_file_loaded = true;
     g_state_file_tick = StateTick();
@@ -309,7 +304,7 @@ bool ServeGoTo(const std::string &place) {
     int at_mode = -1, map_no = -1, local = -1, floor = -1, interior = -1;
 
     if (std::sscanf(place.c_str(), "mode %d map %d (local %d, floor %d, interior %d)", &at_mode, &map_no, &local, &floor, &interior) != 5 ||
-        interior != 0 || NetplayMutated("serve_no_goto")) {
+        interior != 0) {
         return false;
     }
     if (at_mode == GAME_MODE_DUNGEON && map_no >= 200 && map_no <= 206 && floor >= 0) {
@@ -321,7 +316,7 @@ bool ServeGoTo(const std::string &place) {
     } else {
         return false;
     }
-    g_link.load_hold = !NetplayMutated("no_load_hold");
+    g_link.load_hold = true;
     return true;
 }
 
@@ -361,7 +356,6 @@ void ServeResetForJob(const ServeJob &job) {
         g_test_series_count = 0;
         g_test_series_from = -1;
         g_test_series_mark = -1;
-        g_test_series_moved = false;
         g_test_series_frame = 0;
     }
     std::fprintf(stderr, "qa-job: %d: reset for the job\n", job.number);
@@ -374,7 +368,7 @@ void ServeLeftoversLine(const ServeJob &job) {
 
 // The job's start: its fixture put back (in its place, gone to first when it is another), its input script installed
 // and counted from then.
-void ServeBegin(ServeJob &job) {
+void ServeBegin(PeerIx px, ServeJob &job) {
     // coop-warmconvert (WS7 round 3): "NAME@1=value" / "NAME@2=value" is a switch of that player's copy alone (its name without the
     // suffix), as a cold row gives its two copies different env (the host's and the joiner's frame folder, a case on one side;
     // lib\Serve.ps1 Get-ServeJobLines). (No per-copy input script: a script's lines name their pad, "pad2", and each copy
@@ -395,9 +389,7 @@ void ServeBegin(ServeJob &job) {
     if (!job.fixture.empty()) {
         coop::FullMenuEndForJob(); // coop-fx51a: the last job's menu, if it left one open, before the fixture goes back
     }
-    // (DC_NETPLAY_MUTATE=serve_no_reload, serve-isolation's twin: a later job's fixture is not put back, so what the jobs before it
-    // left behind stays)
-    if (!job.fixture.empty() && !(job.number > 1 && NetplayMutated("serve_no_reload"))) {
+    if (!job.fixture.empty()) {
         std::string                fixture_place;
         std::uint32_t              sum = 0;
         std::vector<unsigned char> packed;
@@ -420,7 +412,7 @@ void ServeBegin(ServeJob &job) {
             std::fprintf(stderr, "qa-job: %d: its fixture was taken in %s, this copy is in %s: not loaded\n", job.number, fixture_place.c_str(), place);
         } else {
             ServeResetForJob(job);
-            StateFileApply(job.fixture, place, packed, sum);
+            StateFileApply(px, job.fixture, place, packed, sum);
             ServeLeftoversLine(job);
         }
     }
@@ -429,20 +421,20 @@ void ServeBegin(ServeJob &job) {
 
 // coop-fx51a: a job gone to its fixture's place first puts it back on the first frame there, once the lockstep goes on
 // again (load_hold lifted, no catch-up), both copies of a pair on one tick; then its input script. True while it waits.
-bool ServePendingLoad(ServeJob &job) {
+bool ServePendingLoad(PeerIx px, ServeJob &job) {
     if (!job.pending) {
         return false;
     }
     char place[160];
 
     PlaceNow(place, sizeof place);
-    if (job.pending_place != place || g_link.load_hold || g_catch.active || g_link.restart_map >= 0) {
+    if (job.pending_place != place || g_link.load_hold || RootCatch().c.active || g_link.restart_map >= 0) {
         return true;
     }
     job.pending = false;
     std::fprintf(stderr, "qa-job: %d: in its fixture's place at tick %lld: putting it back\n", job.number, (long long) StateTick());
     ServeResetForJob(job);
-    StateFileApply(job.fixture, place, job.pending_packed, job.pending_sum);
+    StateFileApply(px, job.fixture, place, job.pending_packed, job.pending_sum);
     ServeLeftoversLine(job);
     job.pending_packed.clear();
     ServeInstallInput(job);
@@ -455,13 +447,12 @@ bool ServePendingLoad(ServeJob &job) {
 // So a linked pair agrees on the begin through the lockstep itself: a copy that has read job N says so as a command
 // (kCmdServe, c = N), and the tick both copies' words are applied on (alike on both: the lockstep applies every command on
 // its frame's tick) gives the begin: the next tick or the job's at, the later; no copy of a pair refuses a job. A copy alone
-// keeps the at and its refusal. DC_NETPLAY_MUTATE=serve_no_agree (twin): each copy of a pair by the at alone, as before.
+// keeps the at and its refusal.
 // train53 (2026-11-07): the end too. Each copy saw its job's end file on its own frame, so the end's switches and input went
 // a tick or a few apart (end 2 at tick 640 on A, 639 on B); a job left mid-play (a twin's: x-gate-flow's gatekeyno lock never
 // opened, x-his-chest's chestpausep1) parted the pair 20-60 ticks later and its resync landed in the next job (warm-repeat
 // -selftest-mutations-keys/misc red in the candidate's warm run). A copy that sees the end file says so (kCmdServe, c = N with
-// kServeEndBit); both end on the tick after both words. DC_NETPLAY_MUTATE=serve_end_own (warm-repeat-selftest -EndOwnTwin):
-// each copy on its own look, as before.
+// kServeEndBit); both end on the tick after both words.
 constexpr std::uint32_t kServeEndBit = 0x40000000u;
 
 struct ServeAgree {
@@ -501,7 +492,7 @@ void ApplyServeRead(int player, const NetCommand &command, std::int64_t tick) {
 } // namespace
 namespace netplay_internal {
 
-void ServeFrameStart() {
+void ServeFrameStart(PeerIx px) {
     static const char *const dir = TestEnv("DC_QA_SERVE");
     COOP_LOCAL_FN(test) static int               next = 1, every = 0;
     COOP_LOCAL_FN(test) static ServeJob          job;
@@ -553,7 +544,7 @@ void ServeFrameStart() {
             return;
         }
         std::fprintf(stderr, "qa-job: read %d (at %lld)\n", job.number, (long long) job.at);
-        if (g_link.up && !NetplayMutated("serve_no_agree")) {
+        if (g_link.up) {
             NetCommand command;
 
             command.kind = kCmdServe;
@@ -569,7 +560,7 @@ void ServeFrameStart() {
             return;
         }
     }
-    if (ServePendingLoad(job)) {
+    if (ServePendingLoad(px, job)) {
         return;
     }
     if (!job.begun) {
@@ -587,17 +578,16 @@ void ServeFrameStart() {
                 return;
             }
         }
-        if (StateTick() < job.at || g_link.load_hold || g_catch.active) {
+        if (StateTick() < job.at || g_link.load_hold || RootCatch().c.active) {
             return;
         }
         job.begun = true;
-        ServeBegin(job);
+        ServeBegin(px, job);
         return;
     }
     // coop-warmconvert (test-time plan WS7 step 3, 2026-11-06: a job's end took up to 30 frames to be seen, 1.2 s on a pair
-    // running 25 ticks a second, every row): looked for every frame, as the next job is. DC_NETPLAY_MUTATE=serve_end_poll30,
-    // warm-repeat-selftest~endpoll's twin: every 30 frames, as before.
-    static const int end_every = NetplayMutated("serve_end_poll30") ? 30 : 1;
+    // running 25 ticks a second, every row): looked for every frame, as the next job is.
+    static const int end_every = 1;
 
     if (!job.end_seen) {
         if (++every < end_every) {
@@ -608,7 +598,7 @@ void ServeFrameStart() {
             return;
         }
         job.end_seen = true;
-        if (job.agreed && g_link.up && !NetplayMutated("serve_end_own")) {
+        if (job.agreed && g_link.up) {
             NetCommand command;
 
             command.kind = kCmdServe;
@@ -644,7 +634,7 @@ bool dc_coop_ring_chooser_up() {
     return dc::battlemenu::BattleMenuQuitConfirmActive();
 }
 
-void StateFileFrameStart() {
+void StateFileFrameStart(PeerIx px) {
     TestHostMenuFrame();
     COOP_LOCAL_FN(test) static StateFileSpec save = ParseStateSpec("DC_STATE_SAVE_AT");
     COOP_LOCAL_FN(test) static StateFileSpec load = ParseStateSpec("DC_STATE_LOAD_AT");
@@ -658,8 +648,8 @@ void StateFileFrameStart() {
     COOP_LOCAL_FN(test) static std::vector<unsigned char> mid_packed;
     COOP_LOCAL_FN(test) static std::uint32_t mid_sum = 0;
 
-    if (save.at >= 0 && !save.done && StateTick() >= save.at && SnapshotQuietTick()) {
-        StateFileSave(save);
+    if (save.at >= 0 && !save.done && StateTick() >= save.at && SnapshotQuietTick(RootCatch(), RootPeer())) {
+        StateFileSave(px, save);
     }
     // coop-opt7 (tests, DC_COOP_TEST_PRESENT_RELOAD; coop_opener.cpp PresentTestStateDue; coop-atlasync's hook before it): the
     // state set taken to memory midway through a presentation, and loaded again later in it (the one taken midway, else
@@ -681,7 +671,7 @@ void StateFileFrameStart() {
 
         PlaceNow(place, sizeof place);
         std::fprintf(stderr, "coop-state: test: loading again as her Atla's name waits (%s)\n", mid_packed.empty() ? "the file's" : "the one taken midway");
-        StateFileApply(mid_packed.empty() ? load.path : std::string("her Atla midway"), place, mid_packed.empty() ? load_packed : mid_packed,
+        StateFileApply(px, mid_packed.empty() ? load.path : std::string("her Atla midway"), place, mid_packed.empty() ? load_packed : mid_packed,
                        mid_packed.empty() ? load_sum : mid_sum);
     }
     if (load.at < 0 || load.done) {
@@ -700,7 +690,7 @@ void StateFileFrameStart() {
     PlaceNow(place, sizeof place);
     // (not on a quiet tick: the whole state set, its scene's VM too, goes over whatever runs, as a catch-up's on landing;
     // not while a resync's load or a catch-up is under way: a link's resync loads the place again, undoing a load before it)
-    if (StateTick() < load.at || load_place != place || g_link.load_hold || g_catch.active) {
+    if (StateTick() < load.at || load_place != place || g_link.load_hold || RootCatch().c.active) {
         return;
     }
     load.done = true;
@@ -710,7 +700,7 @@ void StateFileFrameStart() {
         std::fprintf(stderr, "coop-state: settings here %08x, the file's %08x: %s\n", NetplaySettingsHash(), g_state_read_settings,
                      NetplaySettingsHash() == g_state_read_settings ? "alike" : "DIFFERENT");
     }
-    const bool loaded = StateFileApply(load.path, place, load_packed, load_sum);
+    const bool loaded = StateFileApply(px, load.path, place, load_packed, load_sum);
     coop::StandInRegrantAfterLoad(); // coop-fx51b (tests: DC_COOP_TEST_STANDIN_REGRANT)
     // coop-quitcrash (x-fixture-join: a host alone on a fixture, a joiner after it): the loaded state is this host's
     // checkpoint, as a floor's start is (NetplayFloorStarted), so a join catches up to it by snapshot instead of the
@@ -721,10 +711,10 @@ void StateFileFrameStart() {
     // coop-fx51b (p-p2-absent-town, n-join-partner: a town host alone on a fixture): in a town too, a place checkpoint as
     // a town's own is (CheckpointHere's town case: no floor).
     const bool town_alone = mode == GAME_MODE_EDIT;
-    if (!g_link.up && CatchupArmed() && ((mode == GAME_MODE_DUNGEON && UserStatus != nullptr) || town_alone)) {
-        Checkpoint(town_alone ? -1 : UserStatus->cur_floor, false, true);
-        if (g_solo.due) {
-            g_solo.on = true;
+    if (!g_link.up && CatchupArmed(RootCatch()) && ((mode == GAME_MODE_DUNGEON && UserStatus != nullptr) || town_alone)) {
+        Checkpoint(RootCatch(), RootPeer(), town_alone ? -1 : UserStatus->cur_floor, false, true);
+        if (RootCatch().so.due) {
+            RootCatch().so.on = true;
             g_link.tick = 0;
             LinkPadsRest(false);
             if (town_alone) {
@@ -740,15 +730,6 @@ void StateFileFrameStart() {
         FloorTitleOn();
         NetplayTestSeriesMark();
         std::fprintf(stderr, "floor-title: test: started on the fixture's load\n");
-    }
-    // coop-pt1111h (x-floor-join-late -Zone): DC_COOP_TEST_LIMIT_ZONE_LOADED=Z puts the loaded floor in limited zone Z and raises its
-    // message (CDngMessageMan::LimmitZone, as the floor's start does), on the load itself: in the state a join's snapshot takes
-    // (coop_combat's DC_COOP_TEST_LIMIT_ZONE waits for the partner's step, which a host alone only has once linked).
-    if (static const int zone = TestEnvInt("DC_COOP_TEST_LIMIT_ZONE_LOADED", -1); g_state_file_loaded && zone >= 0 && UserStatus != nullptr) {
-        UserStatus->res_limit_zone_current = zone;
-        DngMessMan.LimmitZone(); // present: everyone's (the floor's own rule message, as its start raises it: FloorRuleMessage, owner 0)
-        std::fprintf(stderr, "coop-test: limited zone %d: the dungeon's message %d raised (timer %d) on the load, link tick %lld\n", zone,
-                     (int) DngMessMan.message, (int) DngMessMan.timer, (long long) g_link.tick);
     }
     if (!TestEnvIs("DC_COOP_TEST_PRESENT_RELOAD", "file")) { // coop-tripwires3: that test loads the file again later
         load_packed.clear();

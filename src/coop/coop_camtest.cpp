@@ -61,8 +61,7 @@ bool Is(const char *name) {
 }
 
 long End(long otherwise) {
-    static const char *end = TestEnv("DC_COOP_CAMTEST_END");
-    return end != nullptr ? std::atol(end) : otherwise;
+    return otherwise;
 }
 
 float DistXZ(const float *a, const float *b) {
@@ -218,11 +217,7 @@ void PutPartner(const float *pos) {
 
     CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
     // cand1112d (DC_COOP_CAMTEST_REALFACE=1): her character placed with her frame, as CoopStep's end leaves them (see LockPress)
-    if (TestEnvOn("DC_COOP_CAMTEST_REALFACE")) {
-        CurBody().chara->SetPosition(CurBody().pos);
-    } else {
-        CurBody().chara->frame->SetPosition(CurBody().pos);
-    }
+    CurBody().chara->frame->SetPosition(CurBody().pos);
 }
 
 // Each tick a player's stick points: its step must go that way on the camera this copy drew.
@@ -330,8 +325,7 @@ void DrawnPlayer(float *place) {
 // from him by more than 8, but where he cuts), and copy B looks at the partner (the shown camera moved
 // by where she stands from the drawn player).
 void Intro() {
-    static const char *map_env = TestEnv("DC_COOP_CAMTEST_MAP");
-    static const int   map = map_env != nullptr ? std::atoi(map_env) : 1;
+    static const int   map = 1;
 
     if (FloorIntro()) {
         float player[4];
@@ -375,8 +369,7 @@ void Intro() {
                 // (coop-entrance2: an entrance of his own (spot->own) starts her at his very place, the table's spot only at its end;
                 // her model without his stairs motion still stands at the spot)
                 int         own_motion = -1;
-                const bool  own = spot->own && !CoopMutate("entrance_delay_off") &&
-                                 CurBody().chara->GetMotionParam(100, &own_motion, nullptr, nullptr, nullptr) != nullptr;
+                const bool  own = spot->own && CurBody().chara->GetMotionParam(100, &own_motion, nullptr, nullptr, nullptr) != nullptr;
                 const float want[2] = {own ? player[0] : player[0] - spot->right * ax[0] + spot->along * az[0],
                                        own ? player[2] : player[2] - spot->right * ax[1] + spot->along * az[1]};
 
@@ -674,7 +667,7 @@ void LockCam() {
             return;
         }
 
-        CurCombat().lock = g.monster;
+        CurLockSet(g.monster);
         g.locked = g.tick;
         g.start_error = BehindError(g.monster);
         std::printf("camtest: lockcam partner locked monster %d from %.0f, camera %.2f rad from behind her\n", g.monster, away,
@@ -683,13 +676,13 @@ void LockCam() {
     }
 
     // The lock held for the whole check (a lock let go by range is taken again while the monster can be).
-    if (CurCombat().lock != g.monster) {
+    if (CurLock() != g.monster) {
         if (!CheckLockable(g.monster)) {
             Verdict(false, "precondition: monster %d no longer lockable %ld ticks after the lock", g.monster, g.tick - g.locked);
             return;
         }
 
-        CurCombat().lock = g.monster;
+        CurLockSet(g.monster);
         g.relocks++;
     }
 
@@ -786,7 +779,7 @@ void Strafe() {
                 CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
 
                 if (CheckLockable(g.monster)) {
-                    CurCombat().lock = g.monster;
+                    CurLockSet(g.monster);
                     g.locked = g.tick;
                     std::printf("camtest: strafe partner locked monster %d from %.0f\n", g.monster, away);
                 }
@@ -800,13 +793,13 @@ void Strafe() {
         return;
     }
 
-    if (CurCombat().lock != g.monster) {
+    if (CurLock() != g.monster) {
         if (!CheckLockable(g.monster)) {
             Verdict(false, "precondition: monster %d no longer lockable %ld ticks after the lock", g.monster, g.tick - g.locked);
             return;
         }
 
-        CurCombat().lock = g.monster;
+        CurLockSet(g.monster);
         g.relocks++;
     }
 
@@ -957,7 +950,6 @@ void CircleCam() {
             // (GetFootPoly, within 10 of the step before; eight ways), up to 992 out, nearest by the walk first; there the first that passes
             // open() with no monster within 320 and a step each way walkable. Beyond the player's 240 (his loaded region, his
             // leash) both walk out: he is put three steps back along her way first.
-            // DC_COOP_MUTATE=circlecam_far_spot (twin): the floor's event and cell spots by straight distance, as before.
             const auto ground_at = [](float x, float y, float z, float *ground) {
                 float         at[4] = {x, y + 8.0f, z, 1.0f};
                 CCPoly       *polys;
@@ -997,7 +989,7 @@ void CircleCam() {
                 std::printf("camtest: circlecam partner put at (%.0f %.0f %.0f), %.0f from where she stood (%s), facing %.2f rad: her camera's swing is clear\n",
                             spot[0], spot[1], spot[2], away, how, yaw);
             };
-            if (!CoopMutate("circlecam_far_spot")) {
+            {
                 constexpr int   kN = 125; // (a grid 16 apart, 992 each way from her)
                 constexpr float kGrid = 16.0f;
                 COOP_LOCAL_FN(test) static float    ys[kN * kN];
@@ -1135,41 +1127,6 @@ void CircleCam() {
                     std::printf("camtest: circlecam no open spot walkable from her within 992 (%d grid spots reached, the farthest %.0f, ground %.0f to %.0f; %d of them open, %d alone)\n",
                                 tail, farthest, low, high, opens, alones);
                 }
-            } else {
-                float spots[449][4];
-                int   n = 0;
-
-                std::memcpy(spots[n++], CurBody().pos, sizeof spots[0]);
-                for (int i = 0; i < 48; i++) {
-                    if (NowDngMap->events[i].kind != DNG_EVENT_NONE) {
-                        std::memcpy(spots[n], NowDngMap->events[i].pos, sizeof spots[0]);
-                        spots[n++][3] = 1.0f;
-                    }
-                }
-                for (int i = 0; NowDngMap->map_type == 1 && i < 400; i++) {
-                    if (NowDngMap->cells[i].parts_no != -1) {
-                        spots[n][0] = 160.0f * (i % 20) + 80.0f;
-                        spots[n][1] = CurBody().pos[1];
-                        spots[n][2] = 160.0f * (i / 20) + 80.0f;
-                        spots[n++][3] = 1.0f;
-                    }
-                }
-                int order[449];
-
-                for (int i = 0; i < n; i++) {
-                    order[i] = i;
-                }
-                std::stable_sort(&order[1], &order[n], [&spots](int a, int b) { return DistXZ(spots[a], spots[0]) < DistXZ(spots[b], spots[0]); });
-                for (int k = 0; k < n && g.placed < 0; k++) {
-                    float *spot = spots[order[k]];
-
-                    for (int w = 0; w < 8 && alone_at(spot); w++) {
-                        if (open(spot, (float) w * 0.7853982f)) {
-                            put(spot, (float) w * 0.7853982f, DistXZ(spot, spots[0]), "the floor's spot");
-                            break;
-                        }
-                    }
-                }
             }
             if (g.placed < 0) {
                 Verdict(false, "precondition: no spot of the floor's where her camera's swing round behind her is clear");
@@ -1238,7 +1195,7 @@ void CircleCam() {
 
     if (g.square >= 0 && g.tick >= g.square + 30) {
         float error = g.circle_error;
-        bool  pre = g.tap_error > 2.0f && CurCombat().lock < 0;
+        bool  pre = g.tap_error > 2.0f && CurLock() < 0;
         bool  pass = pre && error < 0.35f;
 
         Verdict(pass, "%scamera %.2f rad from behind her at the tap, %.2f rad 90 ticks later (needs under 0.35)",
@@ -1263,7 +1220,7 @@ void LockPress() {
     }
 
     // Nothing knocks her down (she would stop reading her pad), on both copies alike.
-    CurBody().invincible = std::max(CurBody().invincible, 2);
+    BodyHoldUnhurt(2);
 
     // Placed as lockcam places her: away from the monster, facing it, on a clear line.
     if (g.locked < 0) {
@@ -1301,11 +1258,7 @@ void LockPress() {
                 // cand1112d (DC_COOP_CAMTEST_REALFACE=1, x-p2-lockpress-realface): her character and frame turned together, as
                 // every game path leaves her after CoopStep (its end puts the frame's turn on the character), so the rest is play's
                 // own path; the hook's frame-alone turn is the one write a draw could undo.
-                if (TestEnvOn("DC_COOP_CAMTEST_REALFACE")) {
-                    CurBody().chara->SetRotation(0.0f, yaw, 0.0f);
-                } else {
-                    CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
-                }
+                CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
                 placed = true;
                 break;
             }
@@ -1329,8 +1282,8 @@ void LockPress() {
             return;
         }
 
-        if (CurCombat().lock >= 0 || !CheckLockable(g.monster)) {
-            Verdict(false, "precondition: before the press her lock is %d (needs none) and monster %d lockable %d", CurCombat().lock, g.monster,
+        if (CurLock() >= 0 || !CheckLockable(g.monster)) {
+            Verdict(false, "precondition: before the press her lock is %d (needs none) and monster %d lockable %d", CurLock(), g.monster,
                     (int) CheckLockable(g.monster));
             return;
         }
@@ -1349,18 +1302,18 @@ void LockPress() {
     if (g.seen_at < 0 && circle) {
         g.seen_at = g.tick;
         std::printf("camtest: lockpress Circle reached the game at tick %ld (%ld after the pad), lock %d\n", g.tick, g.tick - g.press_at,
-                    CurCombat().lock);
+                    CurLock());
     }
 
-    if (g.lock_at < 0 && CurCombat().lock >= 0) {
+    if (g.lock_at < 0 && CurLock() >= 0) {
         g.lock_at = g.tick;
-        std::printf("camtest: lockpress locked monster %d at tick %ld, Circle %s\n", CurCombat().lock, g.tick, circle ? "held" : "up");
+        std::printf("camtest: lockpress locked monster %d at tick %ld, Circle %s\n", CurLock(), g.tick, circle ? "held" : "up");
     }
 
     if (g.seen_at >= 0 && g.release_at < 0 && !circle) {
         g.release_at = g.tick;
-        g.held_at_release = CurCombat().lock >= 0;
-        std::printf("camtest: lockpress Circle let go at tick %ld, lock %d\n", g.tick, CurCombat().lock);
+        g.held_at_release = CurLock() >= 0;
+        std::printf("camtest: lockpress Circle let go at tick %ld, lock %d\n", g.tick, CurLock());
     }
 
     if (g.release_at >= 0 && g.hold_at < 0 && since >= kPressHold + kSecondGap) {
@@ -1371,7 +1324,7 @@ void LockPress() {
         g.hold_seen = g.tick;
     }
 
-    if (g.hold_seen >= 0 && g.dropped_at < 0 && CurCombat().lock < 0) {
+    if (g.hold_seen >= 0 && g.dropped_at < 0 && CurLock() < 0) {
         g.dropped_at = g.tick;
         std::printf("camtest: lockpress second hold let go %ld ticks in\n", g.tick - g.hold_seen);
     }
@@ -1465,7 +1418,7 @@ void LockHud() {
             return;
         }
 
-        CurCombat().lock = g.monster;
+        CurLockSet(g.monster);
         g.locked = g.tick;
 
         // His monster: the lockable kind furthest from her, past twice its lock range.
@@ -1538,8 +1491,8 @@ void LockHud() {
     }
 
     // Both locks held to the end (a lock let go is taken again while it can be), on both copies alike.
-    if (CurCombat().lock != g.monster && CheckLockable(g.monster)) {
-        CurCombat().lock = g.monster;
+    if (CurLock() != g.monster && CheckLockable(g.monster)) {
+        CurLockSet(g.monster);
         g.relocks++;
     }
 
@@ -1553,8 +1506,8 @@ void LockHud() {
     if (g.tick >= g.locked2 + 120) {
         // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
         bool                    own_p2 = coop::LinkPlayer() == coop::BesidePlayer();
-        int                     own = own_p2 ? CurCombat().lock : lockOnTargetFlag != 0 ? lockOnTargetNo : -1;
-        int                     other = own_p2 ? (lockOnTargetFlag != 0 ? lockOnTargetNo : -1) : CurCombat().lock;
+        int                     own = own_p2 ? CurLock() : lockOnTargetFlag != 0 ? lockOnTargetNo : -1;
+        int                     other = own_p2 ? (lockOnTargetFlag != 0 ? lockOnTargetNo : -1) : CurLock();
         const LockHudShown     &s = LockHudLastShown();
         float                   at[4];
         const float            *me = own_p2 ? CurBody().pos : CharaMain.pos;
@@ -1689,7 +1642,7 @@ void DropsCheck() {
     float player = DistXZ(g.drop, CharaMain.pos);
     float partner = DistXZ(g.drop, CurBody().pos);
     bool  pre = player > 200.0f && partner < 200.0f;
-    bool  own = coop::LinkPlayer().n() == who;
+    bool  own = coop::LinkPlayer() == coop::PlayerFromWire(who); // (who: the test's setting, at this run's seats)
     bool  pass = pre && (own ? g.drawn > 0 : g.drawn == 0);
 
     Verdict(pass, "%sitem %.0f from the player, %.0f from the partner, drawn on %d frames on copy %s (want %s)",
@@ -1956,8 +1909,7 @@ bool CamTestPad(unsigned short &buttons) {
 }
 
 void CamTestOwnPad(int player, unsigned short &buttons) {
-    // sixlint: a camera test's case for player 2
-    if (player == 2 && Is("lockpress") && !g.done) {
+    if (coop::PlayerFromWire(player) == coop::TestNamedPlayer(2) && Is("lockpress") && !g.done) {
         buttons |= g.own_buttons;
     }
 }

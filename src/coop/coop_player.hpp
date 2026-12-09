@@ -22,6 +22,7 @@ namespace coop {
 //   - a story event's role (CoopWorldsStoryOwner: the player who plays Toan for it) while it plays;
 //   - an actor swap (ActorSwapIn): the swapped player while it lasts.
 int ResidentPlayer();
+coop::MaybePlayer Resident(); // (ResidentPlayer as a player: nobody where it says 0)
 // coop-p12sweep: the player whose slot holds no body (its member in the globals, or nowhere): the resident, except while another player plays
 // a Toan story scene for it (CoopWorldsStoryTaker): then the game's player before it; the taker's own slot holds that player's member as a
 // body meanwhile (StoryTakeToan's swap), stepped and drawn as one.
@@ -48,8 +49,8 @@ bool PlaysAsBody(coop::MaybePlayer player); // (ForEachBody's test: player p is 
 
 template <class Fn>
 void ForEachBody(Fn &&fn) {
-    for (int player = 1; player <= 6; player++) {
-        if (PlaysAsBody(coop::PlayerFromWire(player))) {
+    for (const coop::PlayerNum player : coop::Players()) {
+        if (PlaysAsBody(player)) {
             fn(player);
         }
     }

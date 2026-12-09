@@ -141,7 +141,7 @@ int         CoopTownEventPadPlayer();   // coop-scriptmenus: the player whose pa
 bool        CoopTownEyeOnThisScreen(); // coop-pt1108f: the town's first-person look (retail's viewMode, his) is what this copy's screen shows
 CCharacter *CoopTownHerTalkBody();
 // coop-pt1109b: the camera her outdoor talk moves in (retail's TalkCamera offsets, EdTalkMode's camera argument): her town camera while it
-// runs outdoors; null indoors (retail's room talk has none) and under DC_COOP_MUTATE=hertalk_nocam (twin).
+// runs outdoors; null indoors (retail's room talk has none).
 CCameraFollow *CoopTownHerTalkCamera();
 // opt8: the villagers' walk holds only while every player talks or is in a menu (Jep 11-09); each villager stops for the nearest player.
 bool  CoopTownVillagersHeld();
@@ -162,7 +162,7 @@ bool CoopTalkLocal();        // this copy's own player talks
 bool CoopTalkHoldsWalker();  // the game's player talks from its slot: its walk stands, its menu, pause and Georama stay shut
 bool CoopTalkWorldHeld();    // every present player in a talk or a menu
 unsigned char *CoopTownClockWordBytes(std::size_t *size); // boxclock: the clock word's state-set carrier (kExtraClockWord)
-void CoopTownClockWordTake();
+void CoopTownClockWordTake(bool ticks); // ticks: the taken catch-up's recording is ticking (NetplayCatchupTicks of the catch-up the set is for)
 void CoopTownClockWordApply(bool applied);
 void CoopTownClockHeldRecorded(bool held); // swapfix2: a catch-up recording's word on the lone town clock's hold (its replay's)
 void CoopTalkIntoSlots();    // once a tick before the town's or room's mode switch
@@ -306,7 +306,6 @@ void CoopTownListenerTick(); // coop-pt1108
 // walking or in Georama (its build mode, parts menu and pause). CoopTownDrawnMode is the mode player 2's copy draws
 // the frame in: walking for Georama's modes (no build mode's scene, cursor or menus), else the town's own mode.
 // CoopTownHidesPause: player 2's copy leaves out the pause's dim and sprite and keeps the textures moving.
-// DC_COOP_MUTATE=townpause_shared: all three off, player 1's pause and Georama on both screens as before (twin).
 void CoopTownStepAside();
 // coop-menuanim: player 1's menu or pause with player 2 in the town, neither paused nor in her menu: both copies step the
 // town as its walk does but for Toan (editloop, after CoopTownStepAside). The trace logs each change (runs or holds).
@@ -401,7 +400,7 @@ bool        CoopDayTransView(float (*view)[4], float *eye); // coop-daytrans: th
 void        CoopDayTransDraw();            // coop-daytrans: the scene's windows and fade (shown where its player watches)
 int         CoopTalkVillager(int k);       // coop-daytrans: the villager (EdVillager index) player k talks with, or -1
 bool        CoopTownPlayerPresent(int k);  // coop-daytrans: player k (0 up) plays in this town now
-bool        CoopTownSeatPlace(int slot, float *pos); // coop-six wave 5: a test seat's town walker's place (slots 2-5), false off a town walk
+bool        CoopTownSeatPlace(int slot, float *pos, int from = 2); // coop-six wave 5: a seat's town walker's place (slots from-5), false off a town walk
 const char *CoopTownPlayerBusy(int k);     // coop-daytrans: what player k is busy with, nullptr when free
 const char *CoopTownPlayerSkipsScene(int k); // boxclock: busy, or in a ring of theirs (a co-op box): they skip the time of day's scene
 bool        CoopTownPlayerStandsAt(int k, float *at); // coop-storygaps: where player k's (1 up) own body stands, true when they play here
@@ -497,7 +496,7 @@ bool CoopTownWalkerDoorTakesOver(int player, bool cave);
 bool CoopTownPartnerPose(float *pos, float *rot);
 // coop-bots: where player p (1 up) stands in this town on this copy (4 floats; player 1 the resident Toan, 2-6 their walkers), false
 // when that player is not shown here.
-bool CoopTownPlayerPos(int player, float *pos);
+bool CoopTownPlayerPos(coop::MaybePlayer player, float *pos);
 
 // coop-joinwarp (tests): the ground under at (her walk's), for the story yes's line.
 bool CoopTownGroundUnder(const float *at, float *ground);

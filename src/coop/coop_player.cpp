@@ -14,13 +14,19 @@
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
 #include "coop/coop_members.hpp"
+#include "coop/coop_roles.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_worlds.hpp"
+#include "coop/coop_steps.hpp"
 #include "coop/netplay.hpp"
 
 // R3 (r3-design.md 0R): where player p's state lives. See coop_player.hpp.
 
 namespace coop {
+
+coop::MaybePlayer Resident() {
+    return coop::PlayerFromWire(ResidentPlayer());
+}
 
 int ResidentPlayer() {
     if (const int swapped = ActorSwapped(); swapped >= 0) {
@@ -75,21 +81,21 @@ bool PosOf(coop::MaybePlayer player, float *out) {
         return false;
     }
     if (mode == GAME_MODE_EDIT) { // (a town)
-        return CoopTownPlayerPos(player.n(), out);
+        return CoopTownPlayerPos(player, out);
     }
     if (mode != GAME_MODE_DUNGEON) {
         return false;
     }
-    if (player == coop::PlayerFromWire(ResidentPlayer())) {
+    if (player == coop::Resident()) {
         for (int i = 0; i < 3; i++) {
             out[i] = CharaMain.pos[i];
         }
         out[3] = 1.0f;
         return true;
     }
-    const Partner &body = g_bodies[PlayerSlot(player.n())];
+    const Partner &body = g_bodies[player.get().slot()];
 
-    if (body.chara == nullptr || !BodyStands(PlayerSlot(player.n()))) {
+    if (body.chara == nullptr || !BodyStands(player.get().slot())) {
         return false;
     }
     for (int i = 0; i < 3; i++) {
@@ -100,17 +106,17 @@ bool PosOf(coop::MaybePlayer player, float *out) {
 }
 
 bool DownOf(coop::MaybePlayer player) {
-    if (player.has() && player == coop::PlayerFromWire(ResidentPlayer())) {
+    if (player.has() && player == coop::Resident()) {
         return PlayerLiesDown();
     }
-    return BodyDown(player.n());
+    return BodyDown(player);
 }
 
 bool TargetPoseOf(coop::MaybePlayer player, float *pos, float *heading, int *since_attack, int *chara, bool *globals) {
     if (player.none()) {
         return false;
     }
-    if (player == coop::PlayerFromWire(ResidentPlayer())) {
+    if (player == coop::Resident()) {
         sceVu0CopyVector(pos, CharaMain.pos);
         if (heading != nullptr) {
             sceVu0CopyVector(heading, BtActStatus.input_direction);
@@ -131,7 +137,7 @@ bool TargetPoseOf(coop::MaybePlayer player, float *pos, float *heading, int *sin
     }
     // (a body: playing here and on the floor, CoopPartnerTarget's test without its down; DC_COOP_MUTATE=bodies_two_only (test_six's
     // twin): the seats' bodies never, as before wave 2d)
-    const int slot = PlayerSlot(player.n());
+    const int slot = player.get().slot();
 
     if (!Enabled() || !BodySlotPlays(slot) || (NetplaySeatPlays(player) && Mutated("bodies_two_only"))) {
         return false;
@@ -159,6 +165,8 @@ bool TargetPoseOf(coop::MaybePlayer player, float *pos, float *heading, int *sin
 // skips the live resident, said "resident's body" for player 1's body the tick she became the game's player. A lint's hint, no rule.)
 void ResidentHintTick() {
     g_resident_slot_hint = ResidentSlotPlayer() - 1;
+    RolesTick(); // coop-v04-roles: a change of the game's player runs its movers, or says the hand-over missing
+    StepsTick(); // coop-v04-steps: a primitive change with no transition of its kind (the check's (b))
 }
 
 int ResidentSlotPlayer() {
@@ -170,7 +178,7 @@ int ResidentSlotPlayer() {
 }
 
 bool PlaysAsBody(coop::MaybePlayer player) {
-    return player.has() && player != coop::PlayerFromWire(ResidentPlayer()) && PlayerBodyPlays(player.n());
+    return player.has() && player != coop::Resident() && PlayerBodyPlays(player);
 }
 
 } // namespace coop

@@ -124,11 +124,9 @@ bool ReadGlobals(std::vector<Region> &out) {
         if (!ReadGlobalsFile(fresh)) {
             return false;
         }
-        // coop-offthread: DC_SNAPSHOT_MUTATE=menu_in_set (twin, x-town-stayermenu~menuset): the battle menu's working globals that
-        // snapshot-allow.txt took out (the swap list's, coop_fullmenu.cpp) put back in, as before.
-        // (and DC_COOP_MUTATE=merge_menu_retail or scriptmenu_merge_retail: retail's menu stepped in the lockstep through the merge, which the taker can only
-        // step with the sender's menu state, as before: its twins' rows fail on their checks, not on a stale pointer)
-        if (Mutated("menu_in_set") || coop::MenuRetailLockstepMutated()) {
+        // (DC_COOP_MUTATE=scriptmenu_merge_retail or retailmenu_lockstep: retail's menu stepped in the lockstep through the merge, which the
+        // taker can only step with the sender's menu state, as before: its twins' rows fail on their checks, not on a stale pointer)
+        if (coop::MenuRetailLockstepMutated()) {
             struct Add {
                 std::vector<Region> *list;
             } add{&fresh};
@@ -1295,9 +1293,6 @@ SnapshotApplyStats SnapshotLastApply() {
 
 void SnapshotTakePrepare() {
     g_prep.reset(); // (a preparation not taken up is let go: its thread ends on its own copy)
-    if (Mutated("no_write_watch") || Mutated("scan_one_thread")) {
-        return;
-    }
 #ifdef _WIN32
     // coop-takeprep (tests): DC_SNAPSHOT_TEST_PREP_DELAY_MS=N: the preparation starts N ms late, as on a loaded PC (x-gate-flow
     // -Returns -PrepDelay): the take must wait for it, not go on unprepared.
@@ -1312,9 +1307,6 @@ void SnapshotTakePrepare() {
 // DC_NETPLAY_MUTATE=apply_zeros_all (twin, netplay's): no preparation, every zero put, as before.
 void SnapshotApplyPrepare() {
     g_apply_prep.reset();
-    if (Mutated("no_write_watch")) {
-        return;
-    }
 #ifdef _WIN32
     g_apply_prep = PrepStart(0, 0);
 #endif
@@ -1366,21 +1358,18 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
     // cand1112c (j-joinload-rejoin-town, Jep's rule: a join never affects the player there): the zero test read every byte of
     // the set's regions (283 MB, 15 MB kept) on the game thread, 23-31 ms of one tick, so the stayer's frame took two ticks at a
     // merge (worst tick 34.4 ms). The pages are tested on helper threads (kScanThreads) while the game thread waits for them, so
-    // the set is still the one tick's state, 64 bytes a branch. DC_SNAPSHOT_MUTATE=scan_one_thread (twin): the game thread
-    // alone, 8 bytes a branch, as before.
+    // the set is still the one tick's state, 64 bytes a branch.
     // jointake (Jep 11-12, j-joinload-town: the take still held the stayer's game thread 16-17 ms, over a tick under load: the
     // zero test 8.5 ms reading 283 MB, of which the arenas' 226 MB; the set's layout 2 ms, most of it zeroing fresh room; the
     // kept pages' copy 1.5 ms): the arenas are tested ahead, on threads of their own, from the take's checkpoint on
     // (SnapshotTakePrepare: each arena's write watch reset, then its pages tested), so the take tests an arena page only when
     // that found it not zero or the watch names it written since; the globals, the heap and the extras are tested as before.
     // The set goes into room touched ahead too (no zeroing), its layout written in place, the kept pages copied on the helper
-    // threads. The set is the same bytes. DC_SNAPSHOT_MUTATE=no_write_watch (twin): no preparation, every page tested at the
-    // take and the copy on the game thread alone, as before. DC_SNAPSHOT_TEST_WATCH_CHECK=1 (rows): the untested pages are
+    // threads. The set is the same bytes.
+    // DC_SNAPSHOT_TEST_WATCH_CHECK=1 (rows): the untested pages are
     // tested too, after, and any not zero is said (and kept); that check's time is said apart and left out of the copy's.
-    const bool                one_thread = Mutated("scan_one_thread");
-    const bool                watch = !one_thread && !Mutated("no_write_watch");
     std::unique_lock<std::mutex> watch_lock(g_watch_reset_lock); // (coop-firsttick: no reset till the watch is read, below)
-    std::shared_ptr<TakePrep>    prep = watch && PrepCurrent(g_prep) ? g_prep : nullptr;
+    std::shared_ptr<TakePrep>    prep = PrepCurrent(g_prep) ? g_prep : nullptr;
     g_take_stats.prepared = prep != nullptr;
     g_take_stats.prep_ms = prep ? prep->ms : 0.0;
     g_prep.reset(); // (once: the next take's checkpoint prepares again)
@@ -1414,7 +1403,7 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
             }
         }
         g_take_stats.watch_ms = std::chrono::duration<double, std::milli>(Clock::now() - watch_start).count();
-    } else if (watch && !TouchAll()) {
+    } else if (!TouchAll()) {
         // coop-zeroarena: unprepared, an arena page is tested only if its watch has named it since its block was zeroed
         const std::shared_lock<std::shared_mutex> held(ArenaMapGuard());
         for (std::size_t r = 0; r < regions.size(); r++) {
@@ -1429,7 +1418,7 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
         }
     }
     watch_lock.unlock();
-    const unsigned helpers = one_thread ? 0 : TakeHelpers();
+    const unsigned helpers = TakeHelpers();
     // fn on the helper threads and on the game thread, until each has run out of work.
     auto on_helpers = [helpers](auto &fn, bool alone) {
         std::vector<std::thread> threads;
@@ -1446,20 +1435,7 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
         const unsigned char *at = region.start + i * kPage;
         const std::size_t    length = std::min(kPage, region.size - i * kPage);
 
-        if (!one_thread) {
-            return PageZero(at, length);
-        }
-        bool        zero = true; // (the twin's: 8 bytes a branch, as before)
-        std::size_t k = 0;
-        for (; k + 8 <= length && zero; k += 8) {
-            std::uint64_t word;
-            std::memcpy(&word, at + k, 8);
-            zero = word == 0;
-        }
-        for (; k < length && zero; k++) {
-            zero = at[k] == 0;
-        }
-        return zero;
+        return PageZero(at, length);
     };
     const auto scan_start = Clock::now();
     {
@@ -1482,7 +1458,7 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
                 }
             }
         };
-        on_helpers(scan, one_thread);
+        on_helpers(scan, false);
         g_take_stats.scan_threads = helpers + 1;
     }
     for (std::size_t r = 0; r < regions.size(); r++) {
@@ -1580,7 +1556,7 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
                 }
             }
         };
-        on_helpers(copy, !watch); // (the twins': on the game thread alone, as before)
+        on_helpers(copy, false); // (the twins': on the game thread alone, as before)
     }
     g_room = std::max(g_room, total + (1u << 20));
     g_take_stats.layout_ms = layout_ms;
@@ -1645,8 +1621,8 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
             }
         }
         // coop-snapjoin: an arena the taker carved and this copy never did (the host played the opening, the joiner came from
-        // its title): carved below, at the owner's pinned address, as the taker's (DC_SNAPSHOT_MUTATE=no_arena_grow: refused).
-        if (found == nullptr && kind == kArena && !Mutated("no_arena_grow")) {
+        // its title): carved below, at the owner's pinned address, as the taker's.
+        if (found == nullptr && kind == kArena) {
             regions.push_back({kArena, id, nullptr, 0, std::string()});
             found = &regions.back();
         }
@@ -1661,8 +1637,8 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
         // pinned layout both begin at one address, so the taker's bytes go in and the rest of the block is cleared. A
         // smaller block here is grown to the taker's size below, once the whole set has parsed (coop-snapjoin: a joiner
         // that skipped the cave entrance's scene holds image+0x203acc8 smaller than the host, opening resync log
-        // 2026-10-25); DC_SNAPSHOT_MUTATE=no_arena_grow refuses it as before.
-        if (kind == kArena && found->size < region_size && !Mutated("no_arena_grow")) {
+        // 2026-10-25).
+        if (kind == kArena && found->size < region_size) {
             grow.push_back({(std::size_t) (found - regions.data()), (std::size_t) region_size, (std::size_t) lead});
         } else if (kind == kArena ? found->size < region_size : found->size != region_size) {
             why = "region " + Label(*found) + (kind == kArena ? " is smaller here" : " is sized otherwise here");
@@ -1718,12 +1694,11 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
     }
 
     // coop-cand57: every arena block lies where the taker's does, or the set is refused (its pointers would point into
-    // nothing here: train 56's 96 floor crashes, MapModelBuffer unpinned on one copy). DC_SNAPSHOT_MUTATE=arena_base_unchecked
-    // (twin): not checked, as before.
+    // nothing here: train 56's 96 floor crashes, MapModelBuffer unpinned on one copy).
     for (const Part &part : parts) {
         const Region &region = regions[part.index];
 
-        if (region.kind != kArena || Mutated("arena_base_unchecked")) {
+        if (region.kind != kArena) {
             continue;
         }
         const auto here = (std::uint64_t) reinterpret_cast<std::uintptr_t>(ArenaBlock(reinterpret_cast<const void *>(ImageBase() + region.id), 0, 0));
@@ -1793,8 +1768,8 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
     // loop): every page of the 365 MB the set covers is put, its bytes or zeros, and all but 15 MB are zeros, one page at a time
     // on the game thread. The pages go now in runs of 1 MB on the take's helper threads and the game thread (each run its own
     // pages and its own bytes, found from the part's page list: the same bytes put). Not with DC_SNAPSHOT_HEAPPTR (its trace
-    // counts its lines). DC_NETPLAY_MUTATE=apply_one_thread (twin): the game thread alone, as before.
-    if (!heap_trace && !NetplayMutated("apply_one_thread")) {
+    // counts its lines).
+    if (!heap_trace) {
         // coop-firsttick (SnapshotApplyPrepare): per region, an arena's pages known zero (zero at the preparation, not written
         // since). Only a preparation that is done and of this very block (its start and size) counts; none, and every zero is put.
         std::vector<std::vector<unsigned char>> known_zero(regions.size());
@@ -1861,10 +1836,6 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
             const Region &region = regions[part.index];
 
             if (region.kind == kArena && Mutated("skip_arenas")) {
-                continue;
-            }
-            if (region.kind != kArena && Mutated("skip_pause") &&
-                (region.name.find("EditLoop()::old_mode") != std::string::npos || region.name.find("::g_pause") != std::string::npos)) {
                 continue;
             }
             const std::size_t page_count = (part.src_size + kPage - 1) / kPage;
@@ -1967,14 +1938,9 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
         if (region.kind == kArena && Mutated("skip_arenas")) {
             continue;
         }
-        // coop-soakfix3: the town pause's return mode and the floor's co-op pauses stay this copy's (DC_SNAPSHOT_MUTATE=skip_pause,
-        // test_host_sits' twin: as before they were in the set). coop-repinfix3: by name in any kind but the arenas: since the re-pin
+        // coop-soakfix3: the town pause's return mode and the floor's co-op pauses stay this copy's. coop-repinfix3: by name in any kind but the arenas: since the re-pin
         // to Chronicle 9418a550 the town loop is the decomp's (dc::game::EditLoop()::old_mode, a ps2 region), and a port-only match
         // skipped nothing (the twin blind on townpause).
-        if (region.kind != kArena && Mutated("skip_pause") &&
-            (region.name.find("EditLoop()::old_mode") != std::string::npos || region.name.find("::g_pause") != std::string::npos)) {
-            continue;
-        }
         const std::size_t page_count = (part.src_size + kPage - 1) / kPage;
         std::size_t       next = 0, bytes_at = part.at + (std::size_t) part.pages * 4;
 
@@ -2206,9 +2172,8 @@ bool SnapshotPageNeed(const std::vector<unsigned char> &list, const std::vector<
             std::memcpy(&theirs, list.data() + at, 8);
             at += 8;
             const auto *here = have_own ? mine.Find(region.kind, region.id, page) : nullptr;
-            // DC_SNAPSHOT_MUTATE=pagediff_false_match (a twin): every page of the same place and length counted as here.
             const bool  same = here != nullptr && here->second == PageLength(region, page) &&
-                              (PageHash(own.data() + here->first, here->second, 0) == theirs || Mutated("pagediff_false_match"));
+                              (PageHash(own.data() + here->first, here->second, 0) == theirs);
 
             if (need.size() <= index / 32) {
                 need.push_back(0);
@@ -2305,8 +2270,7 @@ bool SnapshotPageRebuild(const std::vector<unsigned char> &list, const std::vect
         return false;
     }
     WholeHash(raw, got);
-    // DC_SNAPSHOT_MUTATE=pagediff_no_check (a twin): the rebuilt set goes back whatever its hash.
-    if ((got[0] != whole[0] || got[1] != whole[1]) && !Mutated("pagediff_no_check")) {
+    if (got[0] != whole[0] || got[1] != whole[1]) {
         why = "the rebuilt state set's hash differs from the sender's";
         return false;
     }
@@ -2426,6 +2390,11 @@ bool SnapshotInImage(const void *pointer) {
     (void) pointer;
     return false;
 #endif
+}
+
+// v04-addrcheck (dev builds' address check, coop_state.cpp AddrCheck): the places a pointer of a shared block may hold.
+bool SnapshotImageOrArena(const void *pointer) {
+    return SnapshotInImage(pointer) || ArenaContains(pointer);
 }
 
 void SnapshotStatePlaceNewSum() {

@@ -84,6 +84,9 @@ struct MaybePlayer {
     constexpr int n() const { // 0 nobody
         return v;
     }
+    constexpr int slot_or(int none) const { // its slot (0-5), or none for nobody
+        return v != 0 ? v - 1 : none;
+    }
     constexpr bool host() const {
         return v == 1;
     }
@@ -151,6 +154,31 @@ constexpr PlayerRange Players() {
 }
 constexpr PlayerRange Joiners() {
     return PlayerRange{2};
+}
+// coop-playerno-a3 (Jep 12-02: "make the player-number mistake impossible"): the one place the link names player 2 before anyone is heard:
+// the seat a host's first joiner takes (the lobby's first joiner seat), the player its peer 0 waits for at Open and the pair partner before
+// any link. Every other read names the peer's player by its own Hello (Peer::player, nobody until then): never "peer 0 is player 2".
+constexpr PlayerNum FirstJoinerSeat() {
+    return PlayerNum{2}; // sixlint: the host's first joiner's seat before any Hello (the one named fixed seat of the link)
+}
+// A joiner past that seat: the old "player >= 3" reads, each a rule for players 3-6 apart from player 2 kept as it was (seat runs, B, check
+// them; the mutation twins' "players 3-6"): one name, so every such read is in one list (grep PastFirstSeat), never a number.
+constexpr bool PastFirstSeat(MaybePlayer p) {
+    return p.joiner() && p != FirstJoinerSeat();
+}
+// The players numbered past one (PlayersAfter(FirstJoinerSeat()): players 3-6, a save's bags kept after player 2's), none past player 6.
+constexpr PlayerRange PlayersAfter(PlayerNum last) {
+    return PlayerRange{last.v + 1};
+}
+// The player of a slot (0 up: a body slot, a lobby seat, a pad in one copy for everyone), the inverse of PlayerNum::slot(): nobody unless
+// 0-5. (A slot's index is not a player's number: this is the one place one becomes the other; sixlint counts it, from_slot.)
+constexpr MaybePlayer PlayerAtSlot(int slot) {
+    return PlayerFromWire(slot + 1);
+}
+// A player's number written where only a number goes (a message's byte, a shared board's slot, the recipes' int entries): 0 nobody.
+// PlayerFromWire reads it back. The one way a player becomes a number outside a print (sixlint counts it, to_wire).
+constexpr int PlayerToWire(MaybePlayer player) {
+    return player.v;
 }
 
 MaybePlayer LinkPlayer();   // netplay.cpp
