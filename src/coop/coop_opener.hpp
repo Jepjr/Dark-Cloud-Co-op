@@ -82,6 +82,11 @@ bool PresentEngineStance(float *turn);
 
 // The engine's camera while it frames this copy's view (CoopViewChoose), else null.
 CCameraFollow *PresentEngineCamera();
+// coop-atlaframe: the view the opener's copy draws through its presentation: its engine's camera, or before that comes (its files
+// loading, its body already put on the ball or box by the world half) the view this copy drew at the press, held. Else null.
+CCameraFollow *PresentEngineView();
+// coop-atlaframe: each floor draw, before its view is chosen (CoopViewBegin): the opener's held view begins or ends. Draw only.
+void OpenerViewHoldDraw();
 // coop-chestlid: this copy's own player's chest, opened, its opening box not up yet (-1 none); and the lids' test line.
 int  PresentBoxWaits();
 void PresentLidTrace();

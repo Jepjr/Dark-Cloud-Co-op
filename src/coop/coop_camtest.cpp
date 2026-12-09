@@ -2098,7 +2098,8 @@ void CamFlashTick(const float *view, bool camera_cut, bool list_cut) {
     auto near = [&](const CCameraFollow &camera) {
         return std::fabs(camera.pos[0] - eye[0]) < 0.5f && std::fabs(camera.pos[1] - eye[1]) < 0.5f && std::fabs(camera.pos[2] - eye[2]) < 0.5f;
     };
-    const char *name = near(MainCamera__4) ? "main" : near(SubCamera) ? "sub" : "other";
+    const CCameraFollow *held = PresentEngineView() != PresentEngineCamera() ? PresentEngineView() : nullptr; // (coop-atlaframe: an opener's held view)
+    const char          *name = near(MainCamera__4) ? "main" : near(SubCamera) ? "sub" : held != nullptr && near(*held) ? "held" : "other";
 
     // (what covers the frame: the event fade, EdFadeInOut's alpha 0-128, and the floor's DispFade__3, its mode and rate)
     float fade[4] = {};

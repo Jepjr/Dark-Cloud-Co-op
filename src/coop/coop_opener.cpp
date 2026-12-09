@@ -174,6 +174,19 @@ struct Engine {
 
 Engine g_opener_engine;
 COOP_LOCAL(g_opener_engine, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
+
+// coop-atlaframe: the opener's held view (PresentEngineView), on this copy's heap; whether it is drawn, and the presentation it holds
+// for (OpenerViewHoldDraw: its player, kind and entry; 0 none), its engine's camera come or not.
+CCameraFollow *HeldView() {
+    COOP_LOCAL_FN(cache) static CCameraFollow *view = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
+    return view;
+}
+struct ViewHold {
+    bool on = false;
+    int  key = 0;
+};
+ViewHold g_view_hold;
+COOP_LOCAL(g_view_hold, "the opener's own screen: the view it holds till its engine's camera comes (draw only)");
 constexpr int kBoxSoundTick = 10;
 constexpr int kAtlaNameTick = 130;
 bool   g_in_engine = false;
@@ -1059,6 +1072,38 @@ void PresentLidTrace() {
 
 CCameraFollow *PresentEngineCamera() {
     return g_opener_engine.player > 0 ? g_opener_engine.camera : nullptr; // (DCO-531: its last view till the world's end; twin nulls it at done)
+}
+
+// coop-atlaframe (Jep's v0.4 playtest 12-09: "the 1 frame camera move still happens when P1 is opening an atla"): the world half puts
+// the opener's body on the ball or the box at the press (StartAtla, PoseBody; players 2-6's PartnerPresentAtla/Chest), on every copy,
+// while its engine's camera comes only once retail's step has its files in (an Atla's two ticks on): the opener's play camera (or body
+// camera) followed the moved body through those ticks with no cut (2.74 and 2.40 along its view). Retail moves the body on the tick
+// its camera cuts, so its view stands till then. Each floor draw, before its view is chosen: from the first draw of this copy's own
+// player's presentation till its engine's camera comes, the view as drawn before the press is held (CoopViewLast); its camera's coming
+// is a cut (CameraSwitchCut). Draw only, the opener's copy alone. DC_COOP_MUTATE=opener_view_follows (twin): no hold, as before.
+void OpenerViewHoldDraw() {
+    int key = 0;
+
+    for (const coop::PlayerNum player : coop::Players()) {
+        const Present &p = g_present[player.slot()];
+
+        if (key == 0 && p.kind != kPresentNone && OpenerHere(player.slot() + 1)) { // (the table's number, as EndWorld's)
+            key = ((player.slot() + 1) << 24) ^ (p.kind << 20) ^ ((p.entry & 0xFFF) << 8) ^ (p.active & 0xFF) ^ 0x40000000;
+        }
+    }
+    if (key != g_view_hold.key) { // (a presentation of this copy's player begins, or none: the view as drawn before it)
+        g_view_hold.key = key;
+        g_view_hold.on = key != 0 && !Mutated("opener_view_follows") && CoopViewLast(HeldView());
+    }
+    if (g_opener_engine.player > 0 && g_opener_engine.camera != nullptr) {
+        g_view_hold.on = false; // (its own camera came: held no more for this presentation)
+    }
+}
+
+CCameraFollow *PresentEngineView() {
+    const Engine &e = g_opener_engine;
+
+    return e.player > 0 && e.camera != nullptr ? e.camera : g_view_hold.on ? HeldView() : nullptr;
 }
 
 // coop-atlaparts (GitHub #265: Norune's floors all showed their Atla taken, yet parts and villagers never came). A floor's

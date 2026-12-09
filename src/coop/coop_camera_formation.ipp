@@ -602,7 +602,7 @@ static void CoopViewChoose() {
     // cameras are independent. Apart (the link down) NetplayLocalPlayer() is 0, so IndependentCameras() is off; her engine ran
     // (coop-bigchestp2) and set its camera, but the draw never got past this line to take it: her play camera through the opening.
     // Any copy whose own player opens, any player, linked or apart. DC_COOP_MUTATE=chestcam_linked_only (twin): as before.
-    const bool engine = PresentEngineCamera() != nullptr && !CoopMutate("chestcam_linked_only");
+    const bool engine = PresentEngineView() != nullptr && !CoopMutate("chestcam_linked_only");
 
     g_view_active = IndependentCameras() || scene || arrival || gap != nullptr || kept_body || engine;
     g_view_swapped = false;
@@ -678,7 +678,7 @@ static void CoopViewChoose() {
     }
 
     // coop-opt7: this copy's own presentation engine (its player's chest, run on this copy alone): its camera, draw only.
-    if (CCameraFollow *own = PresentEngineCamera(); own != nullptr) {
+    if (CCameraFollow *own = PresentEngineView(); own != nullptr) { // (coop-atlaframe: or its held view)
         NowCamera__3 = own;
         g_view_swapped = true;
         g_view_private = true;
@@ -878,6 +878,32 @@ static void CameraSwitchCut(const CCameraFollow *drawn) {
     last = drawn;
 }
 
+// coop-atlaframe (Jep's v0.4 playtest 12-09: "the 1 frame camera move still happens when P1 is opening an atla"): the view this copy's
+// last floor draw took, and its tick. An opener's world half puts its body on the ball or the box at the press, on every copy, while
+// its own engine frames nothing till retail's step has its files in (an Atla's, two ticks on): the opener's play camera followed the
+// moved body through those ticks with no cut (2.74 and 2.40 along its view). Retail moves the body on the tick its camera cuts, so
+// its view stands till then: the opener's copy holds this view till its engine's camera comes (PresentEngineView, coop_opener.cpp).
+static CCameraFollow *g_view_last = nullptr;
+COOP_LOCAL(g_view_last, "this copy's drawing: the view its last floor draw took, on its heap");
+static std::int64_t g_view_last_tick = -1;
+COOP_LOCAL(g_view_last_tick, "this copy's drawing: the tick of its last floor draw");
+
+static void ViewLastKeep(CCameraFollow *drawn) {
+    if (g_view_last == nullptr) {
+        g_view_last = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
+    }
+    CopyCamera(g_view_last, drawn);
+    g_view_last_tick = NetplayLinkTick();
+}
+
+bool CoopViewLast(CCameraFollow *to) {
+    if (g_view_last == nullptr || g_view_last_tick < 0 || NetplayLinkTick() - g_view_last_tick > 2) {
+        return false; // (no floor drawn lately: a headless copy's, or the last draw another floor's)
+    }
+    CopyCamera(to, g_view_last);
+    return true;
+}
+
 // coop-closetcam (Jep's 12-03 playtest: the mayor's closet scene jumps the camera for one frame): a scene's script often sets its
 // camera to the next shot at once (_SET_CAMERA_SPEED 0; the room's event camera keeps that speed into the next event), and in a
 // room that shot is nearer than the 200 units or 45 degrees the renderer takes as a cut, so a display frame was drawn between the
@@ -995,6 +1021,7 @@ void CoopViewBegin() {
         }
     }
     PartnerBoxDrawBegin(); // coop-chestfix
+    OpenerViewHoldDraw(); // coop-atlaframe: before the choice, and before this draw's view is kept (ViewLastKeep)
     CoopViewChoose();
     sceVu0CopyVector(g_view_drawn_ref, NowCamera__3->ref); // coop-menutpose: what this draw looked at (CoopViewDrawnRef)
     // coop-p2rot90: the drawn look, for the steer check (a play view: its own camera, the game's or the body's)
@@ -1002,6 +1029,7 @@ void CoopViewBegin() {
     g_view_chosen = (g_view_active ? 1 : 0) + (g_view_swapped ? 2 : 0) + (NowCamera__3 == CurCamera().camera ? 4 : 0);
     CameraSwitchCut(NowCamera__3); // coop-camflash: a tick drawn from another camera is a cut
     FloorSceneCut(NowCamera__3); // coop-closetcam
+    ViewLastKeep(NowCamera__3); // coop-atlaframe: an opener's view held from it till its engine's camera comes
     ForestAfterDraw(NowCamera__3); // coop-entrance9: the camera after the forest's opening
 
     // coop-drawtwice (x-draw-twice): DC_COOP_TEST_DRAW_ROLL=1: the floor's draw rolls the generator once, as a draw-time
@@ -1020,7 +1048,7 @@ void CoopViewBegin() {
         const bool two = ViewOwn();
 
         KeepPlayProjection(two ? g_other_pres.on : PartnerPresenting(),
-                           (two ? OpeningCamera() != nullptr : PresentationTask(gameTask) || PresentEngineCamera() != nullptr) || SpotJumpCameraOn()); // (coop-opt7: his engine's; coop-xiaogap2: the gap's camera, its own projection put back in ViewEnd)
+                           (two ? OpeningCamera() != nullptr : PresentationTask(gameTask) || PresentEngineView() != nullptr) || SpotJumpCameraOn()); // (coop-opt7: his engine's; coop-xiaogap2: the gap's camera, its own projection put back in ViewEnd)
     }
     if (g_view_active || PresentationTask(gameTask)) {
         LogOpenerView();
