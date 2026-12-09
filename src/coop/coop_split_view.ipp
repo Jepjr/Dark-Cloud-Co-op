@@ -661,6 +661,10 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     c.views.store(static_cast<std::uint32_t>(std::clamp(views, 1, kSplitMaxViews)));
     c.layout.store(static_cast<std::uint32_t>(SplitFirstLayout()));
     c.solo_view.store(-1);
+    c.scene_view.store(-1);
+    for (int v = 0; v < kSplitMaxViews; v++) {
+        V(v).pixel_lit.store(-1); // (coop-splitscene: none shown yet)
+    }
     c.lobby_view.store(-1);
     c.lobby_ask.store(-1);
     c.lobby_for.store(-1);
@@ -931,6 +935,125 @@ void GatherPump() {
         SplitLog("split: view %d: the story gather %s: the panes again, link tick %lld\n", s.view,
                  loaded ? "loaded" : "began (no load of its own: its scene plays in each pane)",
                  static_cast<long long>(tick));
+    }
+}
+
+// coop-splitscene (Jep's 12-09 playtest: the Mayor's first-visit scene "as one screen instead of a splitscreen ... if everybody in the
+// splitscreen session was in the cutscene"; and the dungeon's picture lessons, the Gate Key's): every view says the story scene its game
+// plays (CoopWorldsStorySceneKey) and how black its screen is; view 0 shows one view across the window (scene_view) while every split
+// player's game plays the same one (each seated, in play, no question of its own up), and the panes again once one does not. Both changes
+// under black (transitions-under-cards: the scene's own fades, a load, or the shown frames read dark by the window: a black backdrop); with
+// none within kSceneNoBlackTicks the window dips to black for the change itself (kSceneDip, coop_split_owner.ipp). A split player out of the
+// scene, a question up or a pane joining parts it the same way. (kSceneDip false: wait for a black, kScenePartTicks at most.) The view shown: a gather's across
+// already, else the game's player's (the scene's lead: player 1, or the group's leader), else the first. All copies in the scene draw
+// it from the game's camera, so one frame shows what every pane would. DC_SPLIT_MUTATE=scene_per_pane (twin): each pane its own.
+constexpr int kSceneBlack = 120;     // (of 128: the screen black enough to change the window's shape under it)
+constexpr int kScenePartTicks = 90;  // (a parting with no black: the panes come back after this anyway)
+constexpr int kSceneSettle = 10;     // (ticks every view holds the key before it counts)
+constexpr int kSceneNoBlackTicks = 30; // (kSceneDip: no black this long, the change is made under the window's own dip)
+void ScenePump() {
+    Session &s = S();
+    Control &c = C();
+    const std::int64_t tick = NetplayLinkTick();
+    const std::uint32_t key = CoopWorldsStorySceneKey();
+    const std::uint32_t had = V(s.view).scene_key.exchange(key);
+    V(s.view).scene_black.store(dc::game::end_flag == 0 ? 128 : CoopScreenBlack()); // (a load's screen is black)
+    if (key != had) {
+        SplitLog("split: view %d: story scene %08x %s, link tick %lld\n", s.view, key != 0 ? key : had, key != 0 ? "began" : "ended",
+                 static_cast<long long>(tick));
+    }
+    if (s.view != 0) {
+        return;
+    }
+    COOP_LOCAL_FN(own) static std::int64_t parted_at = -1;
+    COOP_LOCAL_FN(own) static std::int64_t settled_at = -1; // (the tick every view first had the scene's key, -1 none)
+    COOP_LOCAL_FN(own) static std::uint32_t settled_key = 0;
+    COOP_LOCAL_FN(log) static std::string  told; // (the last state said: one line a change)
+    const int views = static_cast<int>(std::clamp<std::uint32_t>(c.views.load(), 1, kSplitMaxViews));
+    const int lead = NetplayGroupResident() > 0 ? NetplayGroupResident() : 1;
+    std::uint32_t common = 0;
+    int           here = 0;
+    int           pick = -1;
+    int           black = 128;
+    int           out = -1;
+    const char   *why = nullptr;
+    for (int v = 0; v < views; v++) {
+        const int p = static_cast<int>(V(v).player.load());
+        // (DC_SPLIT_MUTATE=scene_skips_unseated (twin): a pane with no player yet, a seat joining, left out, so the rest share over it)
+        if (V(v).left.load() != 0 || (p <= 0 && SplitMutated("scene_skips_unseated"))) {
+            continue;
+        }
+        here++;
+        const std::uint32_t k = V(v).scene_key.load();
+        // (its black: the game's fade, or the frame the window showed of it read dark: a load, a black backdrop; a pane hidden under a view
+        // across the window, its game in the same scene, as that view's frame)
+        const int across = c.scene_view.load();
+        const int lit = V(v).pixel_lit.load() >= 0 || across < 0 ? V(v).pixel_lit.load() : V(across).pixel_lit.load();
+        black = std::min(black, std::max(static_cast<int>(V(v).scene_black.load()), lit >= 0 && lit <= 10 ? 128 : 0));
+        const char *no = p <= 0                       ? "has no player yet (a seat joining)"
+                         : k == 0                     ? "is not in it"
+                         : common != 0 && k != common ? "plays another scene"
+                         : coop::ready::Asking(p)     ? "has a question of its own up"
+                                                      : nullptr;
+        if (no != nullptr && why == nullptr) {
+            why = no;
+            out = v;
+        }
+        common = common != 0 ? common : k;
+        if (pick < 0 || p == lead) {
+            pick = v;
+        }
+    }
+    const int  gather = c.solo_view.load();
+    const bool all = why == nullptr && here >= 2 && c.lobby_view.load() < 0 && c.first_load.load() == 0 && !SplitMutated("scene_per_pane");
+    pick = gather >= 0 && gather < views && V(gather).left.load() == 0 ? gather : pick;
+    const int now = c.scene_view.load();
+    // (a key every view has held kSceneSettle ticks: a state set's or a load's passing modes are no scene)
+    if (!all || common != settled_key) {
+        settled_key = all ? common : 0;
+        settled_at = all ? tick : -1;
+    }
+    const bool settled = all && tick - settled_at >= kSceneSettle;
+    char state[160];
+    if (common == 0) {
+        state[0] = '\0';
+    } else if (all) {
+        std::snprintf(state, sizeof state, "story scene %08x: every split player's game plays it: %s", common,
+                      now >= 0 ? "across the window" : settled ? "the panes till a black" : "settling");
+    } else {
+        std::snprintf(state, sizeof state, "story scene %08x: view %d (player %d) %s", common, out, out >= 0 ? static_cast<int>(V(out).player.load()) : 0,
+                      why != nullptr ? why : "-: the window's panes changed");
+    }
+    if (told != state) {
+        told = state;
+        if (state[0] != '\0') {
+            SplitLog("split: view 0: %s, black %d, link tick %lld\n", state, black, static_cast<long long>(tick));
+        }
+    }
+    if (all) {
+        parted_at = -1;
+        // (under black, or straight from a gather's view across the window: the window's shape seen to change neither way)
+        const bool waited = kSceneDip && tick - settled_at >= kSceneSettle + kSceneNoBlackTicks;
+        if (now < 0 && settled && (black >= kSceneBlack || gather == pick || waited)) {
+            c.scene_view.store(pick);
+            SplitLog("split: view 0: every split player's game plays story scene %08x: view %d (player %d) across the window, black %d%s, link tick %lld\n",
+                     common, pick, static_cast<int>(V(pick).player.load()), black,
+                     gather == pick ? " (from the gather's)" : black >= kSceneBlack ? "" : " (no black came: under the window's dip)", static_cast<long long>(tick));
+        }
+        return;
+    }
+    if (now < 0) {
+        return;
+    }
+    parted_at = parted_at < 0 ? tick : parted_at;
+    // (a parting held kSceneSettle ticks first, black or not: a scene's chained scripts (the cave's walk-in, then its lesson) leave a tick or
+    // two with no scene between them, black or not, which is no end. DC_SPLIT_MUTATE=scene_parts_at_once (twin): parted on its first tick.)
+    const bool held = tick - parted_at >= kSceneSettle || SplitMutated("scene_parts_at_once");
+    if (held && (black >= kSceneBlack || tick - parted_at >= (kSceneDip ? kSceneNoBlackTicks : kScenePartTicks) || SplitMutated("scene_parts_at_once"))) {
+        c.scene_view.store(-1);
+        SplitLog("split: view 0: story scene shared no more (view %d %s): the panes again, black %d%s, link tick %lld\n", out,
+                 why != nullptr ? why : "-: the window's panes changed", black, black >= kSceneBlack ? "" : kSceneDip ? " (no black came: under the window's dip)" : " (no black came: after the wait)", static_cast<long long>(tick));
+        parted_at = -1;
     }
 }
 } // namespace
@@ -1333,6 +1456,7 @@ bool SplitViewPump() {
     SettingsPump(); // coop-splitsettings
     FirstLoadPump(); // coop-splitfirstload
     GatherPump();   // coop-splitgather
+    ScenePump();    // coop-splitscene
     if (s.view == 0) {
         ApplyForwardedKeys();
         if (static const bool mouse_on = EnvInt("DC_SPLIT_MOUSE", 0) != 0; mouse_on) {

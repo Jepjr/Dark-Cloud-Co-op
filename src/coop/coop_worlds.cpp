@@ -19501,6 +19501,17 @@ bool CoopWorldsTownSceneHere() {
     return SceneIndoors() || SceneOutdoors();
 }
 
+unsigned CoopWorldsStorySceneKey() {
+    // (no script number in it: a scene's scripts may chain, and the copies, a tick or two apart, would part over it)
+    const unsigned kind = SceneIndoors() ? 1u : SceneOutdoors() ? 2u : mode == GAME_MODE_DUNGEON && BtEventMode != 0 ? 3u : 0u;
+    if (kind == 0) {
+        return 0;
+    }
+    const unsigned which = kind == 3 ? static_cast<unsigned>(MapNo) & 0xffffu : 0u;
+    // (the group: 0 with player 1 in it, else its leader; copies apart in two groups never share a key)
+    return kind << 28 | (static_cast<unsigned>(NetplayGroupResident()) & 0xfu) << 24 | (which & 0xffffffu);
+}
+
 bool CoopWorldsHerEventCarries() {
     if (!On() || !ApartFromHost() || mode != GAME_MODE_EDIT || Mutated("merge_into_her_event") || Mutated("merge_into_her_town_event")) {
         return false;

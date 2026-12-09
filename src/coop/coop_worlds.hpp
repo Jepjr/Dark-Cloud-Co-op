@@ -392,6 +392,10 @@ void CoopWorldsBagsOf(int player); // coop-stage4 4e part 2: player's bag (a joi
 // coop-splitaudio: a town scene runs on this copy now (a room's event, or the town's outdoors: SceneIndoors / SceneOutdoors), as the
 // state set may bring one (a merge into a scene): its music is the scene's (coop_audio.cpp AudioSnapshotApplied).
 bool CoopWorldsTownSceneHere();
+// coop-splitscene (Jep's 12-09 playtest): the story scene this copy plays now, as one key the same on every copy in it (its kind, the
+// group it plays in, its dungeon map), 0 none: a town's scene (CoopWorldsTownSceneHere) or a dungeon's event script
+// (BtEventMode: a floor's opening, the Gate Key's picture lesson). The split window shows one view across it while every pane has it.
+unsigned CoopWorldsStorySceneKey();
 // coop-dunload: DC_WORLDS_TEST_GAME_FLAG's flags set now (a test hook's, coop_duntest.cpp's gate placements; as a test's warp does).
 void CoopWorldsTestGameFlags();
 bool CoopWorldsHerEventCarries(); // coop-stage4 4e part 2: her copy apart, her own talk or event running: it goes on through the merge

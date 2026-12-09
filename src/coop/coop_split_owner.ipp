@@ -14,6 +14,7 @@ struct OwnerView {
 #endif
     bool              gone = false;
     bool              gone_said = false;
+    int               lit = -1; // coop-splitscene: the share of its last frame's sampled pixels that are lit, per mille (-1 none read)
     bool              gone_by_link = false; // (coop-panedropback: gone by the link's word, its copy still there: back with the link)
     Clock::time_point gone_seen;
     double            wanted = 0.0;   // the position asked for this frame, by the last
@@ -151,6 +152,29 @@ void TestDesktopWindows() {
 
 } // namespace
 
+// coop-splitscene: the share of a frame's pixels that are lit (any channel over 32 of 255), per mille, from every 16th pixel of every
+// 16th row: a fade's black, a load's and a black backdrop (the dungeon's picture lessons) all read dark.
+static int LitPerMille(const std::uint8_t *rgba, std::uint32_t width, std::uint32_t height) {
+    std::uint32_t lit = 0, seen = 0;
+    for (std::uint32_t y = 8; y < height; y += 16) {
+        const std::uint8_t *row = rgba + static_cast<std::size_t>(y) * width * 4;
+        for (std::uint32_t x = 8; x < width; x += 16, seen++) {
+            const std::uint8_t *px = row + static_cast<std::size_t>(x) * 4;
+            lit += std::max({px[0], px[1], px[2]}) > 32 ? 1u : 0u;
+        }
+    }
+    return seen == 0 ? -1 : static_cast<int>(lit * 1000 / seen);
+}
+constexpr int kDarkLit = 10;  // (per mille: a window this dark hides a change of shape)
+constexpr int kDipFrames = 8; // (display frames out, and again back: about a quarter second at 60 Hz)
+
+// The view shown across the window, -1 none: a gather's, the shared lobby's or the first load's (solo_view) first, else a story scene's
+// every split player's game plays (scene_view, coop-splitscene).
+static int AcrossView(Control &c) {
+    const int solo = c.solo_view.load();
+    return solo >= 0 ? solo : c.scene_view.load();
+}
+
 int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
 #if defined(_WIN32)
     if (!SplitWindowOwner()) {
@@ -270,6 +294,8 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     std::vector<SplitRect> panes;
     std::uint32_t          left_mask = 0; // coop-splitquit: the views whose players quit (no pane)
     std::int32_t           solo = -1;     // coop-splitgather: the view shown across the window, -1 none
+    int                    dip = 0;       // coop-splitscene: the window's dip to black (0 to 128) hiding a scene's change of shape
+    bool                   dipping = false;
     auto relayout = [&]() {
         const gfx::LogicalMapping m = gfx::GetLogicalMapping(gfx::kMainTarget);
         pixel_w = static_cast<int>(m.pixel_width);
@@ -292,7 +318,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             panes[static_cast<std::size_t>(here[i])] = laid[i];
         }
         // coop-splitgather: a story gather shared by every split player: the starter's view alone, across the whole window
-        solo = c.solo_view.load();
+        solo = AcrossView(c);
         if (solo >= 0 && solo < panes_n && panes[static_cast<std::size_t>(solo)].w > 0) {
             // coop-splitcard (Jep's 11-23 playtest: the first load showed the game before the screen split): a view hidden under the shared
             // screen still gets the size its pane will have, so its copy makes its renderer now. With none, each pane's copy waited out
@@ -313,14 +339,18 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             panes[static_cast<std::size_t>(solo)] = SplitRect{0, 0, pixel_w, pixel_h};
             SplitLog(c.lobby_view.load() == solo ? "split-h: view %d shown across the whole window (its shared lobby)\n"
                      : c.first_load.load() != 0   ? "split-h: view %d shown across the whole window (the first load, everyone's)\n"
+                     : c.solo_view.load() < 0     ? "split-h: view %d shown across the whole window (a story scene every split player's game plays)\n"
                                                  : "split-h: view %d shown across the whole window (a story gather every split player is in)\n", solo);
         }
         c.window_w.store(static_cast<std::uint32_t>(pixel_w));
         c.window_h.store(static_cast<std::uint32_t>(pixel_h));
         for (int v = 0; v < panes_n; v++) {
             if (panes[v].w <= 0) {
+                V(v).pixel_lit.store(-1);
+                views[v].lit = -1;
                 SplitLog(solo >= 0 && V(v).left.load() == 0 && c.lobby_view.load() == solo ? "split-h: view %d has no pane: another view's shared lobby is across the window\n"
                          : solo >= 0 && V(v).left.load() == 0 && c.first_load.load() != 0 ? "split-h: view %d has no pane: the first load is across the window\n"
+                         : solo >= 0 && V(v).left.load() == 0 && c.solo_view.load() < 0 ? "split-h: view %d has no pane: another view's story scene is across the window\n"
                          : solo >= 0 && V(v).left.load() == 0 ? "split-h: view %d has no pane: another view's story gather is across the window\n"
                                                             : "split-h: view %d has no pane: its player quit\n", v);
                 continue;
@@ -576,9 +606,31 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             if (static_cast<int>(m.pixel_width) != pixel_w || static_cast<int>(m.pixel_height) != pixel_h ||
                 static_cast<int>(c.views.load()) != panes_n || static_cast<SplitLayout>(c.layout.load()) != layout ||
                 [&] { std::uint32_t m = 0; for (int v = 0; v < panes_n; v++) { m |= V(v).left.load() != 0 && !SplitMutated("quit_pane_kept") ? 1u << v : 0u; } return m; }() != left_mask ||
-                c.solo_view.load() != solo) {
-                relayout();
-                SplitLog("split-h: f %llu laid out: %s\n", static_cast<unsigned long long>(frames), solo >= 0 ? "one view across the window" : "the panes");
+                AcrossView(c) != solo) {
+                // coop-splitscene: a story scene's change of shape (scene_view alone: no gather, lobby or first load across) is made where the
+                // window is dark (every shown pane's frame lit under kDarkLit); view 0 changes it without a black after kSceneNoBlackTicks, so
+                // the window dips to black first (kDipFrames out, the change, kDipFrames back). DC_SPLIT_MUTATE=scene_no_dip (twin): at once.
+                const bool scene_change = AcrossView(c) != solo && c.solo_view.load() < 0 && c.lobby_view.load() < 0 && c.first_load.load() == 0;
+                int        lit = 0;
+                for (int v = 0; v < panes_n; v++) {
+                    lit = panes[v].w > 0 ? std::max(lit, views[v].lit) : lit;
+                }
+                const bool dark = lit <= kDarkLit || dip >= 128;
+                if (scene_change && !dark && kSceneDip && !SplitMutated("scene_no_dip")) {
+                    dip = std::min(128, dip + 128 / kDipFrames + 1);
+                    dipping = true;
+                } else {
+                    relayout();
+                    SplitLog("split-h: f %llu laid out: %s\n", static_cast<unsigned long long>(frames), solo >= 0 ? "one view across the window" : "the panes");
+                    if (scene_change) {
+                        SplitLog("split-h: f %llu a story scene's change of shape under %s (lit %d per mille)\n", static_cast<unsigned long long>(frames),
+                                 dip >= 128 ? "a dip to black" : lit <= kDarkLit ? "black" : "NOTHING", dip >= 128 ? 0 : lit);
+                    }
+                    dipping = false;
+                }
+            } else if (dip > 0) { // (the dip back up: after its change, or its change no longer wanted)
+                dipping = false;
+                dip = std::max(0, dip - 128 / kDipFrames - 1);
             }
         }
         // coop-undercards: the shared first load's panes, laid out under view 0's card's black, are black till every pane plays (FirstLoadPump)
@@ -889,6 +941,8 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                              o.tex_w, o.tex_h);
                 }
                 if (tag.width == o.tex_w && tag.height == o.tex_h) {
+                    o.lit = LitPerMille(pixels, tag.width, tag.height);
+                    V(v).pixel_lit.store(o.lit);
                     if (o.tile_on) { // the view's frame kept, the layer's piece laid over it (premultiplied: piece + frame x (1 - a))
                         o.frame.assign(pixels, pixels + static_cast<std::size_t>(tag.width) * tag.height * 4);
                         pixels = ComposeTile(o, tag.width);
@@ -969,10 +1023,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             return gfx::Vertex2D{(static_cast<float>(px) - m.offset_x) / m.scale_x, (static_cast<float>(py) - m.offset_y) / m.scale_y,
                                  0.0f, u, v, {0x80, 0x80, 0x80, 0x80}};
         };
-        auto fill = [&](int x, int y, int w, int h, std::uint8_t grey) {
+        auto fill = [&](int x, int y, int w, int h, std::uint8_t grey, std::uint8_t alpha = 0x80) {
             std::vector<gfx::Vertex2D> q = {vertex(x, y, 0, 0), vertex(x + w, y, 0, 0), vertex(x + w, y + h, 0, 0), vertex(x, y + h, 0, 0)};
             for (gfx::Vertex2D &vx : q) {
                 vx.color[0] = vx.color[1] = vx.color[2] = grey;
+                vx.color[3] = alpha;
             }
             gfx::Draw2D(gfx::Primitive::Quads, q, {}, gfx::DrawState{});
         };
@@ -1027,6 +1082,9 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             if (r.y > 0) {
                 fill(r.x, r.y - 2, r.w, 2, 0x10);
             }
+        }
+        if (dip > 0) { // coop-splitscene: the dip to black over the whole window
+            fill(0, 0, pixel_w, pixel_h, 0, static_cast<std::uint8_t>(std::min(dip, 128)));
         }
         gfx::DisplayListRef list = gfx::EndRecording();
         const std::int64_t  present_ns = NowNs();

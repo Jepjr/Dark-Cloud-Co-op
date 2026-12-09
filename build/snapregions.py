@@ -245,6 +245,7 @@ def main():
     guards = set()   # coop-desynce: every function static of the game's and the port's code made at its first use (its guard variable's label)
 
     ps2, port = [], []
+    port_obj = {}   # (coop-heapstatics: a port global's object, for its destructor's)
     for out_section, obj, in_section, rva, size, symbols in sections:
         norm = obj.replace('\\', '/')
         label = plain.get(symbols[0], symbols[0]) if symbols else in_section
@@ -289,6 +290,7 @@ def main():
             wanted = cls == 'shared'
         if wanted:
             port.append((rva, size, label))
+            port_obj[label] = norm
 
     with open(out_path, 'w', newline='\n') as f:
         f.write(f'# snapregions.py from {os.path.basename(args.map)}: kind offset size name\n')
@@ -353,6 +355,18 @@ def main():
     heap = [label for _, _, label in ps2 if re.sub(r'_\(\.\d+\)$', '', label) in owners and not re.search(r'Camera(__\d+)?$', label)]
     for label in heap:
         print(f'  REFUSED: {label} owns heap memory (an exit-time destructor): take it out with "!ps2:" in the allow list')
+    # coop-heapstatics (12-09): the port's globals the same (a std::string, vector or map of port\src, a recipe's or src\coop's, taken in by an
+    # allow line or a COOP_SHARED line): its bytes are this process's heap pointers (ReloadPlayerWeapon's vectors, desync E). No exception here.
+    # (by its object too: two files' anonymous-namespace statics of one name share a mangled name, coop_townmenu's and coop_georama_own's g_owns)
+    with open(args.map, 'r', errors='replace') as f:
+        dtors = re.findall(r'^\s*[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+\d+\s+(\S+\.obj):\(\.text\$__dtor_(_Z\w+)\)', f.read(), re.M)
+    plain_dtors = demangle(sorted({m for _, m in dtors}), args.cxxfilt)
+    port_owners = {(o.replace('\\', '/'), re.sub(r'\s+', '_', plain_dtors[m])) for o, m in dtors}
+    port_heap = [label for _, _, label in port if (port_obj[label], re.sub(r'_\(\.\d+\)$', '', label)) in port_owners]
+    for label in port_heap:
+        print(f'  REFUSED: {label} owns heap memory (an exit-time destructor): take it out with "!" in the allow list (or COOP_LOCAL), '
+              f'or carry its meaning in a block of plain data')
+    heap += port_heap
     # coop-desynce (12-07, #311's desync E): a function static made at its first use (a guard variable beside it) carried as bytes without its
     # guard: a taker that had made it kept its own "made" and took the sender's value, maybe never made (EntranceSpotFor's probe: zeros, a
     # walker in the lead's steps on one copy). Carry both (the game's own statics are) or neither: take it out with "!" in the allow list.

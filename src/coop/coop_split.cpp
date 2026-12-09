@@ -38,9 +38,15 @@
 #endif
 
 #include "coop/coop_ready.hpp" // coop-splitgather: the story gather
+#include "coop/coop_worlds.hpp" // coop-splitscene: CoopWorldsStorySceneKey
+#include "coop/coop.hpp"        // coop-splitscene: CoopScreenBlack
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_lobby.hpp" // coop-pt4lobbyshape: the window's lobby (PlayingFrame)
 #include "nowload.hpp"           // coop-splitcard: the held area card
+
+// coop-splitscene: a story scene's change of shape with no black within kSceneNoBlackTicks is made under the window's own short dip to black
+// (B1, Jep's pick 12-09); false: it waits for a black, kScenePartTicks at most, then changes in sight (B2).
+inline constexpr bool kSceneDip = true;
 namespace dc::game {
 extern int end_flag; // nowload.cpp: 0 while a load runs (coop-splitgather)
 extern int mode;     // main.cpp: the game's mode (coop-splitfirstload)
@@ -159,7 +165,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 15; // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 16; // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -195,6 +201,9 @@ struct ViewBlock {
     std::atomic<std::uint32_t> in_play;   // coop-splitfirstload: its game is in play (loaded; a joiner's catch-up done, linked)
     std::atomic<std::uint32_t> refused;   // coop-refusedpane: the host refused its join: it never plays (its pane says why)
     std::atomic<std::uint32_t> lobby_pad; // coop-ingamelobby: its player's presses for the shared lobby (SplitLobbyPad bits), taken by its opener
+    std::atomic<std::uint32_t> scene_key;   // coop-splitscene: the story scene its game plays now (CoopWorldsStorySceneKey), 0 none
+    std::atomic<std::int32_t>  scene_black; // coop-splitscene: how black its screen is now (CoopScreenBlack, 0 to 128)
+    std::atomic<std::int32_t>  pixel_lit;   // owner -> view 0 (coop-splitscene): its last frame shown, lit per mille (-1 none shown)
     std::atomic<std::int64_t>  newest_tick;
     std::atomic<std::int64_t>  heartbeat_ns; // the view's render thread, each time it looks for a request
     std::atomic<std::int32_t>  latest;  // slot index of the newest published frame, -1 none
@@ -264,6 +273,9 @@ struct Control {
     // a view -> owner (coop-splitgather): that view's whole picture across the window (its pane the window), every other pane hidden;
     // -1 none. Set and cleared by the story gather's starter's copy.
     std::atomic<std::int32_t> solo_view;
+    // view 0 -> owner (coop-splitscene): the view shown across the window through a story scene every split player's game plays (its
+    // pane the window, every other pane hidden), set and cleared under the screen's black; -1 none. solo_view goes first when both are set.
+    std::atomic<std::int32_t> scene_view;
     // a view -> every view and the owner (coop-ingamelobby): the view whose in-game lobby is open as the shared screen (across the
     // window), every other split player held under it; -1 none. Set and cleared by that view's copy.
     std::atomic<std::int32_t> lobby_view;
@@ -724,6 +736,10 @@ void Start() {
         c.views.store(static_cast<std::uint32_t>(std::clamp(EnvInt("DC_SPLIT_VIEWS", 2), 1, kSplitMaxViews)));
         c.layout.store(static_cast<std::uint32_t>(SplitFirstLayout()));
         c.solo_view.store(-1);
+        c.scene_view.store(-1);
+        for (int v = 0; v < kSplitMaxViews; v++) {
+            V(v).pixel_lit.store(-1); // (coop-splitscene: none shown yet)
+        }
         c.lobby_view.store(-1);
         c.lobby_ask.store(-1);
         c.lobby_for.store(-1);
