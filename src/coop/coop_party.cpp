@@ -1981,6 +1981,11 @@ bool Load(int chara) {
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
+        // (coop-taintcheck4, the else-if below: a lockstep with a copy past the pair reads "past two" on every copy (CopiesAt); it parts only in a
+        // lockstep of the host and the pair partner alone (the host's star_left, StarJoinAny, a joiner's own join), and there a body loads again on
+        // its record's floor only as its seat enters (a merge, a catch-up, a join: the pair's way onto a floor is a split and a merge, job
+        // 00639324196637648858-43416), which the seat-entry word says on every copy)
+        // localtaint: the OR is alike on every copy (above)
     } else if ((was_loaded >= 0 || !Mutated("group_word_unloaded")) && was_floor == selectMapNo * 256 + UserStatus->cur_floor &&
                (NetplayGroupPastTwo() || (SeatEnteringSlot() == CurSlot() && !Mutated("seat_entry_link_placed")) ||
                 (NetplayHostTakesGroupState() && !Mutated("group_replay_placed"))) &&

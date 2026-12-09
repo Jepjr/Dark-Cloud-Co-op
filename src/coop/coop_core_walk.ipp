@@ -83,6 +83,9 @@ void Walk() {
 
     // coop-p12sweep2: player 1's own ring steps once a tick with the pair partner's walk, whoever the pair partner is (it was player 2's body's
     // alone: with player 3 the host's pair partner his ring never stepped, his Select opened nothing). DC_COOP_MUTATE=ownwheels_slot_two (twin).
+    // (coop-taintcheck4: the pair partner is the link's for its life, alike on every linked copy: the host's other end, the joiner's by the
+    // host's Hello, netplay_link.cpp Begin; a star joiner's by the host's word, MeetHelloFrom, and its state set, NetplayPairPartnerTake)
+    // localtaint: the pair partner is alike on every linked copy (above); unlinked, one copy steps alone
     if (Mutated("ownwheels_slot_two") ? partner_body : me == NetplayPairPartner()) {
         // (coop-ownobjsweep: the game's player's pad, GameRingPlayer: player 1's while he is the game's player)
         if (InputPadState one; NetplayPlayerPad(Mutated("ring_roles_kept") ? coop::MaybePlayer{coop::kHost} : coop::MaybePlayer{GameRingPlayer()}, one)) {

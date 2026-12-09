@@ -296,6 +296,7 @@ void StepTownDriver(const InputPadState &one, const InputPadState &two) {
     if (GameMode == kWalkMode && !CoopP2Building()) { // coop-town: her Georama
         // coop-townmenus: linked, her Start is her own pause (coop_townmenu), not Toan's walk (Jep, 2026-10-24: Start is
         // each player's pause). DC_COOP_MUTATE=townstart_handover: the walk handed over, as before (twin).
+        // localtaint: LinkPlayer().has() is "linked or recording a catch-up" (NetplayLocalPlayer), the same on every copy of a lockstep; unlinked, one copy alone
         const bool own_pause = coop::LinkPlayer().has() && TownPartnerShown(nullptr, nullptr) && !Mutated("townstart_handover");
 
         if (g_state.driver == 1 && pressed[1] && !pressed[0] && !own_pause) {

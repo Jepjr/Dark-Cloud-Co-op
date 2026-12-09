@@ -2221,6 +2221,10 @@ void CoopGeoramaBuildersTick() {
     // closed: on the copies staying when it dropped with it open (its '.on'), and on its own copy's catch-up before its join tick (its own
     // player's, the set carrying it open), which then walked it where the others held it. DC_COOP_MUTATE=georama_out_stepped (twin):
     // stepped, as before.)
+    // (coop-taintcheck4: not by this copy's own player either. Linked, its own copy is in the lockstep's set wherever it plays (plays says so on
+    // every copy); apart, the link player is never a joiner. The clause added a step on its own copy alone in a pair catch-up's replay before J
+    // (the set empty, NetplayJoinerPlays still yes): its closed builder's prev and before written there and nowhere else, a Select held through
+    // the blip and at J opening its Georama on that copy alone.)
     static const bool out_stepped = Mutated("georama_out_stepped");
 
     for (coop::PlayerNum p : coop::Joiners()) {
@@ -2228,7 +2232,7 @@ void CoopGeoramaBuildersTick() {
         const bool couch = coop::LinkPlayer().none() && p == coop::BesidePlayer();
         const bool held = NetplayLinkUp() && !NetplayJoinerPlays(p) && !out_stepped;
 
-        if (!held && (plays || couch || p == coop::LinkPlayer() || g_owns[p.slot()].on)) {
+        if (!held && (plays || couch || g_owns[p.slot()].on)) {
             PlayerGeoramaTick(p);
         }
     }
