@@ -1347,7 +1347,16 @@ bool ThereReceive(int from, const void *data, int size) {
     }
     PresenceLossZone(w.n == 0 ? from : (int) w.of, ThereZone(w)); // (test hook DC_WORLDS_TEST_PRESENCE_LOST: the change of zone heard)
     if (w.n == 0) {
+        // localtaint: the order of arrivals is player 1's copy's alone to give (transport, not the simulation); every copy reads his numbers
         if (coop::OwnPlayer().host() && w.of == (std::uint32_t) from && (!Mutated("there_by_presence") || w.again != 0)) {
+            // coop-thereorder (no hitches; merge-no-wait): his own place is numbered before any word he takes, as he is there now. He numbered
+            // it only on his tick once a link was up (ThereTick: MyRole), so a joiner's word that came as the link began (every late join into
+            // his town) was numbered first: she was "there first", and a later merge there went by her state, his copy taking her whole state
+            // set in one tick (coop-bliphitch's 80 ms). Players 2-6 are numbered in the order their words reach him, one table every copy reads.
+            // DC_WORLDS_MUTATE=there_host_late (twin): numbered on his tick alone, as before.
+            if (!Mutated("there_host_late")) {
+                ThereNumber(1, Here());
+            }
             ThereNumber(from, ThereZone(w), w.again != 0);
         }
         return true;
