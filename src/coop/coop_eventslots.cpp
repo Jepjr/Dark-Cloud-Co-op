@@ -285,6 +285,8 @@ struct Parked {
     int       steps = 0;
     int       queued = 0; // an event of theirs to start at the next step (their fishing's Circle or Square)
     long long pressed = -1; // the link tick their Cross came with nothing live (a tie the other's read took: theirs at the next step)
+    bool      room = false;  // coop-roompickup: started in a room beside its door mode (stepped by the room, CoopEventSlotsRoomStep)
+    bool      own_body = false; // coop-roompickup: apart on its player's copy, its main character the game's player (their skin)
 };
 
 // The event engine's buffers an own event of a player carves (the villagers', the event's, its extra), kept between that player's
@@ -924,7 +926,8 @@ void OwnEventEnds(int k, bool live) {
 
 // Start player k's event in its slot (every copy alike, on the tick its Cross or fishing asked for it). cross: the Cross that asked
 // came on the tick before (a tie's): it is given to the event's first step as a press, as it would have been on its own tick.
-bool Start(int k, int event, bool cross = false) {
+// (coop-roompickup: answer, if given: its event's return code, a talk script's that went straight to a talk retail's talk takes)
+bool Start(int k, int event, bool cross = false, int villager = -1, int *answer = nullptr) {
     CTexAnimeData *anime = nullptr;
     int            anime_count = 0;
     CCharacter    *body = CoopTownPlayerBody(k, &anime, &anime_count);
@@ -942,6 +945,7 @@ bool Start(int k, int event, bool cross = false) {
     Parked &slot = g_parked[k];
 
     g_fishing[k].holds = g_fishing[k].holds && (event == kFishQuit || event == kFishBait); // (left by a fishing that ended with the town)
+    slot.room = EdInteriorFlag != 0; // (coop-roompickup: before its start, whose _INITIALIZE asks whose it is: CoopEventSlotsRoomStepping)
     // The slot begins as a copy of the live engine (the town's event set-up: main character, windows, NPCs, ground), then retail's
     // EdEventInit makes it this event, in the player's own arena (its fishing's buffers, while they fish).
     for (int i = 0; i < g_range_count; i++) {
@@ -1001,7 +1005,13 @@ bool Start(int k, int event, bool cross = false) {
         if (g_buffers[k].valid) {
             BuffersPut(g_buffers[k]);
         }
+        if (villager >= 0 && villager < 10 && EdTalkModeInit(&EdVillager[villager], -1) == 0) { // coop-roompickup: a villager's talk script, as the room's talk start
+            std::fprintf(stderr, "coop-eventslots: player %d's talk with villager %d: the game would not set it up\n", k + 1, villager);
+        }
         started = EdEventInit(event, &g_parked_alloc[k], EdEventData);
+        if (answer != nullptr) {
+            *answer = EdEventInfo.return_code; // (coop-roompickup: read in the slot, before it is swapped back out)
+        }
         if (started != 0) {
             EdInitMesParam();
         } else {
@@ -1016,6 +1026,7 @@ bool Start(int k, int event, bool cross = false) {
         return false;
     }
     slot.on = true;
+    slot.own_body = false;
     slot.event = event;
     slot.tick = NetplayLinkTick();
     slot.frames_hidden = 0;
@@ -1034,15 +1045,25 @@ void Over(int k, int result) {
     std::fflush(stderr);
 }
 
-void Step(int k) {
+void Step(int k, bool fed = false) {
     Parked &slot = g_parked[k];
     int     result = 0;
 
-    FeedPad(k, slot.pad);
+    if (!fed) {
+        FeedPad(k, slot.pad);
+    }
     {
         SlotIn in(k, true);
 
+        // coop-roompickup: a room's slot steps as the room's event mode does (edit_in's ED_IN_MODE_EVENT): the event's clock, then after
+        // its step its main character and people (EdEventNPCStep: the town's slot bodies are their walkers', stepped with them)
+        if (slot.room) {
+            EdEventInfo.current_time = NowTime;
+        }
         result = EdEventMode(SlotCamera(k), 0);
+        if (slot.room) {
+            EdEventNPCStep();
+        }
         SlotCamera(k)->Step(-1);
         if (CoopTownFadeStepped()) { // coop-daytrans: the slot's fade steps with its event, every copy (its draw only draws it)
             EdFadeStep();
@@ -1080,8 +1101,9 @@ COOP_LOCAL(g_es_hidden, "this copy's render target");
 gfx::TextureHandle g_es_previous = gfx::kNullTexture;
 COOP_LOCAL(g_es_previous, "the render target this copy drew into before");
 
-bool HideBegin(int k) {
-    if (coop::LinkPlayer().n() == k + 1 || Mutated("parked_shown")) {
+// (coop-roompickup: own: a room's slot, read by this copy's own player, kept through the link going down apart)
+bool HideBegin(int k, bool own = false) {
+    if (coop::LinkPlayer().n() == k + 1 || (own && coop::OwnPlayer().slot_or(-1) == k) || Mutated("parked_shown")) {
         return false;
     }
     if (g_es_hidden == gfx::kNullTexture) {

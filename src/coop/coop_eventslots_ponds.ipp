@@ -527,10 +527,145 @@ bool CoopFishLineStartForTest(int k, float *tied, float *first, bool *drawn) {
     return true;
 }
 
+// coop-roompickup (Jep's 12-09 playtest: player 2 could not talk to the mayor while player 1 went out of his house; coop-exittalk let a
+// talk start and step beside player 1's door, coop-exittalk2 the room's item box): a room's scripted pickup (the mayor's closet, event 12), a
+// talk's own event (its choice's, CoopTownHerTalkEnd) and a villager's talk that runs a script waited ~100 ticks for the room's next free step
+// while a door out opened together, because the room has one script engine and starting one there (RunEvent: the room's event mode)
+// ends the door's own mode. Now each starts in its player's parked slot (coop-eventslots, extended to rooms): the live engine and the
+// door's mode go on, the slot's state is swapped in for its start and each step on every copy alike, its windows and camera on its
+// player's copy alone. At the split the copy that leaves drops it; the copy that stays runs it on to its end, its player's body the
+// game's player there (their skin) and its pad the game's (the link is down apart). DC_COOP_MUTATE=roompickup_held (twin): it waits, as before.
+void DrawParked(int k); // (below)
+
+namespace {
+void RoomSlotDrop(int k, const char *why) {
+    std::fprintf(stderr, "coop-eventslots: player %d's parked room event %d dropped on this copy (%s) at link tick %lld\n", k + 1, g_parked[k].event, why,
+                 (long long) NetplayLinkTick());
+    std::fflush(stderr);
+    g_parked[k].on = false;
+    g_parked[k].room = false;
+    g_parked[k].own_body = false;
+}
+
+// Apart on its player's copy: the slot's main character becomes the game's player (their skin stands in Toan's place there), as the
+// room's own events have it.
+void RoomSlotOwnBody(int k) {
+    CCharacter    *main = Chara;
+    CTexAnimeData *anime = EdEventInfo.main_texture_animation;
+    const int      count = EdEventInfo.main_texture_animation_count;
+
+    Swap(k);
+    CCharacter *const was = EdEventInfo.main_character;
+
+    EdEventInfo.main_character = main;
+    EdEventInfo.main_texture_animation = anime;
+    EdEventInfo.main_texture_animation_count = count;
+    Swap(k);
+    // (the game's player takes the body's place and pose: where the event put it, and its motion as far as it has played, which the
+    // script's waits read)
+    if (was != nullptr && main != nullptr && was != main && was->frame != nullptr && main->frame != nullptr) {
+        sceVu0FVECTOR at;
+        sceVu0FVECTOR turned;
+        int           index = -1;
+
+        was->GetPosition(at);
+        was->GetRotation(turned);
+        main->SetPosition(at);
+        main->frame->SetPosition(at);
+        main->SetRotation(turned[0], turned[1], turned[2]);
+        main->frame->SetRotation(turned[0], turned[1], turned[2]);
+        main->motion_no = was->motion_no;
+        main->motion_speed = was->motion_speed;
+        tagMOTION_TYPE *const from = was->GetMotionParam(was->motion_no, &index, nullptr, nullptr, nullptr);
+        tagMOTION_TYPE *const to = main->GetMotionParam(was->motion_no, &index, nullptr, nullptr, nullptr);
+
+        if (from != nullptr && to != nullptr) {
+            to->state = from->state;
+        }
+    }
+    g_parked[k].own_body = true;
+    std::fprintf(stderr, "coop-eventslots: player %d's parked room event %d goes on on their own copy (the pair split) at link tick %lld\n", k + 1,
+                 g_parked[k].event, (long long) NetplayLinkTick());
+    std::fflush(stderr);
+}
+} // namespace
+
+// The room's Cross or talk end of player k (0 up) beside the room's door mode, every copy on one tick: event starts in their parked slot.
+// villager: a villager's talk script (its talk set up first, as the room's talk start). 1: it runs; 0: it ran to its end at its start;
+// -1: not started (a talk script that went straight to its talk: retail's talk takes it).
+int CoopEventSlotsRoomStart(int k, int event, int villager) {
+    if (k < 0 || k >= coop::kMaxPlayers || g_parked[k].on || g_fishing[k].on || EdInteriorFlag == 0) {
+        return -1;
+    }
+    int answer = 0;
+
+    if (Start(k, event, false, villager, &answer)) {
+        return 1;
+    }
+    g_parked[k].room = false;
+    return villager >= 0 && answer == ED_EVENT_RETURN_TALK ? -1 : 0;
+}
+
+bool CoopEventSlotsRoomParked(int k) {
+    return k >= 0 && k < coop::kMaxPlayers && g_parked[k].on && g_parked[k].room;
+}
+
+// The room's script runs a room slot's event now (its _INITIALIZE keeps the room's people: the live room's, CoopTownRoomKeepsPeople).
+bool CoopEventSlotsRoomStepping() {
+    return g_stepping > 0 && g_parked[g_stepping - 1].room;
+}
+
+// Each room step (CoopTownInteriorStep), every copy: the room's slots step, together on every copy; apart on their player's copy alone.
+void CoopEventSlotsRoomStep() {
+    if (EdInteriorFlag == 0) {
+        return;
+    }
+    const bool together = Together();
+    const int  own = coop::OwnPlayer().slot_or(-1);
+
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        Parked &slot = g_parked[k];
+
+        if (!slot.on || !slot.room) {
+            continue;
+        }
+        if (together) {
+            Step(k);
+            continue;
+        }
+        if (k != own) {
+            RoomSlotDrop(k, "the pair split, its player's copy runs it");
+            continue;
+        }
+        if (!slot.own_body) {
+            RoomSlotOwnBody(k);
+        }
+        slot.pad = GamePad; // (apart the game's pad is this copy's own player's)
+        Step(k, true);
+    }
+}
+
+// The room's draw (every copy): each room slot's sprites, windows and fade, shown on its player's copy alone.
+void CoopEventSlotsRoomDraw() {
+    if (EdInteriorFlag == 0) {
+        return;
+    }
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        if (g_parked[k].on && g_parked[k].room) {
+            DrawParked(k);
+        }
+    }
+}
+
 // editloop's event mode (after the live event's step) and the town's walk, every copy alike: the live own event's end (the town's
 // buffers back), parked starts and steps.
 void CoopEventSlotsAfterLive() {
     CoopPondTick(); // coop-pondfish: the town's ponds, every copy (after every fisher's step this tick)
+    for (int k = 0; k < coop::kMaxPlayers; k++) { // coop-roompickup: a room's slot is the room's (its script and people): none outside it
+        if (g_parked[k].on && g_parked[k].room) {
+            RoomSlotDrop(k, "out of the room");
+        }
+    }
     if (g_live_own != 0 && CoopTownOwnTownEvent() != g_live_own) { // (the live own event ended: before anything else this tick)
         const int k = g_live_own - 1;
 
@@ -601,6 +736,23 @@ void CoopEventSlotsAfterLive() {
     ClipsOver(true); // coop-dayhouses: a clip point whose scenes are over goes
 }
 
+// Player k's parked event's sprites, windows and fade from its slot, shown on its player's copy alone.
+void DrawParked(int k) {
+    const bool hidden = HideBegin(k, g_parked[k].room);
+
+    (hidden ? g_parked[k].frames_hidden : g_parked[k].frames_shown)++;
+    {
+        SlotIn in(k, false);
+
+        EdEventSpriteDraw();
+        TexManager.ReloadTexture(Vif1Packet, EditMes1.tex_block);
+        EditMes1.DrawMesWin();
+        EditEventMes1.DrawMesWin();
+        EdFadeInOut();
+    }
+    HideEnd(hidden);
+}
+
 // The town's draw (every copy): each parked event's sprites, windows and fade from its slot, and each fisher's catch window,
 // shown on its player's copy alone. DC_COOP_MUTATE=parked_shown (twin): on every copy.
 void CoopEventSlotsDraw() {
@@ -615,30 +767,18 @@ void CoopEventSlotsDraw() {
             FishSwap(k, true);
             HideEnd(hidden);
         }
-        if (!g_parked[k].on) {
-            continue;
+        if (g_parked[k].on && !g_parked[k].room) {
+            DrawParked(k);
         }
-        const bool hidden = HideBegin(k);
-
-        (hidden ? g_parked[k].frames_hidden : g_parked[k].frames_shown)++;
-        {
-            SlotIn in(k, false);
-
-            EdEventSpriteDraw();
-            TexManager.ReloadTexture(Vif1Packet, EditMes1.tex_block);
-            EditMes1.DrawMesWin();
-            EditEventMes1.DrawMesWin();
-            EdFadeInOut();
-        }
-        HideEnd(hidden);
     }
 }
 
 // This copy's player's parked event: the frame drawn from its camera.
 bool CoopEventSlotsView(float (*view)[4], float *eye) {
-    const int k = coop::LinkPlayer().slot_or(-1);
+    // (coop-roompickup: in a room, its own slot's alone; apart, the link down, this copy's own player kept through it)
+    const int k = EdInteriorFlag != 0 ? coop::OwnPlayer().slot_or(-1) : coop::LinkPlayer().slot_or(-1);
 
-    if (k < 0 || k >= coop::kMaxPlayers || !g_parked[k].on) {
+    if (k < 0 || k >= coop::kMaxPlayers || !g_parked[k].on || g_parked[k].room != (EdInteriorFlag != 0)) {
         return false;
     }
     SlotCamera(k)->GetCameraMatrix(view);

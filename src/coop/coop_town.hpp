@@ -39,6 +39,11 @@ bool CoopEventSlotParked(int index); // coop-eventslots: player index (0 up) has
 void CoopEventSlotsAfterLive();      // coop-eventslots: editloop's event mode, after the live event's step
 void CoopEventSlotsDraw();           // coop-eventslots: the town's draw, beside the talk slots' windows
 bool CoopEventSlotsView(float (*view)[4], float *eye); // coop-eventslots: this copy's player's parked event's camera, if any
+int  CoopEventSlotsRoomStart(int k, int event, int villager); // coop-roompickup: player k's room event beside the room's door mode, in their parked slot
+bool CoopEventSlotsRoomParked(int k);  // coop-roompickup: player k (0 up) runs a room event in their parked slot
+bool CoopEventSlotsRoomStepping();     // coop-roompickup: a room slot's event runs in the script engine now
+void CoopEventSlotsRoomStep();         // coop-roompickup: the room's step (CoopTownInteriorStep)
+void CoopEventSlotsRoomDraw();         // coop-roompickup: the room's draw (CoopTownDraw)
 // coop-eventslots: each town player's pieces by actor index (coop_town.cpp)
 dc::game::CCharacter *CoopTownPlayerBody(int index, dc::game::CTexAnimeData **anime, int *anime_count);
 dc::game::CCamera    *CoopTownPlayerCamera(int index);

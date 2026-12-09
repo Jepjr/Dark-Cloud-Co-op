@@ -5296,6 +5296,37 @@ static void IndoorHisClosetForTest() {
 // coop-pt1111a test hook (DC_COOP_TEST_ROOM_BOX=P, x-room-chest): linked and together in a room, the fixture's state back, player P
 // (1 Toan, 2 her) is put where the game's own search finds the room's nearest shut item box (its red chest), the other left where the
 // fixture stood them, in the room; once. Both linked copies step it alike. (A line anchors the test's press.)
+// coop-roompickup test hook (DC_COOP_TEST_ROOM_PICKUP=N): once in a room with the state file back, together, the hook's player is put where the game's
+// search finds the room's event N (the mayor's closet, 12), facing it, on every copy alike.
+static void RoomPickupForTest() {
+    coop::BodyScope hook(TownSlotOf(HookPlayer()));
+    COOP_TEST_SWITCH(int, event, TestEnvInt("DC_COOP_TEST_ROOM_PICKUP", 0));
+    COOP_LOCAL_FN(test) static bool done = false;
+
+    if (event <= 0 || done || !NetplayStateFileLoaded() || EdInInfo == nullptr || g_indoor.mode != 0 || CurTown().body == nullptr || CoopWorldsPairApart() || !BodyIndoors()) {
+        return;
+    }
+    done = true;
+    for (const ED_EVENT_POINT &one : EdInInfo->event_points) {
+        sceVu0FVECTOR pos;
+        float         yaw = 0.0f;
+
+        if (one.event_type != ED_EVENT_POINT_EVENT || one.side != event) {
+            continue;
+        }
+        const sceVu0FVECTOR at = {one.position[0], one.position[1], one.position[2], 1.0f};
+
+        if (EventSpotNear(at, event, pos, &yaw)) {
+            BodyToStand(pos, yaw);
+            std::fprintf(stderr, "coop: test: room pickup %d: player %d to (%.1f %.1f %.1f) facing %.2f in %s at link tick %lld\n", event, HookPlayer(), pos[0], pos[1], pos[2], yaw,
+                         EdInteriorName, (long long) NetplayLinkTick());
+            std::fflush(stderr);
+            return;
+        }
+    }
+    std::fprintf(stderr, "coop: test: room pickup %d: no spot in reach in %s\n", event, EdInteriorName);
+}
+
 static void RoomBoxForTest() {
     coop::BodyScope hook(TownSlotOf(HookPlayer())); // (R3 S11 town: the hook's player, always: its caller's scope is the pair partner's)
     COOP_TEST_SWITCH(int, who, TestEnvInt("DC_COOP_TEST_ROOM_BOX", 0));
@@ -5974,6 +6005,12 @@ bool CoopTownTalkTarget(int villager) {
 // this (coop-joinload: daytrans2's owed CoopDayTransHolds(1) paths too).
 constexpr int kTownBodyPlayer = 2;
 
+// coop-roompickup: a room event of a talker's beside the room's door mode starts in their parked slot (CoopEventSlotsRoomStart).
+// DC_COOP_MUTATE=roompickup_held (twin): it waits for the room's next free step, as before.
+static bool RoomParks() {
+    return EdInteriorFlag != 0 && !Mutated("roompickup_held");
+}
+
 // coop-p2collide: linked and together in a room, her Cross (the agreed pad, the same tick on both copies) where the game's
 // own search from her pose finds one of the room's events that is a scripted pickup, no story (CoopWorldsPickupEvent: the
 // closet, event 12). Story events and talks stay Toan's.
@@ -6024,6 +6061,16 @@ int CoopTownHerRoomEvent(const void *program, int room_mode) {
     // opt8: her talk's result event (CoopTownHerTalkEnd), at its first free step: as her Cross's own event would start.
     // (coop-exittalk: beside player 1's door opening together (room mode 1, ED_IN_MODE_DOOR_OPEN) a talk's event waits for the room's next free
     // step: it runs on the room's one script engine, whose start would end his door's own mode)
+    // (coop-roompickup: beside his door it starts in the talker's parked slot: RoomParks, below)
+    if (g_talks[TalkSlotOf()].event > 0 && !g_room_event.on && room_mode == 1 && RoomParks()) {
+        const int event = g_talks[TalkSlotOf()].event;
+
+        g_talks[TalkSlotOf()].event = 0;
+        std::fprintf(stderr, "coop-town: player %d's talk's event %d starts beside the room's door at link tick %lld\n", Talker(), event, (long long) NetplayLinkTick());
+        std::fflush(stderr);
+        CoopEventSlotsRoomStart(Talker() - 1, event, -1);
+        return -1;
+    }
     if (g_talks[TalkSlotOf()].event > 0 && !g_room_event.on && room_mode != 1) {
         const int event = g_talks[TalkSlotOf()].event;
 
@@ -6061,7 +6108,8 @@ int CoopTownHerRoomEvent(const void *program, int room_mode) {
         return -1;
     }
     // (coop-talks2: a pickup, a script of the room's, only in its walk; a talk beside his talk or menu too)
-    int event = room_mode == 0 ? HerRoomPickupAt(program) : -1; // ED_IN_MODE_WALK
+    // (coop-roompickup: and beside his door, in her parked slot: RoomParks)
+    int event = room_mode == 0 || (room_mode == 1 && RoomParks()) ? HerRoomPickupAt(program) : -1; // ED_IN_MODE_WALK, ED_IN_MODE_DOOR_OPEN
 
     // coop-pt1106-batch: outdoors in the town's walk (editloop passes -2), one of the town's map events of her own
     if (event < 0 && room_mode == -2) {
@@ -6090,6 +6138,20 @@ int CoopTownHerRoomEvent(const void *program, int room_mode) {
     }
     std::fflush(stderr);
     g_room_event.pressed = NetplayLinkTick();
+
+    // coop-roompickup: beside his door (room mode 1) a pickup, or a villager's talk that runs a script, starts in her parked slot: the
+    // room's one live engine would end his door's mode. A talk script that goes straight to its talk is the room's talk, as before.
+    if (room_mode == 1 && RoomParks() && (g_room_event.villager < 0 || event != 0x100)) {
+        const int villager = g_room_event.villager;
+
+        if (CoopEventSlotsRoomStart(Talker() - 1, event, villager) >= 0) {
+            g_room_event.villager = -1;
+            return -1;
+        }
+        if (villager < 0) {
+            return -1;
+        }
+    }
 
     // The twin: his Cross on the game pad's first port for this tick (the event's own press), as before.
 
@@ -7706,7 +7768,9 @@ bool CoopTalkLocal() {
 // DC_COOP_MUTATE=talk_walker_free (twin): the walk runs through the talk.
 bool CoopTalkHoldsWalker() {
     // (coop-daytrans: and while it watches the time of day's scene, as retail's event mode holds it: CoopDayTransHolds)
-    return (g_talks[0].on && !Mutated("talk_walker_free")) || CoopDayTransHolds(0);
+    // (coop-roompickup: apart in a room, this copy's own player's room event goes on in their parked slot: its walk stands)
+    return (g_talks[0].on && !Mutated("talk_walker_free")) || CoopDayTransHolds(0) ||
+           (EdInteriorFlag != 0 && CoopWorldsPairApart() && CoopEventSlotsRoomParked(coop::OwnPlayer().slot_or(-1)));
 }
 
 // coop-daytrans: the villager player k's talk is with (its index in EdVillager), or -1: read from the talk's own slot.
@@ -9035,6 +9099,13 @@ bool CoopTownRoomKeepsPeople(const void *program, int event_no) {
         return true;
     }
     // (R3 S11 town: the room's other player is the pair partner, its body and its room event: the room's mayorhide rule is the pair's)
+    // coop-roompickup: a room slot's event (a talker's beside the door) keeps them too, as her room event does
+    if (EdInteriorFlag != 0 && program != nullptr && program == EdEventData && CoopEventSlotsRoomStepping()) {
+        std::fprintf(stderr, "coop-mayorhide: the room keeps its people through event %d (player %d's parked) at link tick %lld\n", event_no, CoopEventSlotsStepPlayer(),
+                     (long long) NetplayLinkTick());
+        std::fflush(stderr);
+        return true;
+    }
     TownScopeIf pair(TownBesidePlayer());
     TalkerIf    talker(TownBesidePlayer());
 
@@ -11450,6 +11521,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     if (mode == 0) { // ED_IN_MODE_WALK
         g_indoor.walked = NetplayLinkTick();
     }
+    CoopEventSlotsRoomStep(); // coop-roompickup: the room's parked slots (together every copy; apart their player's)
 
     // (opt8: his talk from its slot is his talk for the test hooks and their lines, the room walking)
     const int talk_mode = mode == 0 && g_talks[0].on ? 3 : mode; // ED_IN_MODE_TALK
@@ -11571,7 +11643,8 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     // has her. opt8: her talk too, as retail's room talk mode runs no MoveCharacter: her walk and her room camera's step (IndoorCamStep:
     // marker, follow, stick) hold, so her stick turns nothing (w-indoor -FollowCam's check). DC_COOP_MUTATE=talk_partner_walks (twin): her
     // walk and camera step run through her talk.
-    if (g_room_event.on && !(g_talks[TalkSlotOf()].on && Mutated("talk_partner_walks"))) {
+    // (coop-roompickup: and her room event in her parked slot)
+    if ((g_room_event.on && !(g_talks[TalkSlotOf()].on && Mutated("talk_partner_walks"))) || CoopEventSlotsRoomParked(Talker() - 1)) {
         HeldBodyLoad(TownBesidePlayer()); // (its scope is this step's pair's)
         CurTown().body->GetPosition(CurTown().pos);
         CurTown().pos[3] = 1.0f;
@@ -11586,6 +11659,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     IndoorTalkSpotForTest(); // coop-hertalk
     RoomAnswersForTest();
     RoomBoxForTest(); // coop-pt1111a
+    RoomPickupForTest(); // coop-roompickup
     MesHoldTraceForTest(); // (R3 S11 town: whose message is up, in a room too)
     return RoomDoorPresses();
 }
@@ -14433,6 +14507,8 @@ COOP_LOCAL(g_own_ui_partner, "this copy's drawing: its own UI due for the late 2
 void CoopTownDraw() {
     const bool drawn = TownPartnerDrawSaid(); // (every other player's body: coop-samerules)
 
+    CoopEventSlotsRoomDraw(); // coop-roompickup: a room's parked events' windows (shown on their player's copy)
+
     if (Mutated("prompt_under_world")) {
         TownOwnUiDraw(drawn);
         return;
@@ -14993,7 +15069,7 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
     }
 
     // coop-eventslots: this copy's player's own event in their parked slot (another's holds the live engine): its camera here.
-    if (EdInteriorFlag == 0 && CoopEventSlotsView(view, eye)) {
+    if (CoopEventSlotsView(view, eye)) { // (coop-roompickup: a room's too: its own slots alone)
         g_town_view.active = true;
         HoldDrawRng();
         return;
