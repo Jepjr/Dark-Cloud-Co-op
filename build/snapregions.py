@@ -154,7 +154,7 @@ def read_registry(src):
 SAFE_GAME_CLASSES = ('CGamePad',)
 
 
-def raw_pointer_members(src):
+def raw_pointer_members(src, macro='COOP_SHARED', keyed=False):
     """R2 5d (Jep 11-28): the COOP_SHARED(x) blocks (summed as raw bytes) whose type, a struct of src/coop, holds a pointer-typed member
     (its own or a member struct's): an address is each copy's own (a heap object), a build's (a code or arena address) or set by one
     copy's own load, never the meaning the copies share (g_span_*, g_door_exts, a CCharacter* parted copies on 11-28). Sum its
@@ -184,6 +184,9 @@ def raw_pointer_members(src):
         out = []
         for stmt in b.split(';'):
             s = stmt.strip()
+            if keyed and re.match(r'^(?:alignas\(\d+\)\s+)?(?:unsigned\s+)?char\s+\w+\s*\[', s):
+                out.append(f'{struct}: {" ".join(s.split())[:80]} (bytes)')   # (coop-heapstatics2: a ClsMes, a camera, a swapped block)
+                continue
             if '(' in s.split('=')[0] and not re.search(r'\(\s*\*', s):
                 continue  # (a member function)
             if re.search(r'\*\s*\w+\s*(\[[^\]]*\])*\s*(=.*)?$', s, re.S) or re.search(r'\(\s*\*\s*\w+', s):
@@ -199,14 +202,48 @@ def raw_pointer_members(src):
 
     found = []
     for file, text in texts.items():
-        for m in re.finditer(r'^\s*COOP_SHARED\((\w+)\)', text, re.M):
+        for m in re.finditer(r'^\s*' + macro + r'\((\w+)[,)]', text, re.M):
             var = m.group(1)
             decl = re.search(r'^\s*(?:static\s+|alignas\(\d+\)\s+)*(?:const\s+)?([A-Z]\w*)(<[^>]*>)?\s+' + var + r'\b', text, re.M)
+            end = None if decl or not keyed else re.search(r'\}\s*' + var + r'\s*(?:\[[^\]]*\])?\s*;', text)
+            if end:   # ("struct Name { ... } var;": the last struct opened before it)
+                decl = ([None] + list(re.finditer(r'\bstruct\s+([A-Z]\w*)\s*\{', text[:end.start()])))[-1]
             if decl and re.match(r'C[A-Z]', decl.group(1)):
-                found.append(f'{file}:{var}: a game class by value ({decl.group(1)})')
+                found.append(f'{file}:{var} {decl.group(1)}' if keyed else f'{file}:{var}: a game class by value ({decl.group(1)})')
             elif decl:
-                found += [f'{file}:{var}: {p}' for p in pointers(file, decl.group(1), frozenset())]
+                for p in pointers(file, decl.group(1), frozenset()):
+                    struct, stmt = p.split(': ', 1)
+                    bytes_of = stmt.endswith(' (bytes)')
+                    stmt = re.sub(r' \((?:a game class|bytes)\)?.*$', '', stmt) if not stmt.startswith('alignas') else re.sub(r' \(bytes\)$', '', stmt)
+                    field = re.search(r'(?<!alignas)\(\s*\*\s*(\w+)', stmt) or re.search(r'(\w+)\s*(?:\[[^\]]*\])*\s*(?:=.*|\{.*\})?$', stmt)
+                    name = (field.group(1) if field else stmt) + ('[]' if bytes_of else '')   # ([]: bytes that may hold an object)
+                    found.append(f'{file}:{var} {struct}.{name}' if keyed else f'{file}:{var}: {p}')
     return found
+
+
+def carried_pointer_members(src, allow_path):
+    """coop-heapstatics2 (12-09): every pointer field (or a game class's bytes: a ClsMes, a camera) of a COOP_CARRIED static's type is
+    named in carried-pointers.txt with why it is alike on every copy (an address in the image or in an arena the state set carries) or
+    why the block's take and put leave it each copy's own (a record carried by its fields). A block carried as its bytes (an extra)
+    hands the taker the sender's address: one in the sender's heap or a copy-local object parts the copies (desync E's class, by
+    pointer). Returns the refusals."""
+    found = set(raw_pointer_members(src, 'COOP_CARRIED', keyed=True))
+    # (a summed block's typed pointers are the dev build's address check's (coop_state.cpp AddrCheck); bytes that may hold an object it
+    # cannot see: a fishing record's window, a ClsMes, here)
+    found |= {k for k in raw_pointer_members(src, 'COOP_SHARED_SUM', keyed=True) if k.endswith('[]')}
+    listed = {}
+    if os.path.exists(allow_path):
+        with open(allow_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                key, _, why = line.partition('#')
+                if key.strip():
+                    listed[' '.join(key.split())] = why.strip()
+    out = [f'{k}: a pointer (or a game class\'s bytes) in a carried block: name it in build\\carried-pointers.txt with why its address is '
+           f'alike on every copy (the image or a carried arena) or stays each copy\'s own; else carry its meaning (an index, an id)'
+           for k in sorted(found - set(listed))]
+    out += [f'carried-pointers.txt names {k}, which no carried block holds: delete the line' for k in sorted(set(listed) - found)]
+    out += [f'carried-pointers.txt: {k} says no why (after "#")' for k in sorted(k for k, w in listed.items() if k in found and not w)]
+    return out
 
 
 def coop_static(norm, label):
@@ -334,6 +371,7 @@ def main():
         refused += [f'{k}: registered but no static of that name in that file (renamed? the line goes with it)' for k in names(set(registry) - seen - DEV_ONLY)]   # (DEV_ONLY: not in a published build's link)
         refused += [f'{p}: a pointer in a block summed as raw bytes (R2 5d): sum its meaning (COOP_SHARED_SUM) or make it LOCAL'
                     for p in raw_pointer_members(args.src)]
+        refused += carried_pointer_members(args.src, os.path.join(os.path.dirname(os.path.abspath(args.allow)), 'carried-pointers.txt'))
         refused += [f'statelint-baseline.txt names {k}, which is {"registered" if tuple(k.split(":", 1)) in registry else "gone"}: delete the line'
                     for k in sorted(baseline) if tuple(k.split(':', 1)) in registry or tuple(k.split(':', 1)) not in seen]
         if os.environ.get('DCO_STATELINT_WRITE') == '1':   # (a baseline made again: every co-op static seen with no class, one a line)

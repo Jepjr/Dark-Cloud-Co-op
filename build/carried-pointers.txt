@@ -1,0 +1,30 @@
+# coop-heapstatics2 (snapregions.py): every pointer field of a COOP_CARRIED static's type, and every byte array ("[]") in it or in a
+# COOP_SHARED_SUM block that may hold an object, with why its address is alike on every copy (in the image, or in a game data arena:
+# each pinned at its owner global's one address, kazarov arena.cpp, and carried by the set) or why it never leaves this copy.
+# "<file>:<static> <struct>.<field>  # why". A field not listed is refused, and so is a line naming none.
+coop_eventslots.cpp:g_fishing Fishing.info[]         # text: the fishing model's name
+coop_eventslots.cpp:g_fishing Fishing.set[]          # the fishing globals' bytes (FishingStateRanges): game globals, their addresses the image's or its arenas' as the set's own
+coop_eventslots.cpp:g_fishing Fishing.window[]       # a ClsMes: buff/text in EdMesBuffer (an arena), tex_buff MesWinTexBuff_* and clut MesWinClut (image)
+coop_georama_own.cpp:g_own_sync Editor.camera[]      # a CCameraFollow's bytes, put from pos on (CameraLoad): values; its one address, the vtable, is the image's
+coop_georama_own.cpp:g_own_sync Editor.focus         # a part of pEditGround's map (CEditGround::GetParts), in EtcDataBuffer (an arena), or null
+coop_georama_own.cpp:g_own_sync Editor.old_focus     # as focus
+coop_georama_own.cpp:g_own_sync Editor.name_mes[]    # EditNameMes's bytes (a ClsMes): buff/text in EdMesBuffer (an arena), tex_buff and clut in the image
+coop_georama_own.cpp:g_owns Editor.camera[]          # as g_own_sync's (CoopGeoramaSyncApply puts g_own_sync's records into it)
+coop_georama_own.cpp:g_owns Editor.focus             # as g_own_sync's
+coop_georama_own.cpp:g_owns Editor.old_focus         # as g_own_sync's
+coop_georama_own.cpp:g_owns Editor.name_mes[]        # as g_own_sync's
+coop_interact.cpp:g_doors DoorRun.body_cfg[]         # text: a file name
+coop_interact.cpp:g_doors DoorRun.rig_cfg[]          # text: a file name
+coop_interact.cpp:g_doors DoorRun.scene_file[]       # text: a file name
+coop_interact.cpp:g_picks KeyPick.note[]             # text: the last line
+coop_town.cpp:g_indoor Indoor.parts                  # never carried: "town place" carries the room by TownSync's values (its side, marker); the pointer is this copy's own
+coop_town.cpp:g_indoor Indoor.room                   # never carried, as parts (the room camera is this copy's own)
+coop_town.cpp:g_talks TalkSlot.state[]               # EdTalkSaved (EdTalkStateSwap): villager in EdVillager[10] (image), the rest values
+coop_town.cpp:g_talks TalkSlot.window[]              # a ClsMes (EditMes1's): buff/text in EdMesBuffer (an arena), tex_buff MesWinTexBuff_01 and clut MesWinClut (image)
+coop_town.cpp:g_town_sync TownSync.cam[]             # a CCameraFollow's bytes from pos on (CoopTownSyncTake/Apply skip the vtable): values
+coop_town.cpp:g_towns Town.anime                     # never carried: "town place" carries each seat by TownSync's values; its model and draw state are this copy's own
+coop_town.cpp:g_towns Town.body                      # never carried, as anime (the copy loads its own body)
+coop_townmenu.cpp:g_owns Own.alloc                   # never carried: "town pause" carries each record's pause fields by PauseSync's values; its engine is this copy's own
+coop_townmenu.cpp:g_owns Own.buffer                  # never carried, as alloc
+coop_useprompt.cpp:g_prompts Prompt.note[]           # text
+coop_useprompt.cpp:g_prompts Text.line[]             # text: the prompt's lines

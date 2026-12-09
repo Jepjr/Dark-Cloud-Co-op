@@ -87,6 +87,7 @@ namespace dc::game {
 extern CFrame *bombCursorFrame; // gameloop.cpp: retail's landing-point cursor of a thrown bomb (coop-p2throw)
 extern float   targetCursorCnt; // gameloop.cpp: his lock-on cursor's count (coop-lockon1118's test hook)
 extern s32     autoDemo; // gameloop.cpp: the title's demo play (coop-lockon1118: setTargetCursor's gate)
+extern CSHOT  *NowShotData; // gameloop.cpp: the slingshot's pool (coop-slingaim's launch line; a body's under its swap)
 } // namespace dc::game
 
 namespace coop {
@@ -685,6 +686,15 @@ void StepHerLock() {
     float     target[4];
     const int keep = LockOnKeep(CurBody().pos, CurLock(), LockRangeRateOf(CurBody().loaded_chara), target);
 
+    // coop-slingaim (Jep's v0.4 playtest 12-09: player 2's Xiao, locked on, shot the wrong way): setTargetCursor sets the lock's point
+    // (BtActStatus.target_position: the monster's lock-on point, 8 over its feet without one) each tick it keeps a lock; retail's locked
+    // shots and throws aim at it (BattleActionPlay_Jinn, BattleActionShotRuby, _Ozumond's, the throw's lock_vector). A body's step runs
+    // them under its swap with its own BtActStatus, which nothing set: its shots flew at a floor start's zero or an old lock's point.
+    // Set here as setTargetCursor sets his, for every body. DC_COOP_MUTATE=lock_point (twin): never set, as before.
+    if (!Mutated("lock_point") && LockPoint(target)) {
+        sceVu0CopyVector(coop::ActorAct(CurSlot()).target_position, target);
+    }
+
     if (LockOnCountdown(keep, &CurLockCursor()) != 0) {
         // coop-a3-callees (same rules, found by A3's typing): the refuse sound of a lock that slips away is its body's player's, heard on that
         // player's copy (as player 1's is his). It was player 2's by number in every body's step: player 3's lock let go with the sound on player
@@ -694,6 +704,49 @@ void StepHerLock() {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         std::fprintf(stderr, "coop: player %d's lock on monster %d slipped away at link tick %lld\n", CurSlot() + 1, CurLock(), (long long) NetplayLinkTick());
         ReleaseLock("lost");
+    }
+}
+
+// coop-slingaim (test line): inside a body's swap, its slingshot pool's slots in use before its step (SlingLaunchSay's before).
+std::uint32_t SlingInUse() {
+    std::uint32_t used = 0;
+
+    for (int i = 0; NowShotData != nullptr && i < 12; i++) {
+        used |= NowShotData->used[i] != 0 ? 1u << i : 0u;
+    }
+    return used;
+}
+
+// coop-slingaim: two headings apart, in degrees (0 to 180).
+float SlingOff(float a, float b) {
+    return std::fabs(std::remainder(a - b, 6.2831853f)) * 57.29578f;
+}
+
+// coop-slingaim: each shot its step launched (a slot in use now and not before): where it starts, its heading against the way the
+// body faces (its frame's turn, what retail's unlocked shot reads as CharaMain's rotation) and against its lock point, in degrees.
+void SlingLaunchSay(std::uint32_t before) {
+    const std::uint32_t now = SlingInUse();
+    float               rotation[4] = {};
+    float               at[4];
+
+    if (now == before || CharaMain.frame == nullptr) {
+        return;
+    }
+    CharaMain.frame->GetRotation(rotation);
+    const bool locked = LockPoint(at);
+
+    for (int i = 0; i < 12; i++) {
+        if ((now & ~before & (1u << i)) == 0) {
+            continue;
+        }
+        const float *pos = NowShotData->pos[i];
+        const float *way = NowShotData->vector[i];
+        const float  heading = std::atan2(way[0], way[2]);
+        const float  to_lock = locked ? std::atan2(at[0] - pos[0], at[2] - pos[2]) : 0.0f;
+
+        std::fprintf(stderr, "coop: test: P%d sling shot from (%.1f %.1f %.1f) heading %.3f: %.1f degrees off her facing %.3f, lock %d %.1f degrees off its point (%.1f %.1f %.1f), link tick %lld\n",
+                     CurSlot() + 1, pos[0], pos[1], pos[2], heading, SlingOff(heading, rotation[1]), rotation[1], CurLock(), locked ? SlingOff(heading, to_lock) : -1.0f,
+                     locked ? at[0] : 0.0f, locked ? at[1] : 0.0f, locked ? at[2] : 0.0f, (long long) NetplayLinkTick());
     }
 }
 

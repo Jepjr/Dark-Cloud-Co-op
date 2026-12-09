@@ -442,6 +442,9 @@ bool CombatInput(const InputPadState &pad, bool cross_pressed);
 void PartnerSwapLock(bool keep); // coop-p2controls: her ring swap keeps or drops her lock-on (her own Swap Keeps Lock-On)
 // coop-lockon1118: her lock-on kept or let go each tick by player 1's rule (setTargetCursor's keep and countdown, run for her body).
 void StepHerLock();
+// coop-slingaim (test line): inside a body's swap, its slingshot slots in use, and each shot its step launched said (heading, facing, lock).
+std::uint32_t SlingInUse();
+void          SlingLaunchSay(std::uint32_t before);
 
 // root1 step 5a: a body's guard is retail's (DunPlayerStep's R1 lines run for it under its swap, Walk: DunBodyStep's guard area),
 // its state the body's own BtActStatus (action_on 6): its stage (action_no 8 up, 9 held, 10 down), 0 when not guarding.

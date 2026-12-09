@@ -318,7 +318,9 @@ void Walk() {
                 if ((move.areas & dc::game::kDunStepItems) != 0) {
                     coop::BodySlotModels();
                 }
+                const std::uint32_t slings = SlingInUse(); // coop-slingaim (test line)
                 dc::game::DunBodyStep(move);
+                SlingLaunchSay(slings);
                 dc::game::CMonUnitHold = hold_units;
                 dc::game::CEffectHold = hold_effects;
                 if (DngMessMan.message == -1 && std::get<0>(window) != -1) {
