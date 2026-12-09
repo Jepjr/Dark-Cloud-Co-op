@@ -2361,6 +2361,33 @@ SplitTalk g_split_talk;
 // coop-worlds: player 2's copy staying in town: Toan, the town's player, stands where the partner stood.
 void TownCamPose(CCameraFollow &to); // (below)
 
+// coop-storyreturn: this copy goes apart for its own catch-up (CoopWorldsTick): its own player's body (players 2-6) keeps its place for its
+// next load here. The catch-up's member change puts the body away on every copy on one tick (StepTownWalkers: its player plays nowhere in
+// the lockstep), this copy's too, and the link's end loads it again here as a first load, beside Toan: TownApartInPlace then stood the game's
+// player at his place, not its own (the storyresync row's player 2 on his finished windmill, its scene started apart, back only after it).
+// A load keeps a given place (TownLoad's `given`) or TownApartInPlace spends it.
+void TownOwnPlaceKeptApart() {
+    const coop::MaybePlayer own = coop::OwnPlayer();
+
+    if (!own.joiner()) {
+        return; // (player 1's copy: the game's player is its own already)
+    }
+    coop::BodyScope scope(own.get().slot());
+
+    if (CurTown().map != MapNo || (CurTown().loaded < 0 && !CurTown().visible && CurTown().body == nullptr)) {
+        return;
+    }
+    if (CurTown().body != nullptr && CurTown().body->frame != nullptr) {
+        sceVu0FVECTOR rotation;
+
+        CurTown().body->frame->GetRotation(rotation);
+        CurTown().given_yaw = rotation[1];
+    }
+    CurTown().place_given = true;
+    std::fprintf(stderr, "coop-town: player %d goes apart for its catch-up: its body's place (%.0f %.0f %.0f) kept for its next load here\n", coop::CurSlot() + 1,
+                 CurTown().pos[0], CurTown().pos[1], CurTown().pos[2]);
+}
+
 bool TownPlacePlayerAtPartner(float *out) {
     TownScopeIf own(TownOwnPlayer()); // (R3 S11 town: this copy's own player: the game's Toan takes its body's place at the split)
     if (Chara == nullptr || Chara->frame == nullptr || CurTown().loaded < 0) {
@@ -2369,6 +2396,7 @@ bool TownPlacePlayerAtPartner(float *out) {
 
     Chara->SetPosition(CurTown().pos);
     Chara->frame->SetPosition(CurTown().pos);
+    CurTown().place_given = false; // (coop-storyreturn: a place kept for a load the body had no need of is spent here)
 
     // coop-localfix (Jep's 2026-10-26 retests: "P2 still turns and faces towards the house, and the camera still looks in
     // that direction" as P1 goes in): her facing too, not Toan's (he faced his door), and her skin and camera follow it.

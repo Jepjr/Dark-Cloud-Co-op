@@ -9164,6 +9164,12 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // ready), its state set the leader's, its pads replayed to live. The group plays on; nothing of it waits or loads.
     if (up && On() && NetplayCatchUpApartTake()) {
         Log("catch-up: this copy differs from its group: apart where it stands, back by a catch-up");
+        // coop-storyreturn: its own body's place kept through the member change's put-away and the link's reload (TownApartInPlace stands it
+        // there; till then a finished part's scene is held, CoopWorldsPartSceneHeld). DC_WORLDS_MUTATE=catchup_own_place_lost (twin):
+        // reloaded beside Toan, the game's player at his place, as before.
+        if (mode == GAME_MODE_EDIT && !Mutated("catchup_own_place_lost")) {
+            coop::TownOwnPlaceKeptApart();
+        }
         OtherRow().peer_ready = false;
         g_catch_leaving = true; // (its leave's steps: DropApart at the next tick, the link down)
         NetplayCatchUpApart("this copy differs from its group: it catches up");
@@ -11838,6 +11844,13 @@ bool CoopWorldsPartSceneHeld(int event_no, int step) {
     auto      &s = doorgate::partscene::g;
     const bool latched = g_part_latch.Held(1, event_no, step);
 
+    // coop-storyreturn: the step between a catch-up's leave (its link closed, CoopWorldsTick) and its DropApart: neither linked nor apart, the
+    // game's walker still at player 1's place (his while together). Read as no co-op, it started retail's fade into his part's scene on the
+    // leaver's copy alone (the storyresync row's player 2: town event 208 60 frames later, its catch-up waiting through the scene). Held; apart
+    // from the next step the walker stands at its own body's place. DC_WORLDS_MUTATE=catchup_own_place_lost (twin): retail's, as before.
+    if (g_catch_leaving && !Mutated("catchup_own_place_lost")) {
+        return true;
+    }
     if (!On() || coop::LinkPlayer().none() || mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || event_no <= 0 || (!g_state.up && !CoopWorldsApart())) {
         return false;
     }

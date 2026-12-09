@@ -240,6 +240,8 @@ namespace coop {
 // coop-worlds: Toan stands where the partner stood (player 2's copy staying in town); its place in out.
 // False when the partner was not in town.
 bool TownPlacePlayerAtPartner(float *out);
+// coop-storyreturn: this copy goes apart for its catch-up: its own player's town body keeps its place for its next load here.
+void TownOwnPlaceKeptApart();
 // coop-warplight: player leaver's town menu way out seen from a copy that stays: retail's escape.chr light around their body here.
 void TownWarpLightStart(int leaver);
 
