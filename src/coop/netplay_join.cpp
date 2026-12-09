@@ -72,6 +72,45 @@ std::uint32_t GetWord(const std::vector<unsigned char> &in, std::size_t &at) {
 // one peer's seat, 2, and the joiner's copy itself. A join that names its seat (more players) gives it here.
 int g_star_join_player = 0; // coop-six wave 4 (4f): the host serving a star join: its joiner's player (StarJoinServe)
 COOP_LOCAL(g_star_join_player, "a scope's: the joiner a star join's serve is for");
+
+// coop-mainreds1209 test hook (DC_NETPLAY_TEST_REJOIN_BAG_LATE=N, the host's): a player's second join's bag words (a rejoin: its seat's bag its
+// own already) go into the lockstep N ticks after the bag is read, not at once: what that seat gets in between (its own things put by their ids)
+// lands before the bag, as it did behind a long command queue (the v0.4 landing, 207 ticks). Once.
+struct RejoinBagLate {
+    std::vector<NetCommand> held;
+    std::int64_t            due = -1;
+    int                     joins[coop::kMaxPlayers] = {}; // role: by_number (the joining player's joins)
+};
+RejoinBagLate &RejoinBagLateState() {
+    COOP_LOCAL_FN(test) static RejoinBagLate late;
+
+    return late;
+}
+bool TestRejoinBagLate(int player, const std::vector<NetCommand> &bag) {
+    static const int after = TestEnvInt("DC_NETPLAY_TEST_REJOIN_BAG_LATE", 0);
+    RejoinBagLate   &late = RejoinBagLateState();
+
+    if (after <= 0 || player < 1 || player > coop::kMaxPlayers || ++late.joins[player - 1] != 2 || late.due >= 0) {
+        return false;
+    }
+    late.held = bag;
+    late.due = g_link.tick + after;
+    std::fprintf(stderr, "netplay: test: player %d's rejoin bag held till tick %lld\n", player, (long long) late.due);
+    return true;
+}
+void TestRejoinBagLateTick(std::int64_t tick) {
+    RejoinBagLate &late = RejoinBagLateState();
+
+    if (late.due < 0 || tick < late.due) {
+        return;
+    }
+    for (const NetCommand &c : late.held) {
+        NetplayQueueCommand(c);
+    }
+    std::fprintf(stderr, "netplay: test: the held rejoin bag goes into the lockstep at tick %lld\n", (long long) tick);
+    late.held.clear();
+    late.due = -1;
+}
 } // namespace
 namespace netplay_internal {
 
@@ -1392,22 +1431,28 @@ void StarJoinStart(int k) {
 
     if (std::vector<std::pair<int, std::uint32_t>> words; !back && !bag_name.empty() && !NetplayMutated("star_bag_unsent") &&
                                                           coop::ProfileBagsJoinWords(p, bag_name, words, sj.bag_bytes)) {
-        NetCommand command;
+        NetCommand              command;
+        std::vector<NetCommand> bag;
 
         command.kind = kCmdJoinBag;
         command.b = (std::uint16_t) (kJoinBagBegin | p);
         command.c = (std::uint32_t) sj.bag_bytes;
-        NetplayQueueCommand(command);
+        bag.push_back(command);
         for (const auto &w : words) {
             command.a = (std::uint8_t) (w.first & 0xFF);
             command.b = (std::uint16_t) (p | (w.first >> 8) << kJoinBagIndexShift);
             command.c = w.second;
-            NetplayQueueCommand(command);
+            bag.push_back(command);
         }
         command.a = 0;
         command.b = (std::uint16_t) (kJoinBagEnd | p);
         command.c = (std::uint32_t) words.size();
-        NetplayQueueCommand(command);
+        bag.push_back(command);
+        if (!TestRejoinBagLate(p, bag)) {
+            for (const NetCommand &c : bag) {
+                NetplayQueueCommand(c);
+            }
+        }
         std::fprintf(stderr, "netplay: star: player %d's profile bag (%s) goes to every copy as %zu words of %d bytes\n", p, bag_name.c_str(), words.size(),
                      sj.bag_bytes);
     }
@@ -1425,6 +1470,7 @@ void StarJoinRecordOne(StarJoin &sj, std::int64_t tick);
 namespace netplay_internal {
 
 void StarJoinRecord(std::int64_t tick) {
+    TestRejoinBagLateTick(tick);
     for (StarJoin &sj : g_sjs) {
         StarJoinRecordOne(sj, tick);
     }

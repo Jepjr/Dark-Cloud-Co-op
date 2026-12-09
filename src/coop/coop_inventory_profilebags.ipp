@@ -698,7 +698,13 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
     }
     // (coop-six wave 4, 4f: players 3-6 have live bags since G1 (MoreBag): a star joiner's is given as player 2's is. DC_NETPLAY_MUTATE=
     // star_bag_unsent (twin, the host's) sends none, as before: its seat's bag stays as it was)
-    GiveBag(p, status, bag);
+    // coop-mainreds1209: a rejoin's bag (its seat's own already) is the seat's live bag as the host queued its words (ProfileBagsJoinBag), given on
+    // every copy as the last word lands, some ticks on: what went into that seat's bag between (its own things put by their ids, queued ahead of
+    // it) was undone (test_split's join given up and started again: 40 Cheeses put at 2345-2536, the bag read at 2334 given at 2541, none left).
+    // The seat's live bag is that bag and newer: it stays. DC_COOP_MUTATE=rejoin_bag_given (twin): given again, as before.
+    if (!same || Mutated("rejoin_bag_given")) {
+        GiveBag(p, status, bag);
+    }
     g_bag_owner[p] = name;
     std::fprintf(stderr, "coop-inv: profile bags: the joiner is %s, bag %s (%d carried, %d gilda; was %s's)\n", name.c_str(),
                  !same ? "given" : "given again (its own already)",

@@ -1122,8 +1122,19 @@ void Descend(int floor) {
         // at once (the entrance window's rows: arrivals a set time apart, the gate's own script some 44 ticks on top).
         int             &heard_floor = steps.heard_floor;
         int             &heard_tick = steps.heard_tick;
+        // (coop-openerrows: item 10's sweep took this read away as unset while coop-chestarrive's opener rows set it: he followed at
+        // once and landed in her floor's walk-in, so she was never apart there; hookinv.py now refuses a row's switch nothing reads)
+        static const int delay = TestEnvInt("DC_COOP_DUNTEST_APART_DELAY", 0);
 
-        if (peer_fired == floor || (apart_way ? peer != -2 : peer <= (int) UserStatus->cur_floor)) {
+        if (peer_fired != floor && delay > 0 && (heard_floor == floor || (apart_way ? peer == -2 : peer > (int) UserStatus->cur_floor))) {
+            if (heard_floor != floor) {
+                heard_floor = floor;
+                heard_tick = ticks;
+            }
+            if (ticks - heard_tick < delay) {
+                return;
+            }
+        } else if (peer_fired == floor || (apart_way ? peer != -2 : peer <= (int) UserStatus->cur_floor)) {
             return;
         }
         // coop-clownchest: DC_COOP_DUNTEST_APART_GO=<file>: and not before the test writes that file (x-clown-apart: once the user's

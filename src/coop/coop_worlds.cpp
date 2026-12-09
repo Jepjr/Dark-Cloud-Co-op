@@ -4284,7 +4284,7 @@ void Keep(const SlotMsg &msg, int who) {
     g_sync.kept[bag << 24 | (std::uint32_t) msg.region << 16 | (std::uint32_t) msg.index] = Sync::Kept{msg, who, (std::uint8_t) (1u << (who - 1))};
 }
 
-void StarSlotQueue(const SlotMsg &msg, int from, bool bumped);
+void StarSlotQueue(const SlotMsg &msg, int from, bool bumped, bool guarded = false);
 
 // The host, in a group's lockstep again by a joiner's state: the records it kept that nobody of the group had, where the group holds another
 // value, to every copy of it by the lockstep.
@@ -4503,9 +4503,28 @@ struct FanSlot {
     std::int32_t  region, index, len, got;
     std::uint32_t id;
     std::uint8_t  bytes[slotsync::kMaxBytes];
+    std::uint32_t guard;   // coop-mainreds1209: a joining player's record: the group's slot as it was let in (GuardOf)
+    std::uint8_t  guarded; // (1: it has one)
 };
 FanSlot g_fan_slot[coop::kMaxPlayers] = {};
 COOP_SHARED(g_fan_slot);
+
+// coop-mainreds1209: a joining player's Georama run whose slot the group changed between its letting in and its landing: the rest of it is not
+// taken either (the run lands whole or not at all), till its end.
+bool g_fan_spoiled[coop::kMaxPlayers] = {}; // role: by_number (the joining sender's slot)
+COOP_SHARED(g_fan_spoiled);
+
+// coop-mainreds1209: the group's slot as it is on this tick (FNV-1a of its bytes as Read gives them), the same on every copy of its lockstep.
+std::uint32_t GuardOf(int r, int i) {
+    std::uint8_t  now[slotsync::kMaxBytes];
+    const int     len = slotsync::Read(r, i, now);
+    std::uint32_t h = 2166136261u;
+
+    for (int k = 0; k < len; k++) {
+        h = (h ^ now[k]) * 16777619u;
+    }
+    return h;
+}
 
 // The words of a record or a progress that a group's leader puts into its lockstep are taken whoever leads by the time they come, one a tick: player 1,
 // back in the group, led it then, and the rest was refused on every copy. It was acknowledged to player 1 already, so nobody told it again: a story item, a
@@ -4539,7 +4558,8 @@ void StarLanded(int who, std::uint32_t id) {
 }
 
 // A record's words into this copy's group's lockstep.
-int FanSlotSend(const SlotMsg &msg, int from) {
+constexpr std::uint16_t kGuardWord = 0xFFFF; // (a step-1 word of this index: the guard, no byte of the record)
+int FanSlotSend(const SlotMsg &msg, int from, bool guarded = false) {
     NetCommand command;
     int        words = 0;
 
@@ -4561,6 +4581,13 @@ int FanSlotSend(const SlotMsg &msg, int from) {
             NetplayQueueCommand(command);
             words++;
         }
+    }
+    // coop-mainreds1209: a joining player's record carries the group's slot as it lets it in, so each copy judges it again as it lands (ApplyFanSlot)
+    if (guarded) {
+        command.a = (std::uint8_t) (1 | from << 4);
+        command.b = kGuardWord;
+        command.c = GuardOf(msg.region, msg.index);
+        NetplayQueueCommand(command);
     }
     command.a = (std::uint8_t) (2 | from << 4);
     command.b = (std::uint16_t) words;
@@ -4675,14 +4702,14 @@ void Realign(int p, std::uint32_t epoch) {
 // The host: player 2's record, weighed as hers (Take), into its group's lockstep: its region, slot and length, then each of its non-zero words,
 // then the count, one command a frame; every copy of the group writes it on the last one's tick (ApplyFanSlot).
 // It goes on from the host to every other player apart from its group as the host's own record (theirs follows on from the host's version).
-void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
+void StarSlotQueue(const SlotMsg &msg, int from, bool bumped, bool guarded) {
     // (coop-joinparts: a joining player's record: the host may keep no sync of its own yet)
     const bool kept = msg.index < (int) g_sync.baseline[msg.region].size();
 
     if (kept && !(OwnBagRegion(msg.region) && RecordBag(from) != g_bag_player)) {
         g_sync.mine[msg.region][msg.index].live = false;
     }
-    const int words = FanSlotSend(msg, from);
+    const int words = FanSlotSend(msg, from, guarded);
 
     std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) goes to the host's group by its lockstep (%d words) [link tick %lld]\n",
                  kRegionNames[msg.region], msg.index, from, msg.id, words, (long long) NetplayLinkTick());
@@ -4809,6 +4836,7 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
 
     if (step == 3 && (player == 1 || leader)) {
         GeoHoldLand(g_geo_hold, FanLand, tick, "their end"); // coop-pt4geo: the end its queuer put after a whole run of Georama records
+        std::fill(std::begin(g_fan_spoiled), std::end(g_fan_spoiled), false);
         return;
     }
     if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || step > 2) {
@@ -4825,6 +4853,11 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
         return;
     }
     if (step == 1) {
+        if (command.b == kGuardWord) {
+            f.guard = command.c;
+            f.guarded = 1;
+            return;
+        }
         if ((std::size_t) command.b * 4 + 4 <= sizeof f.bytes) {
             std::memcpy(f.bytes + command.b * 4, &command.c, 4);
             f.got++;
@@ -4845,6 +4878,26 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const bool geo = r == kGeoPart || r == kGeoPlot;
 
     JoinerLanded(who, got.id); // coop-joinparts (the host's own; none elsewhere)
+
+    // coop-mainreds1209: a joining player's record is judged again as it lands, on this tick, alike on every copy: the host judged it as it let it in
+    // (JoinerRelease: the group's slot as the joiner loaded it), and a group change that landed between the two was written over by it (test_split's
+    // player 3 let in at 2299, the group's request count set at 2300, theirs written at 2305). Not taken, as at the letting in; a Georama run not at all.
+    // DC_WORLDS_MUTATE=joiner_judged_at_queue (twin): no guard sent, as before.
+    if (geo && g_fan_spoiled[who - 1]) {
+        StarLanded(who, got.id);
+        return;
+    }
+    if (got.guarded != 0 && GuardOf(r, i) != got.guard) {
+        StarLanded(who, got.id);
+        if (geo) {
+            g_fan_spoiled[who - 1] = true;
+            const auto keep = std::remove_if(g_geo_hold.held, g_geo_hold.held + g_geo_hold.count, [who](const HeldGeo &h) { return h.who == who; });
+            g_geo_hold.count = (std::int32_t) (keep - g_geo_hold.held);
+        }
+        std::fprintf(stderr, "worlds: star: sync: joining player %d's %s %d (record %u) not taken as it landed: the group changed it since it was let in [link tick %lld]\n",
+                     who, kRegionNames[r], i, (unsigned) got.id, (long long) tick);
+        return;
+    }
 
     // coop-pt4geo: a Georama part or plot held till its run's end (GeoHoldPut, GeoHoldLand); another record lands alone (other slots)
     if (geo && !Mutated("geo_parts_each")) {
@@ -5041,6 +5094,35 @@ bool JoinerKnows(const Joiner &j, const SlotMsg &msg) {
     return OwnBagRegion(msg.region) || same(j.base[msg.region][msg.index]) || (took != j.took.end() && std::any_of(took->second.begin(), took->second.end(), same));
 }
 
+// coop-mainreds1209 test hook (DC_WORLDS_TEST_RELEASE_RACE=REGION:INDEX:VALUE, on the host): as a joining player's record of that slot is let in, the
+// group's own change of it (its first two bytes VALUE, a record of this copy's player) goes into the lockstep just before it: it lands between the
+// joiner's letting in and its landing, every time. Once.
+void TestReleaseRace(const SlotMsg &joiner) {
+    static const char *spec = TestEnv("DC_WORLDS_TEST_RELEASE_RACE");
+    COOP_LOCAL_FN(test) static bool done = false;
+    int                             region = -1, index = -1, value = 0;
+
+    if (done || spec == nullptr || std::sscanf(spec, "%d:%d:%d", &region, &index, &value) != 3 || joiner.region != region || joiner.index != index) {
+        return;
+    }
+    SlotMsg msg{};
+
+    msg.len = Read(region, index, msg.bytes);
+    if (msg.len < 2) {
+        return;
+    }
+    done = true;
+    const std::int16_t v = (std::int16_t) value;
+
+    std::memcpy(msg.bytes, &v, 2);
+    msg.region = region;
+    msg.index = index;
+    msg.id = ++g_sync.next_id;
+    FanSlotSend(msg, (int) WireSelf());
+    std::fprintf(stderr, "worlds: test: the group's %s %d set to %d just before joining player %d's record %u is let in [link tick %lld]\n", kRegionNames[region],
+                 index, value, (int) joiner.player, (unsigned) joiner.id, (long long) NetplayLinkTick());
+}
+
 // Its held records into the group's lockstep, in its own order; a Georama run once every record of it is here.
 void JoinerRelease(int from) {
     Joiner &j = g_joiners[from - 1];
@@ -5084,6 +5166,7 @@ void JoinerRelease(int from) {
                          kRegionNames[part.front().region], part.front().index, part.front().id, part.size());
             continue;
         }
+        TestReleaseRace(part.front());
         for (const SlotMsg &m : part) {
             const int      slot = m.region << 16 | m.index;
             std::uint32_t &newest = j.newest[slot];
@@ -5095,7 +5178,7 @@ void JoinerRelease(int from) {
             }
             newest = m.id;
             j.took[slot].emplace_back(m.bytes, m.bytes + m.len);
-            StarSlotQueue(m, from, true);
+            StarSlotQueue(m, from, true, !Mutated("joiner_judged_at_queue")); // (coop-mainreds1209: judged again as it lands)
         }
         if (run != 0) {
             NetCommand end;

@@ -253,84 +253,129 @@ void TestArriverHit() {
 
 // Test hook (DC_COOP_PAUSEHIT=P:T:DAMAGE): at T ticks of the menu presses' clock (netplay's test hook), a hit
 // of DAMAGE where player P stands, as a scripted hit on the player's side (btsysscript's).
+// coop-scopecrash (12-09 nightly: the scope LINT's "resident's body read in its own scope" at TestHit as player 1's game closed at the
+// row's end): each player is read where it lives, the game's player in the globals and every other in its own body's scope (HitTarget),
+// one rule for players 1-6. It took P as "player 1 the globals, any other the body in scope" (MenuTick's pair scope): once player 1's
+// game closed, the copy plays on as its own player (coop-walkinred), the game's player, and that scope is its own slot, no body.
+// DC_COOP_MUTATE=testhit_pair_scope (twin): read in the menus' pair scope, as before.
+struct HitTarget {
+    bool  here = false; // (in play on this copy: the game's player, or a body here)
+    int   life = -1, down = 0;
+    float pos[3] = {};
+};
+
+HitTarget HitTargetOf(coop::MaybePlayer player) {
+    HitTarget t;
+
+    if (Mutated("testhit_pair_scope")) {
+        const bool globals = player == coop::kHost; // (player 1 the globals, any other the body in scope)
+
+        t.here = globals ? UserStatus != nullptr : CurBody().loaded_chara >= 0;
+        t.life = !t.here ? -1 : globals ? (int) UserStatus->hp[UserStatus->cur_chara] : Life();
+        t.down = globals ? 0 : CurBody().down;
+        std::copy_n(globals ? CharaMain.pos : CurBody().pos, 3, t.pos);
+        return t;
+    }
+    if (player.has() && player == coop::Resident()) {
+        t.here = UserStatus != nullptr;
+        t.life = t.here ? (int) UserStatus->hp[UserStatus->cur_chara] : -1;
+        std::copy_n(CharaMain.pos, 3, t.pos);
+    } else if (PlaysAsBody(player)) {
+        BodyScope its(player.get().slot());
+
+        t.here = CurBody().loaded_chara >= 0;
+        t.life = t.here ? Life() : -1;
+        t.down = CurBody().down;
+        std::copy_n(CurBody().pos, 3, t.pos);
+    }
+    return t;
+}
+
+// Every player's life full (the game's player's in the globals, each other's in its own body's scope); with unhurt_off, none invincible.
+void KeepLivesFull(bool unhurt_off) {
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (p == coop::Resident()) {
+            if (UserStatus != nullptr) {
+                const int chara = (int) UserStatus->cur_chara;
+
+                UserStatus->hp[chara] = UserStatus->max_hp[chara];
+                UserStatus->next_hp[chara] = UserStatus->hp[chara];
+                if (unhurt_off) {
+                    BtActStatus.invincible_frames = 0;
+                }
+            }
+        } else if (PlaysAsBody(p)) {
+            BodyScope its(p.slot());
+
+            if (CurBody().loaded_chara >= 0 && CurBody().down <= 0) {
+                SetLife(MaxLife());
+                if (unhurt_off) {
+                    BodyAct().invincible_frames = 0; // (root1 step 7b: her retail count)
+                }
+            }
+        }
+    }
+}
+
 void TestHit() {
     static const char *spec = TestEnv("DC_COOP_PAUSEHIT");
     static const bool  lives_full = TestEnvOn("DC_COOP_TEST_LIVES_FULL");
     int                player = 0, damage = 0;
     long               when = -1;
 
-    // coop-menuflake: DC_COOP_TEST_LIVES_FULL=1 (t-triangle-menu -Case pauseatla): from the first tick of free play both players' lives are
+    // coop-menuflake: DC_COOP_TEST_LIVES_FULL=1 (t-triangle-menu -Case pauseatla): from the first tick of free play the players' lives are
     // kept full, so a test of a pause is not ended by monsters downing the players first (the host stands alone on the floor for as
     // long as the joiner's boot takes).
-    if (lives_full && NetplayTestPressClock() >= 0 && UserStatus != nullptr) {
-        const int chara = (int) UserStatus->cur_chara;
-
-        UserStatus->hp[chara] = UserStatus->max_hp[chara];
-        UserStatus->next_hp[chara] = UserStatus->hp[chara];
-        if (CurBody().loaded_chara >= 0 && CurBody().down <= 0) {
-            SetLife(MaxLife());
-        }
+    if (lives_full && NetplayTestPressClock() >= 0) {
+        KeepLivesFull(false);
     }
 
     if (spec == nullptr || NowColData == nullptr || std::sscanf(spec, "%d:%ld:%d", &player, &when, &damage) != 3) {
         return;
     }
     player = TestSeatOf(player); // (P at this run's seats: B seat runs, G5)
-    // coop-menuflake: until the hit both players' lives are full and neither is invincible, so what the test shows is the hit and
+    // coop-menuflake: until the hit the players' lives are full and none is invincible, so what the test shows is the hit and
     // not how long the floor's monsters worked on them first (the host stands alone on the floor for as long as the joiner's
     // boot takes, thousands of ticks on a loaded PC: Toan was at 35, 18 or 0 life, or still invincible, when it came).
-    if (NetplayTestPressClock() >= 0 && NetplayTestPressClock() < when && UserStatus != nullptr) {
-        const int chara = (int) UserStatus->cur_chara;
+    if (NetplayTestPressClock() >= 0 && NetplayTestPressClock() < when) {
+        KeepLivesFull(true);
+    }
+    const int joiner = TestJoinerPlayer(); // (coop-seat3r2: the joiner's body by its number, P2 or its seat's: "P2" at --seat 3 named nobody's)
+    const HitTarget one = HitTargetOf(coop::kHost), them = HitTargetOf(coop::TestJoiner());
+    HitTarget       target;
 
-        UserStatus->hp[chara] = UserStatus->max_hp[chara];
-        UserStatus->next_hp[chara] = UserStatus->hp[chara];
-        BtActStatus.invincible_frames = 0;
-        if (CurBody().loaded_chara >= 0 && CurBody().down <= 0) {
-            SetLife(MaxLife());
-            BodyAct().invincible_frames = 0; // (root1 step 7b: her retail count)
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (p.slot() == PlayerSlot(player)) {
+            target = HitTargetOf(p); // (P, by the spec's number)
         }
     }
     // Twenty ticks on, and again at 100, 200, 300 and 400 (coop-menuflake: the hit can land well after the tick it is set, so
     // the test takes the lowest): the lives it left.
     const long since_hit = NetplayTestPressClock() - when;
 
-    if ((since_hit == 20 || since_hit == 100 || since_hit == 200 || since_hit == 300 || since_hit == 400) && UserStatus != nullptr) {
-        int p2 = CurBody().loaded_chara;
-        // (coop-seat3r2: the joiner's body by its number, P2 or its seat's: "P2" at --seat 3 named nobody's)
-        std::printf("coop-pause: after the test hit P1 life %d, P%d life %d down %d\n", (int) UserStatus->hp[UserStatus->cur_chara],
-                    TestJoinerPlayer(), p2 >= 0 ? Life() : -1, CurBody().down);
+    if (since_hit == 20 || since_hit == 100 || since_hit == 200 || since_hit == 300 || since_hit == 400) {
+        std::printf("coop-pause: after the test hit P1 life %d, P%d life %d down %d\n", one.life, joiner, them.life, them.down);
     }
     // coop-menuflake: a scripted hit is sometimes not taken (the target's hit test did not meet it that tick), so until the target's
     // life has dropped it is set again every 10 ticks for 120 ticks (the first one logs, as before).
     COOP_LOCAL_FN(test) static int first_life = -1;
-    const int  life_now = BodyIsGlobals(player) ? (UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1) : (CurBody().loaded_chara >= 0 ? Life() : -1); // (G2 round 3)
     const long retry = NetplayTestPressClock() - when;
 
-    if (retry > 0 && retry <= 120 && retry % 10 == 0 && first_life >= 0 && life_now >= first_life) {
-        float again[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    if (retry > 0 && retry <= 120 && retry % 10 == 0 && first_life >= 0 && target.here && target.life >= first_life) {
+        float again[4] = {target.pos[0], target.pos[1], target.pos[2], 1.0f};
 
-        for (int i = 0; i < 3; i++) {
-            again[i] = player == 1 ? CharaMain.pos[i] : CurBody().pos[i];
-        }
         NowColData->Set(again, damage, 2, 8.0f, 0.0f, 1, 2, 0, 0);
     }
-    if (NetplayTestPressClock() != when) {
+    if (NetplayTestPressClock() != when || !target.here) {
         return;
     }
-    first_life = life_now;
+    first_life = target.life;
 
-    float pos[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-
-    for (int i = 0; i < 3; i++) {
-        pos[i] = player == 1 ? CharaMain.pos[i] : CurBody().pos[i];
-    }
-    int slot = NowColData->Set(pos, damage, 2, 8.0f, 0.0f, 1, 2, 0, 0);
-    const int joiner = TestJoinerPlayer(); // (coop-seat3r2: the joiner's body by its number, as above)
+    float pos[4] = {target.pos[0], target.pos[1], target.pos[2], 1.0f};
+    int   slot = NowColData->Set(pos, damage, 2, 8.0f, 0.0f, 1, 2, 0, 0);
 
     std::printf("coop-pause: test hit of %d on P%d in slot %d (P1 life %d, P%d life %d, P%d down %d, P1 paused %d, P%d paused %d)\n", damage, player, slot,
-                UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1, joiner,
-                CurBody().loaded_chara >= 0 ? Life() : -1, joiner, CurBody().down, (int) g_pause.paused[0], joiner,
-                (int) g_pause.paused[joiner - 1]);
+                one.life, joiner, them.life, joiner, them.down, (int) g_pause.paused[0], joiner, (int) g_pause.paused[joiner - 1]);
 }
 
 // Test hook (coop-recoilhold, DC_COOP_TEST_IFRAMES=T:F): at link tick T player 1's recoil and invincible frames and every other

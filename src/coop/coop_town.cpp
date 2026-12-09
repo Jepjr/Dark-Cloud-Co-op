@@ -10986,8 +10986,11 @@ static void StepTownWalkers(bool stand = false, bool prologue = false) {
 
 // The seats' town places, for the checksum's seats part (netplay.cpp SeatsHash): false off a town walk. from: the first slot asked
 // (2: test seats; 1: real players past the pair partner, player 2 too when another is the partner).
+// coop-mainreds1209: off a town walk by the game's mode, not by the walker's own mark: a walker stays marked shown on a floor its copy walked down
+// to, and a copy that came there by a state set had none (test_hubload's player 1 back on a floor come to from town: OUT OF SYNC at 2220 on its
+// seats part). DC_COOP_MUTATE=town_place_off_walk (twin): by the mark alone, as before.
 bool CoopTownSeatPlace(int slot, float *pos, int from) {
-    if (slot < from || slot < 1 || slot >= coop::kMaxPlayers || !g_towns[slot].visible) {
+    if (slot < from || slot < 1 || slot >= coop::kMaxPlayers || !g_towns[slot].visible || (mode != GAME_MODE_EDIT && !Mutated("town_place_off_walk"))) {
         return false;
     }
     std::memcpy(pos, g_towns[slot].pos, sizeof(float) * 3);
