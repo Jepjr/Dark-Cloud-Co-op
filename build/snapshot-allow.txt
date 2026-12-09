@@ -410,6 +410,9 @@ locals:*coop_camera.cpp*
 # coop-splitaudio (Jep 11-22, the place's music is local): what this copy's own sound driver plays (snd.cpp); the game's words (now_bgm_*) stay in the set.
 !ps2:coop_drv_bgm_no
 !ps2:coop_drv_bgm_play
+# coop-joinnpc: the buffers this copy's sound driver loads its own archives into (snd.cpp CoopOwnSoundBuffer), this process's heap.
+!ps2:*CoopDriverLoadBgm(*)::own
+!ps2:*SndSPSeLoad(*)::own
 !ps2:*DM_Sound(*)::se_no
 !ps2:*DM_Sound(*)::select
 !ps2:*DM_Sound(*)::set_no

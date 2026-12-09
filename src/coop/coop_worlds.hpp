@@ -551,6 +551,10 @@ void          CoopWorldsSceneActorsDraw();
 constexpr int kCoopWorldsScenePacksBytes = 508; // its message's size (told apart from the other worlds messages by it)
 void          CoopWorldsScenePacksTick(bool scene, bool joining);
 unsigned int *CoopWorldsSceneModel(std::uint32_t print);
+// coop-joinnpc: a scene's reads with the state set, in every mode (a merge into a town's scene too): each _LOAD_CHR_FILE slot's file and
+// the scene's packs as the sender had them (taken), read again on the taker where the set left their bytes out (put after the apply).
+unsigned char *CoopWorldsSceneReadsBytes(std::size_t *size);
+void           CoopWorldsSceneReadsApply(bool applied);
 
 // coop-cutscenejoin: the floor (0 up) of this dungeon whose opening scene the other copy plays now (on its way onto it,
 // built, not started), -1 none.

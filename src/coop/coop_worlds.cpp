@@ -9296,12 +9296,34 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         std::fflush(stderr);
     }
     town_scene_was = town_scene_now;
+    // coop-joinnpc: DC_WORLDS_TEST_SAVE_CLOCK=tick:time: on that link tick, linked (every copy at once, so alike), the game's clock and the
+    // save's to time (0 to 12), in a dungeon too: a row comes out of its floor to the town at that hour (Jep's 12-09 join at 3.895).
+    COOP_LOCAL_FN(test) static bool clock_set = false;
+
+    if (!clock_set && !g_state.apart && SaveData != nullptr) {
+        static const char *const spec = TestEnv("DC_WORLDS_TEST_SAVE_CLOCK");
+        long long                at = 0;
+        float                    time = 0.0f;
+
+        if (spec != nullptr && std::sscanf(spec, "%lld:%f", &at, &time) == 2 && NetplayLinkTick() == at) {
+            clock_set = true;
+            NowTime = time;
+            SaveData->SetNowTime(time);
+            std::fprintf(stderr, "worlds: test: the clock to %.3f at link tick %lld\n", time, at);
+        }
+    }
     // (coop-b1lesson: the other's state in, its texture blocks are the other's: this copy frees its buffers only.)
     CoopWorldsScenePicturesTick(g_state.apart && !g_merge_state_in, selectMapNo, UserStatus != nullptr ? (int) UserStatus->cur_floor : -1); // coop-tutimages
     // coop-b1lesson: the scene's packs, said (a scene under way) and read (joining the other's, until it is over).
     {
         COOP_LOCAL_FN(own) static bool joined = false;
-        const bool  scene = mode == GAME_MODE_DUNGEON && BtEventMode != 0;
+        // (coop-joinnpc: a town's scene too, outdoors or in a room: its packs go with a state set taken in it, CoopWorldsSceneReadsBytes.
+        // DC_WORLDS_MUTATE=scene_reads_not_carried, the twin, keeps the floor's alone as before.)
+        static const bool floors_only = [] {
+            const char *mutate = TestEnv("DC_WORLDS_MUTATE");
+            return mutate != nullptr && std::strstr(mutate, "scene_reads_not_carried") != nullptr;
+        }();
+        const bool scene = (mode == GAME_MODE_DUNGEON && BtEventMode != 0) || (!floors_only && SceneHere());
 
         joined = (joined && scene && mode == GAME_MODE_DUNGEON) || CoopWorldsSceneJoining() == 2;
         CoopWorldsScenePacksTick(scene, joined);

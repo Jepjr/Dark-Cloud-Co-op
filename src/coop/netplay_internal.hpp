@@ -2489,6 +2489,7 @@ constexpr std::uint64_t kExtraPartyHooks = 0xC000000Eu; // coop-gaprejoin: the p
 constexpr std::uint64_t kExtraScriptDirs = 0xC0000010u;   // coop-splitoverlay: the event scripts' folders (SnapScriptDirsFill)
 constexpr std::uint64_t kExtraReady = 0xC0000011u;        // coop-storyresync: an open story start's ready check (CoopWorldsReadyExtra)
 constexpr std::uint64_t kExtraPackRecords = 0xC000000Fu; // coop-splitoverlay: the pack records of the packs in the set (SnapPackRecordsFill)
+constexpr std::uint64_t kExtraSceneReads = 0xC0000012u;  // coop-joinnpc: a scene's pack reads, every mode (CoopWorldsSceneReadsBytes)
 std::vector<SnapshotExtra> SnapExtras();
 extern bool g_state_file_applying;
 namespace coop {

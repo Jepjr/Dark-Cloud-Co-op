@@ -1793,6 +1793,9 @@ COOP_STATE("pack records", .order = 216, .extra_id = kExtraPackRecords,
                    SnapPackRecordsApply();
                }
            });
+// coop-joinnpc: a scene's pack reads (each _LOAD_CHR_FILE slot's file, the scene's packs), read again where the set left their bytes out,
+// after the pack records and the folders are put back.
+COOP_STATE("scene reads", .order = 218, .extra_id = kExtraSceneReads, .extra = CoopWorldsSceneReadsBytes, .put_after = CoopWorldsSceneReadsApply);
 // Each copy's own across an apply (the set carries their globals; these put this copy's back).
 COOP_STATE("use prompt", .order = 300, .cls = coop::state::Class::Local, .why = "this copy's own prompt (coop-clownchest)",
            .before_apply = coop::UsePromptApplyBefore, .keep_after = coop::UsePromptApplyAfter);

@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "clsmes.hpp" // coop-joinnpc: ClsMes (the event's text windows' letters)
 #include "collision.hpp"
 #include "dataread.hpp"
 #include "dun/gameloop.hpp" // coop-splitoverlay: BtEventMode, BtEventInfo
@@ -28,6 +29,8 @@
 #include "data/data_read.hpp"
 #include "edit.hpp"
 #include "editground.hpp"
+#include "editloop.hpp"       // coop-joinnpc: NowTime
+#include "editmapscript.hpp"  // coop-joinnpc: GameMode
 #include "editloop3.hpp" // (after the headers it leans on, as port/src/editloop3.cpp has them)
 #include "mdt.hpp"
 #include "mglib.hpp"
@@ -43,10 +46,13 @@
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay.hpp" // coop-splitoverlay: NetplayLinkTick
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+#include "coop/snapshot_state.hpp" // coop-joinnpc: SnapshotStateHolds
+#include "platform/arena.hpp"     // coop-joinnpc: ArenaContains
 
 namespace dc::game {
 ED_SPRITE    *EdEventSpriteAt(int index);   // ps2/src/editloop3.cpp (coop-tutimages)
 CSpriteTable *EdEventSpriteTable(int back); // ps2/src/editloop3.cpp (coop-tutimages)
+void          EdEventStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context); // (coop-joinnpc: chr_file)
 } // namespace dc::game
 
 namespace {
@@ -147,6 +153,8 @@ std::vector<std::string>                      g_pack_read;
 COOP_LOCAL(g_pack_read, "this copy's scene pictures and their packs (presentation)");
 std::unordered_map<std::uint32_t, unsigned *> g_pack_models;
 COOP_LOCAL(g_pack_models, "this copy's scene pictures and their packs (presentation)");
+bool g_reads_joined = false; // coop-joinnpc: this copy took a set with the sender's scene under way (CoopWorldsSceneReadsApply)
+COOP_LOCAL(g_reads_joined, "this copy's scene pictures and their packs (presentation)");
 int                                           g_pack_finds = 0;
 COOP_LOCAL(g_pack_finds, "this copy's scene pictures and their packs (presentation)");
 
@@ -446,6 +454,9 @@ void CoopWorldsScenePacksTick(bool scene, bool joining) {
         g_heard_packs.clear();
         g_pack_finds = 0;
     }
+    if (!scene) {
+        g_reads_joined = false; // (coop-joinnpc: its packs dropped with the scene, as a held join's)
+    }
 }
 
 unsigned int *CoopWorldsSceneModel(std::uint32_t print) {
@@ -461,6 +472,97 @@ unsigned int *CoopWorldsSceneModel(std::uint32_t print) {
     return it->second;
 }
 
+// coop-joinnpc (Jep's 12-09 split playtest: he merged into her Norune scene, the elder's first talk with an Atla): a scene's packs read
+// before a join's take sit in a read buffer the state set leaves out in a town (EdLoadVillager reads there too, coop-villagerinvis), and
+// the models its actors were made from in the town's event buffer (carved from the villagers' buffer, left out as well). The b1lesson
+// re-read (packs said with a dungeon's scene view, CoopWorldsScenePacksTick while held for it) was a floor scene's only: joined by a
+// merge into a town's scene, his copy had neither the packs' bytes (each later _LOAD_TEXTURE found none of the Atla pictures: every
+// _DRAW_SPRITE failed, "illegal function call ext 504") nor the elder's robe and hat ("not on this copy"). The sender's scene reads now go
+// with the state set in every mode: the file of each _LOAD_CHR_FILE slot (chr_file) and every pack the scene read so far. The taker
+// reads each slot's file again where the sender read it, when the set did not carry those bytes (the game's own read: its bytes and
+// its pack record, as the sender's _LOAD_CHR_FILE made them), and reads the scene's packs for the mesh rebuild's models while the scene
+// runs. DC_WORLDS_MUTATE=scene_reads_not_carried (twin): none put back, as before.
+namespace {
+constexpr int kReadPath = 64;
+
+#pragma pack(push, 1)
+struct SceneReads {
+    std::uint32_t scene; // 1: the sender's scene was under way as the set was taken
+    char          slot[16][kReadPath];
+    std::uint32_t packs;
+    char          pack[kPacks][kReadPath];
+};
+#pragma pack(pop)
+
+unsigned char g_snap_scene_reads[sizeof(SceneReads)]; // (its bytes: SceneReads, written and read by memcpy)
+COOP_CARRIED(g_snap_scene_reads, "scene reads", "a scene's pack reads as the set is taken (CoopWorldsSceneReadsBytes), put back by CoopWorldsSceneReadsApply");
+
+u_int **ChrFiles() {
+    u_int **files = nullptr;
+
+    EdEventStateRanges(
+        [](void *at, std::size_t bytes, const char *name, void *context) {
+            if (std::strcmp(name, "chr_file") == 0 && bytes == 16 * sizeof(u_int *)) {
+                *static_cast<u_int ***>(context) = static_cast<u_int **>(at);
+            }
+        },
+        &files);
+    return files;
+}
+} // namespace
+
+unsigned char *CoopWorldsSceneReadsBytes(std::size_t *size) {
+    SceneReads reads{};
+
+    reads.scene = g_scene_packs.empty() ? 0u : 1u;
+    for (int i = 0; i < 16 && reads.scene != 0; i++) {
+        Copy(reads.slot[i], kReadPath, g_chr_path[i].c_str());
+    }
+    for (std::size_t i = 0; i < g_scene_packs.size() && i < (std::size_t) kPacks && reads.scene != 0; i++) {
+        Copy(reads.pack[i], kReadPath, g_scene_packs[i].c_str());
+        reads.packs = (std::uint32_t) i + 1;
+    }
+    std::memcpy(g_snap_scene_reads, &reads, sizeof g_snap_scene_reads);
+    *size = sizeof g_snap_scene_reads;
+    return g_snap_scene_reads;
+}
+
+void CoopWorldsSceneReadsApply(bool applied) {
+    static const char *const mutate = TestEnv("DC_WORLDS_MUTATE");
+    SceneReads               reads;
+
+    std::memcpy(&reads, g_snap_scene_reads, sizeof reads);
+    if (!applied || reads.scene == 0) {
+        return;
+    }
+    if (mutate != nullptr && std::strstr(mutate, "scene_reads_not_carried") != nullptr) {
+        std::fprintf(stderr, "worlds: test: the state set's scene reads not put back (scene_reads_not_carried)\n");
+        return;
+    }
+    // (The slot files' bytes and their pack records come with the set: arena blocks, pinned alike, and "pack records". Their names are
+    // the sender's too, for the pictures' makings this copy sends on: CoopWorldsSceneTexture.)
+    for (int i = 0; i < 16; i++) {
+        char path[kReadPath + 1];
+
+        Copy(path, sizeof path, reads.slot[i]);
+        g_chr_path[i] = path;
+    }
+    g_heard_packs.clear();
+    g_scene_packs.clear();
+    for (std::uint32_t i = 0; i < reads.packs && i < (std::uint32_t) kPacks; i++) {
+        char path[kReadPath + 1];
+
+        Copy(path, sizeof path, reads.pack[i]);
+        g_heard_packs.emplace_back(path);
+        g_scene_packs.emplace_back(path); // (this copy plays the scene on now: its packs are the sender's so far)
+    }
+    g_packs_version++;
+    g_reads_joined = true;
+    ReadScenePacks();
+    std::fprintf(stderr, "worlds: scene join: the state set carries the scene's reads: %zu packs read for its models\n", g_heard_packs.size());
+    std::fflush(stderr);
+}
+
 void CoopWorldsSceneTexture(int block, int file, const char *entry, int order) {
     if (block < kFirstBlock || block >= kFirstBlock + kBlocks || order < 0 || order >= kEntries) {
         return;
@@ -473,6 +575,7 @@ void CoopWorldsSceneTexture(int block, int file, const char *entry, int order) {
     }
     Copy(made.entry[order], sizeof made.entry[order], entry);
     g_made_version++;
+
 }
 
 void CoopWorldsScenePicturesSend(std::uint32_t magic, int player, std::uint32_t seq, int map, int floor) {
@@ -594,9 +697,90 @@ bool CoopWorldsScenePicturesReceive(const void *data, int size, int other) {
 // texture table holds that name in its block at that key), the sprite table's nodes (what _DRAW_SPRITE queued: the lesson's
 // pictures), and the textures of the event blocks 45-49.
 namespace {
+// coop-joinnpc (tests, DC_WORLDS_TEST_OVERLAYLOG=1): a town's story scene outdoors (Norune's first return with an Atla, the elder's
+// talk), every 30th link tick: the clock and the light the town draws with (NowTime, the fog's factor and colour, the background),
+// the light the scene's script set (lighting_override), the sprite table's nodes, and the textures of the event blocks 45-49 and of
+// the scene's NPCs' blocks (its elder's robe, hat and face) by count.
+void TownSceneLog() {
+    COOP_LOCAL_FN(log) static std::int64_t logged = -1;
+    const std::int64_t                     link = NetplayLinkTick();
+
+    if (link % 30 != 0 || link == logged) {
+        return;
+    }
+    logged = link;
+    float bg[4] = {};
+
+    MGGetBGColor(bg);
+    int event_textures = 0, npc_textures = 0;
+
+    for (const CTexture &t : TexManager.textures) {
+        if (t.name[0] == 0) {
+            continue;
+        }
+        event_textures += t.block >= kFirstBlock && t.block < kFirstBlock + kBlocks ? 1 : 0;
+        npc_textures += t.block >= EdEventInfo.npc_texture_block && t.block < EdEventInfo.npc_texture_block + 8 ? 1 : 0;
+    }
+    CSpriteTable *table = EdEventSpriteTable(0);
+    int           nodes = 0;
+
+    for (int layer = 0; table->pool != nullptr && layer < table->list_count; layer++) {
+        for (SPRITE_TABLE *node = table->heads[layer]; node != nullptr && node != table->tails[layer] && nodes < 64; node = node->next) {
+            nodes++;
+        }
+    }
+    // (the script's active pack, _LOAD_TEXTURE's: its place and whether this copy holds a pack record there)
+    struct Active {
+        u_int **files = nullptr;
+        int    *which = nullptr;
+    } active;
+
+    EdEventStateRanges(
+        [](void *at, std::size_t, const char *name, void *context) {
+            auto *into = static_cast<Active *>(context);
+
+            if (std::strcmp(name, "chr_file") == 0) {
+                into->files = static_cast<u_int **>(at);
+            } else if (std::strcmp(name, "actv_file") == 0) {
+                into->which = static_cast<int *>(at);
+            }
+        },
+        &active);
+    const u_int *pack = active.files != nullptr && active.which != nullptr && *active.which >= 0 && *active.which < 16 ? active.files[*active.which] : nullptr;
+    std::size_t  capacity = 0;
+    const bool   recorded = pack != nullptr && dc::data::DataReadPackCapacity(pack, capacity);
+    // (the town's fog table this copy draws its hours from: EditMapInfo's, the town load's own, by its bytes' FNV-1a)
+    std::uint32_t fog_table = 2166136261u;
+
+    if (EditMapInfo != nullptr) {
+        const auto *bytes = reinterpret_cast<const unsigned char *>(EditMapInfo->fog);
+
+        for (std::size_t i = 0; i < sizeof EditMapInfo->fog; i++) {
+            fog_table = (fog_table ^ bytes[i]) * 16777619u;
+        }
+    }
+
+    int letters = 0; // (the event's text windows' letters shown: their pace steps once a tick in EdEventLoop, the same on every copy)
+
+    for (const ClsMes *message : EdEventInfo.messages) {
+        letters += message != nullptr ? message->text_no : 0;
+    }
+    std::fprintf(stderr,
+                 "townscene: link tick %lld clock %.3f fog %.4f %.4f (%d %d %d) bg (%.0f %.0f %.0f) override %d; table %d; event textures %d; "
+                 "npc textures %d; pack %p record %d; fog table %08x; letters %d\n",
+                 (long long) link, NowTime, mgRenderInfo.fog_a, mgRenderInfo.fog_b, (int) mgRenderInfo.fog_red, (int) mgRenderInfo.fog_green,
+                 (int) mgRenderInfo.fog_blue, bg[0], bg[1], bg[2], (int) EdEventInfo.lighting_override, nodes, event_textures, npc_textures,
+                 (const void *) pack, recorded ? 1 : 0, fog_table, letters);
+    std::fflush(stderr);
+}
+
 void OverlayLog(bool apart) {
     static const bool on = TestEnv("DC_WORLDS_TEST_OVERLAYLOG") != nullptr;
 
+    if (on && !apart && mode == GAME_MODE_EDIT && GameMode == ED_MODE_EVENT) {
+        TownSceneLog();
+        return;
+    }
     if (!on || mode != GAME_MODE_DUNGEON || BtEventMode == 0) {
         return;
     }
