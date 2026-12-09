@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 #include "coop/coop_split.hpp"
 
 // coop-splitscreen: see coop_split.hpp. DC_SPLIT / DC_SPLIT_WINDOW unset: every entry returns at once.
@@ -107,8 +108,7 @@ void SplitLog(const char *format, ...) {
     va_end(args);
     if (n > 0) {
         const std::int64_t start = NowNs();
-        std::fwrite(line, 1, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof line - 1), stderr);
-        std::fflush(stderr);
+        CoopLogWrite(stderr, line, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof line - 1)); // coop-loghitch: queued
         const std::int64_t us = (NowNs() - start) / 1000;
         std::int64_t       was = g_log_write_worst_us.load(std::memory_order_relaxed);
         while (us > was && !g_log_write_worst_us.compare_exchange_weak(was, us, std::memory_order_relaxed)) {

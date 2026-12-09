@@ -16,6 +16,7 @@
 
 int  TestEnvInt(const char *name, int fallback); // coop_core.cpp
 void QaLogHold(bool hold);
+void CoopLogSync(); // coop_logq.cpp
 
 namespace {
 
@@ -28,6 +29,7 @@ LONG CALLBACK CrashLog(EXCEPTION_POINTERS *info) {
     const auto base = reinterpret_cast<ULONG_PTR>(GetModuleHandleW(nullptr));
 
     QaLogHold(false); // (WS5: the lines of his lockstep, if held)
+    CoopLogSync();    // (coop-loghitch: the queued lines first, these after them on this thread)
     std::fprintf(stderr, "crashlog: access violation at 0x%llx (exe base 0x%llx, offset 0x%llx), %s 0x%llx\n", (unsigned long long) address,
                  (unsigned long long) base, (unsigned long long) (address - base),
                  info->ExceptionRecord->ExceptionInformation[0] == 1 ? "writing" : "reading",

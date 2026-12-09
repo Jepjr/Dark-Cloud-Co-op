@@ -411,8 +411,10 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     static const int  test_crash_at = EnvInt("DC_SPLIT_TEST_OWNER_CRASH", -1); // coop-splitowner test hook: the owner dies at that frame
     // coop-sixperf: each second, the window's frames (and its worst interval), its compose (the panes' uploads and the draw list) and present
     // times, and per pane the new frames it showed and the worst gap between two (frames actually shown per pane): one "split-hp" line.
-    // DC_SPLIT_FRAME_TRACE=0: the per-frame lines (split-h: f, split-hf) left out, so a measurement's numbers carry no logging of their own.
-    static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", 1) != 0;
+    // DC_SPLIT_FRAME_TRACE=1: the per-frame lines (split-h: f, split-hf), the tests' that read each frame. coop-loghitch (Jep's 12-09 split
+    // playtest: a hitch every few seconds, ~4 lines a frame at 140 frames/s, 6 MB of log a minute): off unless asked, the split-hp line a
+    // second and the event lines kept. DC_SPLIT_MUTATE=frame_trace_on (the loghitch row's twin): on unless asked off, as before.
+    static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", SplitMutated("frame_trace_on") ? 1 : 0) != 0;
     struct PerfWindow {
         std::int64_t              start_ns = 0, last_ns = 0;
         int                       frames = 0;

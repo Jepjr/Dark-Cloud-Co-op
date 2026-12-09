@@ -4446,8 +4446,8 @@ static void StandAfterEvent() {
 }
 
 // Each tick of the town's event mode (editloop, after EventMode): whatever stands for the game's player on an apart copy follows
-// what the event did to him. DC_COOP_DEBUG: one line a tick, the drawn player's model, place and motion beside the game's player's
-// (x-cave-walk reads them).
+// what the event did to him. DC_COOP_DEBUG: a line at each change and each 30 ticks, the drawn player's model, place and motion beside
+// the game's player's (x-cave-walk reads them).
 void CoopTownEventStep() {
     // (coop-ownbody: together too, his body through the event; DC_COOP_MUTATE=talk_body_toan: apart alone, as before)
     if (!Enabled() || (!CoopWorldsPairApart() && Mutated("talk_body_toan")) || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
@@ -4494,6 +4494,13 @@ void CoopTownEventStep() {
     const int     motion = skin ? (int) CurTown().body->motion_no : body ? body_motion : (int) Chara->motion_no;
     static const char *const kMemberNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
 
+    // coop-loghitch (a tick's line a debug run's hitch): when the event, model or motion changes, and each 30 ticks between
+    COOP_LOCAL_FN(log) static int said_event = -1, said_member = -2, said_motion = -2, quiet = 0;
+    const int                     event_no = (int) EdEventInfo.event_no;
+    if (event_no == said_event && member == said_member && motion == said_motion && ++quiet < 30) {
+        return;
+    }
+    said_event = event_no, said_member = member, said_motion = motion, quiet = 0;
     Chara->GetPosition(game);
     std::fprintf(stderr, "coop-town: p%d apart in town event %d: player %d drawn as %s at (%.1f %.1f) motion %d; the game's player at (%.1f %.1f) motion %d\n",
                  coop::OwnPlayer().n(), (int) EdEventInfo.event_no, coop::OwnPlayer().n(), member >= 0 && member < 6 ? kMemberNames[member] : "?", drawn[0], drawn[2],

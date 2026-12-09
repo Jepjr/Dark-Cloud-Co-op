@@ -215,7 +215,7 @@ void StepShots() {
             }
         }
 
-        if (CoopDebug()) {
+        if (CoopDebug() && shot.life % 30 == 0) { // (coop-loghitch: each 30 ticks of its life and its end, not a tick's line)
             std::printf("coop-debug: shot (%.0f %.0f %.0f) life %d\n", shot.pos[0], shot.pos[1], shot.pos[2], shot.life);
         }
     }

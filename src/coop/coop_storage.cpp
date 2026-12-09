@@ -18,6 +18,7 @@
 // DC_COOP_MUTATE=storage_retail (twin): retail's exchanges on the presser's copy, as before (a lift lands at once wherever it was seen).
 
 #include "coop/coop_storage.hpp"
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 
 #include <array>
 #include <chrono>
@@ -151,8 +152,7 @@ Stage g_stage[kMaxPlayers + 1];
 COOP_SHARED(g_stage);
 
 void Said(const char *line) {
-    std::fputs(line, stderr);
-    std::fflush(stderr);
+    CoopLogWrite(stderr, line, std::strlen(line));
 }
 
 int Me();

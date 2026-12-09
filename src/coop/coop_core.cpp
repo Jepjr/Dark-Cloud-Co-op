@@ -100,6 +100,7 @@
 #include "coop/coop_georama.hpp"
 #include "coop/coop_worlds.hpp" // coop-worlds
 #include "coop/coop_state.hpp"
+#include "coop/coop_logq.hpp" // coop-loghitch
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -226,7 +227,7 @@ void QaLogHold(bool hold) {
 
     g_log_held = hold;
     if (!hold && !g_log_held_text.empty()) {
-        std::fwrite(g_log_held_text.data(), 1, g_log_held_text.size(), stdout);
+        CoopLogWrite(stdout, g_log_held_text.data(), g_log_held_text.size()); // coop-loghitch: queued, the writer thread's
         g_log_held_text.clear();
     }
 }
@@ -335,7 +336,7 @@ static int QaLogWrite(unsigned long long options, FILE *stream, const char *form
             return size;
         }
     }
-    std::fwrite(out.data(), 1, out.size(), stream);
+    CoopLogWrite(stream, out.data(), out.size()); // coop-loghitch: queued, written by the log's own thread
     return size;
 }
 #else
@@ -374,7 +375,7 @@ extern "C" int __wrap___stdio_common_vfprintf(unsigned long long options, FILE *
     }
     std::string text((std::size_t) size + 1, '\0');
     __stdio_common_vsprintf(options, text.data(), text.size(), format, locale, args);
-    std::fwrite(text.data(), 1, (std::size_t) size, stream);
+    CoopLogWrite(stream, text.data(), (std::size_t) size); // coop-loghitch: queued, written by the log's own thread
     return size;
 }
 #endif
@@ -625,7 +626,7 @@ void SayUnscoped(const char *what, const void *from) {
         char              said[256];
 
         std::snprintf(said, sizeof said, "%s%s", asserts ? "assertion failed: " : "", line);
-        std::fputs(said, stderr);
+        CoopLogWrite(stderr, said, std::strlen(said));
         // (R3 S11, Jep 11-29: the lint folder's line also says when, the link tick and whom the game's globals hold: a place read once, at
         // a moment a green run's log no longer shows)
         std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx at link tick %lld, resident %d%s\n", what, where,
@@ -857,7 +858,8 @@ void LogPads() {
     SDL_free(ids);
 
     if (now != last) {
-        std::fputs(now.empty() ? "coop: no gamepads\n" : now.c_str(), stderr);
+        const char *said = now.empty() ? "coop: no gamepads\n" : now.c_str();
+        CoopLogWrite(stderr, said, std::strlen(said));
         last = now;
     }
 }

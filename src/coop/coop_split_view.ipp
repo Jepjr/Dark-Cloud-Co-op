@@ -1653,7 +1653,8 @@ bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::
         SplitLog("split-fps: v %d seq %u counter %s '%s': %d white pixels in its corner (%ux%u of %ux%u)\n", v, tag.seq,
                  chosen.fps && !SplitMutated("fps_left_out") ? "drawn" : "none", chosen.fps ? chosen.fps_text.c_str() : "", white, cw, ch, w, h);
     }
-    static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", 1) != 0; // (coop-sixperf: off in a measurement, as the owner's)
+    // (DC_SPLIT_FRAME_TRACE=1: each published frame's line, as the owner's per-frame lines; coop-loghitch: off unless asked)
+    static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", SplitMutated("frame_trace_on") ? 1 : 0) != 0;
     if (frame_trace) {
         SplitLog("split-v: v %d seq %u req %u rt %lld ra %.4f t %lld a %.4f %ux%u render %.3f readback %.3f copy %.3f%s hash %016llx\n", v, tag.seq,
                  frame.request, static_cast<long long>(chosen.serial), 0.0f, static_cast<long long>(tag.tick), frame.alpha, w, h, frame.render_ms,

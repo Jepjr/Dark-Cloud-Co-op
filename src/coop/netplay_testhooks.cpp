@@ -1,8 +1,10 @@
 // netplay_testhooks.cpp: test hooks: the Test* bots and switches (the menu-press bot, shots, probes, dumps).
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
+#include <cstring>
 #include <climits>
 
 namespace netplay_internal {
@@ -713,7 +715,8 @@ std::string ShotWrittenLine(const TakenShot &shot, bool ok, std::chrono::steady_
 }
 
 void SayShotWritten(const TakenShot &shot, bool ok, std::chrono::steady_clock::time_point write_from) {
-    std::fputs(ShotWrittenLine(shot, ok, write_from).c_str(), stdout);
+    const std::string said = ShotWrittenLine(shot, ok, write_from);
+    CoopLogWrite(stdout, said.data(), said.size());
     std::fflush(stdout);
 }
 
@@ -723,13 +726,13 @@ void SayShotLine(const char *line) {
         return;
     }
     if (!g_replay_lines.empty()) {
-        std::fputs(g_replay_lines.c_str(), stdout);
+        CoopLogWrite(stdout, g_replay_lines.data(), g_replay_lines.size());
         g_replay_lines.clear();
     }
     if (NetplayCatchingUp()) {
         RootCatch().c.replay_lines_said++;
     }
-    std::fputs(line, stdout);
+    CoopLogWrite(stdout, line, std::strlen(line));
 }
 
 // The game thread, each frame outside a replay (a flush there costs his catch-up a timer quantum) and at exit: the files
@@ -743,11 +746,11 @@ void SayShotsDone() {
         lines.swap(g_shots.done);
     }
     if (!g_replay_lines.empty()) {
-        std::fputs(g_replay_lines.c_str(), stdout);
+        CoopLogWrite(stdout, g_replay_lines.data(), g_replay_lines.size());
         g_replay_lines.clear();
     }
     for (const std::string &line : lines) {
-        std::fputs(line.c_str(), stdout);
+        CoopLogWrite(stdout, line.data(), line.size());
     }
     if (!lines.empty()) {
         std::fflush(stdout);

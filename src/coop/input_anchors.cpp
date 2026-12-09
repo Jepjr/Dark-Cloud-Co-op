@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 #include "coop/input_anchors.hpp"
 
 #include <algorithm>
@@ -106,6 +107,7 @@ struct LogTail {
         if (!opened) {
             Open();
         }
+        CoopLogSettle(); // coop-loghitch: every line said so far in the file before it is read back
         char buffer[4096];
         for (std::size_t i = 0; i < files.size(); ++i) {
             std::clearerr(files[i]);

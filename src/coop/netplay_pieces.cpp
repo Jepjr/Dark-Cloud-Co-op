@@ -1,6 +1,7 @@
 // netplay_pieces.cpp: the catch-up's state on the wire: its pieces, blobs and the receiver thread.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_worlds.hpp" // boxclock: CoopWorldsDeltaPastStateSet
 #include "coop/coop_items.hpp"  // coop-arrivaldesync: ItemsBytes
@@ -362,7 +363,7 @@ void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &d
             const int length = std::snprintf(line, sizeof line, "netplay: a link to a window of this PC: its first window %d pieces (a whole part)\n", out.window);
 
             told = LinkPeer(px).peer_hello.session;
-            std::fwrite(line, 1, (std::size_t) std::max(0, std::min(length, (int) sizeof line - 1)), stderr);
+            CoopLogWrite(stderr, line, (std::size_t) std::max(0, std::min(length, (int) sizeof line - 1)));
         }
     }
     long long         since = out.paced == Clock::time_point{} ? kFixedBurst
@@ -1919,7 +1920,7 @@ bool RxTailDrops(const unsigned char *data, int got) {
         const int length = std::snprintf(line, sizeof line, "catchup: test: blob %u's lost tail: %zu of its last %u pieces dropped (of %u) [t %lld]\n", blob,
                                          dropped.size(), tail, (unsigned) chunk.count, LogMs());
 
-        std::fwrite(line, 1, (std::size_t) std::max(0, std::min(length, (int) sizeof line - 1)), stderr);
+        CoopLogWrite(stderr, line, (std::size_t) std::max(0, std::min(length, (int) sizeof line - 1)));
     }
     return true;
 }
