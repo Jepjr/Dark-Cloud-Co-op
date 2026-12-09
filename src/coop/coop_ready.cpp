@@ -143,6 +143,17 @@ void Restore(const Session &s) {
     Say(line);
 }
 
+// coop-storyresync: a state set's open session, whole as its sender had it (whatever this copy had open is replaced).
+void Take(const Session &s) {
+    g_session = s;
+    g_open = s.kind != kNone && s.initiator >= 1 && s.initiator <= kMaxPlayers;
+    g_session.changes++;
+    char line[240];
+
+    std::snprintf(line, sizeof line, "the %s's rows as the group had them (a state set's): %s", KindName(s.kind), RowsText(g_session).c_str());
+    Say(line);
+}
+
 bool IsOpen() {
     return g_open;
 }

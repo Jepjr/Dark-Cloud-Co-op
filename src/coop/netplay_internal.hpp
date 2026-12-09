@@ -2487,6 +2487,7 @@ constexpr std::uint64_t kExtraClockWord = 0xC000000Du;  // boxclock: the lone to
 constexpr std::uint64_t kExtraUraOpen = 0xC000000Cu;    // coop-choosing: the floors whose back half is unlocked (coop::UraOpenBytes)
 constexpr std::uint64_t kExtraPartyHooks = 0xC000000Eu; // coop-gaprejoin: the party test hooks' progress (coop::PartyHooksBytes)
 constexpr std::uint64_t kExtraScriptDirs = 0xC0000010u;   // coop-splitoverlay: the event scripts' folders (SnapScriptDirsFill)
+constexpr std::uint64_t kExtraReady = 0xC0000011u;        // coop-storyresync: an open story start's ready check (CoopWorldsReadyExtra)
 constexpr std::uint64_t kExtraPackRecords = 0xC000000Fu; // coop-splitoverlay: the pack records of the packs in the set (SnapPackRecordsFill)
 std::vector<SnapshotExtra> SnapExtras();
 extern bool g_state_file_applying;

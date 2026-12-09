@@ -94,13 +94,17 @@ const Sorted &AllSorted() {
             std::replace(twin.begin(), twin.end(), ' ', '_');
             out.twins.push_back(twin);
         }
-        for (const Block *b : out.blocks) { // (step 3: a carried static's block carries something: an extra or a resync part)
+        // (step 3: a carried static's block carries it with the state set: an extra. coop-storyresync: "ready" was a resync's carried
+        // part alone, its statics out of the set's regions, and a catch-up (by the set since coop-catchupone) dropped them: a carried
+        // part alone does not reach a copy that takes a set.)
+        for (const Block *b : out.blocks) {
             const auto by = b->carried_by == nullptr ? out.blocks.end() : std::find_if(out.blocks.begin(), out.blocks.end(), [b](const Block *o) {
-                return o->at == nullptr && std::strcmp(o->name, b->carried_by) == 0 && (o->extra != nullptr || o->carried_take != nullptr);
+                return o->at == nullptr && std::strcmp(o->name, b->carried_by) == 0 && o->extra != nullptr;
             });
 
             if (b->carried_by != nullptr && by == out.blocks.end()) {
-                std::fprintf(stderr, "coop-state: LINT: %s (%s) is carried by \"%s\", which is no extra or carried part\n", b->name, b->file, b->carried_by);
+                std::fprintf(stderr, "coop-state: LINT: %s (%s) is carried by \"%s\", which is no state set extra (a resync's carried part alone misses a catch-up)\n",
+                             b->name, b->file, b->carried_by);
             }
         }
         for (const Block *b : out.blocks) { // (v04-addrcheck: a sum_raw block names who keeps this copy's own addresses: Block::own)

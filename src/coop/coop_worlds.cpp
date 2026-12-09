@@ -17913,6 +17913,7 @@ void CoopWorldsHostCallPad(int *buttons) { // coop-six wave 4 (the host-less gro
 void CoopWorldsDoorQuestionPad(int *buttons) {
     doorgate::Question &q = doorgate::g_question;
 
+
     q.steps++;
     ArrivePad(buttons); // coop-firstvisit: the starter's box (START NOW), held on black
 
@@ -23065,6 +23066,86 @@ void CoopWorldsReadyCarryPut(const unsigned char *data, std::size_t size) {
         doorgate::PartSceneAsk(carried.event, carried.starter, carried.level, carried.fade != 0, "story start, the host's (a resync)");
     }
     std::fprintf(stderr, "worlds: carried: town event %d's ready check (player %d's story start) is open: asked again as it was\n", carried.event, carried.starter);
+}
+
+// coop-storyresync (the 3-copy row's red on main, 12-09: since coop-catchupone a copy that differs goes out and catches up by the
+// state set, no longer by a resync; the carried part "ready" rode the resync alone and its statics are out of the set's regions, so
+// player 3's copy, back by the set, kept its own closed check while the host's stood open with player 2's yes: "ready" differed at
+// every compare after the merge). The open ready check goes with the state set too. Its put takes it as the sender had it, whole: the
+// rows, questions and hands (coop::ready::Take), the story start's own record and this copy's question of it. Not by asking again
+// (the resync's way, PartSceneAsk): that reads who is present and this copy's own last answer, neither the sender's yet at the put
+// (both held it back in the row's runs: nobody present, then its own yes's Cross not let go). A set with none open puts this copy's
+// own story start back to nothing. For every player whose copy takes a set (a catch-up, a merge, a join, a state file).
+// DC_NETPLAY_MUTATE=ready_not_in_set (twin): the set's ready check not put, as before.
+ReadyCarried g_ready_snap{};
+COOP_CARRIED(g_ready_snap, "ready", "the open ready check as the state set is taken (CoopWorldsReadyExtra), put by CoopWorldsReadyExtraPut");
+
+unsigned char *CoopWorldsReadyExtra(std::size_t *size) {
+    std::vector<unsigned char> bytes;
+
+    g_ready_snap = ReadyCarried{};
+    g_ready_snap.event = -1; // (none open)
+    CoopWorldsReadyCarryTake(bytes);
+    if (bytes.size() == sizeof g_ready_snap) {
+        std::memcpy(&g_ready_snap, bytes.data(), sizeof g_ready_snap);
+    }
+    *size = sizeof g_ready_snap;
+    return reinterpret_cast<unsigned char *>(&g_ready_snap);
+}
+
+void CoopWorldsReadyExtraPut(bool applied) {
+    if (!applied || g_ready_snap.magic != ReadyCarried{}.magic || NetplayMutated("ready_not_in_set")) {
+        return;
+    }
+    doorgate::partscene::State &s = doorgate::partscene::g;
+    const ReadyCarried         &c = g_ready_snap;
+    const int                   asked = s.asking, released = s.release, running = s.running;
+
+    g_ready_carried_held = false;
+    if (c.event < 0 && asked < 0 && released < 0 && running < 0) {
+        return; // (none on either: a ready check of another kind, a door's or an item scene's, is not this part's)
+    }
+    if (asked >= 0 || released >= 0 || running >= 0) {
+        if (coop::ready::IsOpen() && asked >= 0 && c.event < 0) {
+            coop::ready::Close("a state set: its sender has no story start open");
+        }
+        s.asking = s.release = s.running = -1;
+        s.alone = false;
+        std::fill(std::begin(s.along), std::end(s.along), false);
+        std::fprintf(stderr, "worlds: state set: this copy's own story start (asked %d, released %d, running %d) put back to nothing\n", asked, released,
+                     running);
+    }
+    if (c.event < 0) {
+        return;
+    }
+    s.asking = c.event;
+    s.starter = c.starter;
+    s.level = c.level;
+    s.fade = c.fade != 0;
+    s.how = "story start, the group's (a state set)";
+    coop::ready::Take(c.session);
+    g_ready_keys = c.keys;
+
+    // This copy's question of it, as PartSceneAsk's Ask opened it on the sender (the Georama scene's row of this town, its first asked
+    // player; each asked player's own on its own copy, CoopWorldsDoorQuestion), with nothing of this copy's own before it.
+    doorgate::Question &q = doorgate::g_question;
+
+    q.open = coop::ready::FirstAsked() != 0;
+    q.pending = false;
+    q.apart = false;
+    q.star = false;
+    q.asked = coop::ready::FirstAsked(); // (as the ready step keeps it on every copy: the first still asked)
+    q.asker = c.starter;
+    q.row = -2 - (int) MapNo;
+    q.cave = false;
+    q.cursor = 0;
+    q.ticks = doorgate::kAskTicks;
+    q.age = 0;
+    q.held = 0xFFFF;
+    q.asker_held = 0xFFFF;
+    doorgate::g_release_cross = false;
+    std::fprintf(stderr, "worlds: state set: town event %d's ready check (player %d's story start) taken as its sender had it; this copy's question %s\n",
+                 c.event, c.starter, q.open ? "open" : "closed (nobody still asked)");
 }
 
 // coop-itemloss2: around a change of a town's buildings by coop_items.cpp, on every copy of the group on one tick: what stands there now into the save's

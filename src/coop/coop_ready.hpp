@@ -63,6 +63,8 @@ struct Session {
 bool Open(Kind kind, int initiator, const bool linked[kMaxPlayers + 1]);
 // coop-hookpads (a resync's carried ready check): the open session's rows, questions and hand as a resync's host had them.
 void Restore(const Session &s);
+// coop-storyresync: a state set's open session, whole as its sender had it (whatever this copy had open is replaced).
+void Take(const Session &s);
 // coop-firstvisit: the open session's buttons (CANCEL offered, START NOW offered); the hand goes to START NOW when CANCEL is gone.
 void Buttons(bool cancel, bool start_now);
 bool IsOpen();

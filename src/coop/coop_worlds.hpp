@@ -83,6 +83,8 @@ bool CoopWorldsAlongAsking(int player); // (its go-along question is on its scre
 std::uint32_t CoopWorldsReadyCarryHash();                                        // coop-hookpads: the resync's carried "ready"
 void          CoopWorldsReadyCarryTake(std::vector<unsigned char> &out);
 void          CoopWorldsReadyCarryPut(const unsigned char *data, std::size_t size); // coop-hookpads: a test's ready answer as this copy's own player's press
+unsigned char *CoopWorldsReadyExtra(std::size_t *size); // coop-storyresync: the state set's "ready" (an extra) and its put after the apply
+void          CoopWorldsReadyExtraPut(bool applied);
 InputPadState CoopWorldsStayPad();
 
 // Player 2's copy staying in town (after CoopWorldsTakeExit said false): Toan, the town's player, stands
