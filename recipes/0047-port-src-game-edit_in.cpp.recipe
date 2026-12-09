@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to 01b09d074f37ca62ec0a128e6b841d36c6a6d4d3
+to 87eccf097495614d9b1e8b0b4ab315bf3106becd
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -334,7 +334,7 @@ to 01b09d074f37ca62ec0a128e6b841d36c6a6d4d3
 +    // doors and his menu go on through it. coop-talks2: and beside his own talk or scripted event (her talk's state and window
 +    // are her own, swapped in around this step). opt8: every player's talk, one step from its slot: the game's player's too
 +    // (retail's talk mode's step: its first-person look turned to the villager first, its result rule).
-+    if (GameMode == EdInMode::WALK || GameMode == EdInMode::TALK || GameMode == EdInMode::EVENT || GameMode == EdInMode::MENU_INIT ||
++    if (GameMode == EdInMode::DOOR_OPEN || GameMode == EdInMode::WALK || GameMode == EdInMode::TALK || GameMode == EdInMode::EVENT || GameMode == EdInMode::MENU_INIT ||
 +        GameMode == EdInMode::MENU) {
 +        for (int k = 0; k < coop::kMaxPlayers; k++) {
 +            if (!CoopTalkOn(k) || (k == 0 && !EdInTalkLookReady())) {
@@ -441,7 +441,7 @@ to 01b09d074f37ca62ec0a128e6b841d36c6a6d4d3
 +
 +    for (int talker = 2; talker <= CoopTownTalkers() && her_event <= 0; talker++) {
 +        const bool her_free = (start_event_no <= 0 || his_queue) && start_system_event <= 0 &&
-+                              (GameMode == EdInMode::WALK || GameMode == EdInMode::TALK || GameMode == EdInMode::MENU_INIT || GameMode == EdInMode::MENU);
++                              (GameMode == EdInMode::WALK || GameMode == EdInMode::TALK || GameMode == EdInMode::MENU_INIT || GameMode == EdInMode::MENU || GameMode == EdInMode::DOOR_OPEN);
 +
 +        if (!her_free || !CoopTownTalkerPlays(talker)) {
 +            continue;

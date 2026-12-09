@@ -5994,7 +5994,9 @@ int CoopTownHerRoomEvent(const void *program, int room_mode) {
     }
 
     // opt8: her talk's result event (CoopTownHerTalkEnd), at its first free step: as her Cross's own event would start.
-    if (g_talks[TalkSlotOf()].event > 0 && !g_room_event.on) {
+    // (coop-exittalk: beside player 1's door opening together (room mode 1, ED_IN_MODE_DOOR_OPEN) a talk's event waits for the room's next free
+    // step: it runs on the room's one script engine, whose start would end his door's own mode)
+    if (g_talks[TalkSlotOf()].event > 0 && !g_room_event.on && room_mode != 1) {
         const int event = g_talks[TalkSlotOf()].event;
 
         g_talks[TalkSlotOf()].event = 0;
@@ -6324,7 +6326,22 @@ int CoopTownTalkers() {
     return coop::kMaxPlayers;
 }
 
+// coop-exittalk (Jep's 12-09 playtest: player 2 could not talk to the mayor while player 1 went out of his house, till player 1 was out): player 1's
+// door out of a room opens together on every copy (CoopWorldsDoorWindowStart), the room on the game's door mode (ED_IN_MODE_DOOR_OPEN, its
+// fade, about 100 ticks) till the split; the room's start of every other player's talk and the step of every talk (edit_in) asked for the walk,
+// a talk or a menu mode only, so nobody else could start a talk, and a talk going on stood, till he was gone. Beside his door opening together
+// (CoopWorldsDoorOpens(player 1), the rule the others' walk already had) their talks now start and step too, as beside his talk or menu (each
+// its own slot): edit_in's gates take the door mode, and here a talk holds on it unless his door opens together (a door taken alone: nobody
+// else is in the room's lockstep). Their pickups and boxes still wait for the walk (the room's one script engine and message, which his door's
+// mode is in place of). DC_COOP_MUTATE=exittalk_held (twin): held through his door, as before (no start, no step).
+static bool ExitTalkHeld() {
+    return EdInteriorFlag != 0 && g_indoor.mode == 1 && (!CoopWorldsDoorOpens(coop::kHost) || Mutated("exittalk_held")); // ED_IN_MODE_DOOR_OPEN
+}
+
 int CoopTownTalkCross(int player, const void *program, int room_mode) {
+    if (room_mode == 1 && ExitTalkHeld()) { // (coop-exittalk: no Cross read on a door mode but his door opening together; its twin: none, as before)
+        return -1;
+    }
     // R3 S11 town (Jep 11-29, the nightly's LINT: the red chest's bag reads outside any BodyScope): each talker in its own body too, as the
     // loop's note says. It set the talk alone, so the body was the pair partner's (CoopTownHerRoomEvent's TownScopeIf): player 3's Cross in a
     // room was searched from player 2's pose, and a box it opened went into player 2's bag. DC_COOP_MUTATE=talk_cross_pair_body (twin):
@@ -8370,6 +8387,9 @@ static bool DialogPad(int pad_down) {
 }
 
 int CoopTalkStep(int k, CCharacter *resident, CCamera *room, CCameraFollow *camera, int view_mode, int *choice) {
+    if (ExitTalkHeld()) { // (coop-exittalk: every talk stands on a door mode but his door opening together; its twin: there too, as before)
+        return 0;
+    }
     if (!TalkLocalFor(k)) {
         if (g_talks[k].end_due) { // (an end command that came as the talk left retail's window: cannot be, said)
             g_talks[k].end_due = false;
