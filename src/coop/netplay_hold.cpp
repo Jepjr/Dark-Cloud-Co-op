@@ -59,6 +59,7 @@ void JoinReset(const char *how, const char *note) {
     g_link.listening = false;
     g_link.started = false;
     g_join_picked = false;
+    g_lobby_seat_named = false;
     g_role = 0;
     NetSessionTo(NetSession::Title, how); // coop-session
     g_link.status[0] = '\0';

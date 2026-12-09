@@ -459,6 +459,10 @@ struct NetplayCtlTicket {
 };
 NetplayCtlTicket NetplayCtlSendToPlayer(coop::MaybePlayer player, bool root, const void *word, std::size_t size, bool lose_first);
 int              NetplayCtlState(NetplayCtlTicket ticket);
+// coop-lostwords: a lobby join whose seat the host's table has not named yet (its player a guess): its words on the channel wait for it.
+// NetplayTestLobbyLate: the hook DC_NETPLAY_TEST_UNSEATED_WORD: a seat's window keeps out of the lobby a moment past its first word.
+bool             NetplayCtlUnseated();
+bool             NetplayTestLobbyLate();
 void             NetplayCtlWithdraw(NetplayCtlTicket ticket);
 void NetplayDrawTitleJoin();
 // coop-p2boot part 2: the host under its first place's card: hears its windows, sends a window its checkpoint (never a link).

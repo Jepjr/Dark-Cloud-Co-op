@@ -186,6 +186,9 @@ bool JoinMenu() {
 
 bool g_join_picked = false;
 COOP_LOCAL(g_join_picked, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
+// coop-lostwords: a lobby join's own seat, named by the host's table (NetplayLobbyJoinAsPlayer); till then its player is a guess (2)
+bool g_lobby_seat_named = false;
+COOP_LOCAL(g_lobby_seat_named, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 namespace {
 

@@ -317,6 +317,7 @@ constexpr const char *kSteamTag = kNetSteamTag; // (coop-lobbysteam's, one tag)
 LinkSettings Settings();
 bool JoinMenu();
 extern bool g_join_picked;
+extern bool g_lobby_seat_named;
 int ActivePad();
 int OwnPad(int player);
 bool UpnpOn();

@@ -176,7 +176,53 @@ bool HeadOf(const void *data, int got, CtlHead &head) {
     return head.magic == kCtlMagic && head.len <= kCtlWordMax && (int) (sizeof head + head.len) <= got && head.from <= coop::kMaxPlayers &&
            (head.seq == 0 ? head.len == 0 : head.len >= 12);
 }
+
+// coop-lostwords test hook DC_NETPLAY_TEST_UNSEATED_WORD, a lobby's handed window's own (DC_NETPLAY_LOCAL_CHILD_ENV_PAD<n>): the kept red's
+// order every run, two outboxes as player 2 on player 1's peer 0 before it knows player 2's address. -MS (seat 2's window): its first word
+// at once, nothing in the lobby till 3 MS past it. MS (seat 3's): its first word MS late, nothing in the lobby (its table too: its seat
+// not named) till 2 MS past it. 1 (seat 4's): its words wait for its seat (one stray outbox, not two: a third flips peer 0's back).
+std::chrono::steady_clock::time_point &FirstWordAt() {
+    COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point at{};
+
+    return at;
+}
+
+int UnseatedWordMs() {
+    static const int ms = TestEnvInt("DC_NETPLAY_TEST_UNSEATED_WORD", 0);
+
+    return ms;
+}
 } // namespace
+
+// coop-lostwords (the lost-words row's flake, 7 reds in 24: player 2 never taken in where player 3 was first): a lobby join's player is a
+// guess (2) till the host's table names its seat. The handed windows of seats 3-6 said their place on this channel as player 2 then;
+// player 1's copy, not knowing player 2's address yet, read them as peer 0's, player 2's own inbox there. A second outbox from one player
+// is that player's new copy (CtlReceive), so player 2's own words after it were "the outbox before" and dropped, unanswered, for good: its
+// place inside never numbered, it was never offered. A copy whose seat is not named says nothing on this channel (its caller says it
+// again, as for an outbox gone: a word sent once its player is its own). Players 2-6 alike, a seat's window or a joiner from another PC.
+// DC_NETPLAY_MUTATE=unseated_words (twin): said as player 2, as before.
+bool NetplayCtlUnseated() {
+    using namespace netplay_internal;
+
+    return !g_link.player.host() && NetplayLobbyJoining() && !g_lobby_seat_named;
+}
+
+// (the hook: seat 2's and seat 3's windows keep out of the lobby a while past their first word; at most 10 s)
+bool NetplayTestLobbyLate() {
+    COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point first_ask{};
+    const int  v = UnseatedWordMs();
+    const auto now = std::chrono::steady_clock::now();
+    const auto at = FirstWordAt();
+
+    if (v == 0 || v == 1) {
+        return false;
+    }
+    first_ask = first_ask == std::chrono::steady_clock::time_point{} ? now : first_ask;
+    if (now - first_ask > std::chrono::seconds(10)) {
+        return false;
+    }
+    return at == std::chrono::steady_clock::time_point{} || now - at < std::chrono::milliseconds(v < 0 ? -3 * v : 2 * v);
+}
 
 namespace netplay_internal {
 
@@ -185,6 +231,20 @@ CtlTicket CtlSend(PeerIx px, const void *word, std::size_t size, bool lose_first
         std::fprintf(stderr, "ctl: a word of %zu bytes refused (12 to %d)\n", size, kCtlWordMax);
         return {};
     }
+    const bool first_word = FirstWordAt() == std::chrono::steady_clock::time_point{};
+
+    FirstWordAt() = first_word ? std::chrono::steady_clock::now() : FirstWordAt();
+    if (NetplayCtlUnseated() && (!NetplayMutated("unseated_words") || UnseatedWordMs() == 1)) {
+        COOP_LOCAL_FN(log) static bool said = false;
+
+        if (!said) {
+            said = true;
+            std::fprintf(stderr, "ctl: this copy's seat is not named yet (its player a guess): its words wait for it [t %lld]\n", LogMs());
+        }
+        return {};
+    }
+    const bool late = first_word && UnseatedWordMs() > 1; // (the hook: seat 3's window's first word, held)
+
     std::lock_guard<std::mutex> hold(g_ctl_lock);
     Peer                       &peer = LinkPeer(px);
     CtlChannel                 &c = peer.ctl;
@@ -207,7 +267,10 @@ CtlTicket CtlSend(PeerIx px, const void *word, std::size_t size, bool lose_first
     std::memcpy(&magic, word, 4);
     std::fprintf(stderr, "ctl: word %08x seq %u to player %d (peer %d) [t %lld]\n", (unsigned) magic, (unsigned) out.seq, (int) WireOf(peer.player),
                  px.k(), LogMs());
-    if (lose_first) { // (a test's lossy link: its first send lost on the way; the channel's own resend brings it)
+    if (late) { // (DC_NETPLAY_TEST_UNSEATED_WORD: its first send UnseatedWordMs late, by the resend's clock)
+        out.sent = now + std::chrono::milliseconds(UnseatedWordMs());
+        std::fprintf(stderr, "ctl: test: word seq %u, this window's first, sent %d ms late\n", (unsigned) out.seq, UnseatedWordMs());
+    } else if (lose_first) { // (a test's lossy link: its first send lost on the way; the channel's own resend brings it)
         std::fprintf(stderr, "ctl: test: word seq %u's first send lost\n", (unsigned) out.seq);
     } else {
         SendWord(px.k(), out);

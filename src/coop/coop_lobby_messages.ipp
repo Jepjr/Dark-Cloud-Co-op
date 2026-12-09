@@ -74,6 +74,9 @@ Wire TableFor(int seat) {
 }
 
 void Send(Kind kind) {
+    if (NetplayTestLobbyLate()) { // (coop-lostwords test hook: this seat's window says nothing in the lobby yet)
+        return;
+    }
     Wire wire = Make(kind);
 
     if (kind == kHello) {
@@ -490,6 +493,9 @@ void GuestReceive(const Wire &wire_in) {
         // coop-joinlobby: the host's game took this copy's seat as it is (its handed window, locked in the lobby): no card.
         if (wire.phase == kTablePlaying && wire.your_seat < kSeats && wire.seats[wire.your_seat].pick != kNone && wire.seats[wire.your_seat].naming == 0 &&
             wire.seats[wire.your_seat].identity == Identity()) {
+            if (NetplayTestLobbyLate()) { // (coop-lostwords test hook: this seat's window takes the table late)
+                return;
+            }
             TableTakeInPlay(wire); // coop-playlobby: the game's seats, as its in-game lobby shows them
             // coop-splitcard (11-25, test_sixsplit's 3+3 with the joining PC's panes sized at once): its seat's player by every such table,
             // not only the first that finds its join not yet gone on. A pane that boots early hears the host's lobby while it is still

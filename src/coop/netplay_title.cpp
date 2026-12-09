@@ -1367,7 +1367,10 @@ int NetplayLinkPlayers() {
 void NetplayLobbyJoinAsPlayer(coop::MaybePlayer player) {
     const coop::MaybePlayer seat = player;
 
-    if (!seat.joiner() || player.n() > NetplayLinkPlayers() || g_link.player.host() || g_link.player == seat || g_link.up) {
+    const bool              ours = seat.joiner() && player.n() <= NetplayLinkPlayers() && !g_link.player.host();
+
+    g_lobby_seat_named = g_lobby_seat_named || ours; // (coop-lostwords: its seat named, seat 2's too)
+    if (!ours || g_link.player == seat || g_link.up) {
         return;
     }
     std::fprintf(stderr, "netplay: lobby: the host's lobby gives this copy seat %d: it joins as player %d (was %d)\n", player.n(), player.n(), g_link.player.n());
