@@ -294,10 +294,12 @@ function Get-DataRelease([string]$Data) {
 # Chronicle at the pin writes it for that disc (models.json's SHA-256 in release.txt).
 function Get-DataMismatch([string]$Data) {
     $rel = Get-DataRelease $Data
-    if ($rel -ne $release['data-release']) { return "it is from a $(if ($rel) { "$rel disc" } else { 'disc of an unknown release (no languages.json)' })" }
+    # coop-pal: the table's second row, the retail PAL disc (release.txt's data-release-pal / data-models-sha256-pal)
+    $pal = $release['data-release-pal'] -and $rel -eq $release['data-release-pal']
+    if ($rel -ne $release['data-release'] -and -not $pal) { return "it is from a $(if ($rel) { "$rel disc" } else { 'disc of an unknown release (no languages.json)' })" }
     $models = Join-Path $Data 'models.json'
     if (-not (Test-Path -LiteralPath $models)) { return "it has no models.json (extracted by a Chronicle older than $($pin.Substring(0, 8)))" }
-    if ((Get-Sha256 $models) -ne $release['data-models-sha256'].ToUpperInvariant()) { return "it was extracted by another Chronicle version than $($pin.Substring(0, 8)) (its models.json differs)" }
+    if ((Get-Sha256 $models) -ne $release[$(if ($pal) { 'data-models-sha256-pal' } else { 'data-models-sha256' })].ToUpperInvariant()) { return "it was extracted by another Chronicle version than $($pin.Substring(0, 8)) (its models.json differs)" }
     return ''
 }
 
@@ -374,7 +376,7 @@ if ($needData) {
         if (-not $script:iso) {
             $found = @(Get-ChildItem -LiteralPath $Here -Filter '*.iso' -File -ErrorAction SilentlyContinue) +
                      @(Get-ChildItem -LiteralPath (Join-Path $chronicle 'rom') -Filter '*.iso' -File -Recurse -ErrorAction SilentlyContinue)
-            $found = @($found | Where-Object { $d = Read-DiscId $_.FullName; $d -and $d.Boot -eq 'SCUS_971.11' })
+            $found = @($found | Where-Object { $d = Read-DiscId $_.FullName; $d -and ($d.Boot -eq 'SCUS_971.11' -or ($d.Boot -eq 'SCES_502.95' -and $release['data-release-pal'])) })
             if ($found) { $script:iso = $found[0].FullName }
         }
         if (-not $script:iso) {
@@ -390,11 +392,12 @@ if ($needData) {
         $disc = Read-DiscId $script:iso
         if (-not $disc) { Stop-Setup "$($script:iso) is not a PlayStation 2 disc image (no ISO 9660 SYSTEM.CNF)." 'Use an .iso made from your own Dark Cloud disc.' }
         Say "   $($script:iso): $($disc.Boot), version $($disc.Version), $($disc.Mode)"
-        if ($disc.Boot -ne 'SCUS_971.11') {
+        $palDisc = $disc.Boot -eq 'SCES_502.95' -and $disc.Version -eq '1.01' -and $release['data-release-pal']   # coop-pal: retail PAL
+        if ($disc.Boot -ne 'SCUS_971.11' -and -not $palDisc) {
             $what = if ($disc.Boot -match '^SCES_') { 'the PAL (European) Dark Cloud disc' } elseif ($disc.Boot -match '^SCPS_|^SLPS_') { 'a Japanese disc' } else { "not Dark Cloud's US disc ($($disc.Boot))" }
             Stop-Setup "This disc image is $what." 'Dark Cloud Co-op plays the NTSC (US) Dark Cloud disc, version 1.02, only for now: PAL is not tested yet.'
         }
-        if ($disc.Version -ne '1.02') { Stop-Setup "This is the US disc, version $($disc.Version)." 'Dark Cloud Co-op plays version 1.02 of the US disc only (the version Chronicle decompiles).' }
+        if (-not $palDisc -and $disc.Version -ne '1.02') { Stop-Setup "This is the US disc, version $($disc.Version)." 'Dark Cloud Co-op plays version 1.02 of the US disc only (the version Chronicle decompiles).' }
     }
 }
 

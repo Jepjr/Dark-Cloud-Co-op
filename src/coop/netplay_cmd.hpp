@@ -72,6 +72,7 @@ enum NetCommandKind : std::uint8_t {
     kCmdStarTrade = 28, // coop-six wave 4 (4g): a trade across zones asked of a player in the host's group (coop_prompt.cpp): a = 1 the host
                         // opens it (b = the asker | the asked << 4, c = the offer | the member wanted << 8), 2 the asked player's answer (c 1 yes, 0 no),
                         // 3 the host: the asker withdrew it (b = the asker)
+    kCmdMesShown = 32, // coop-pal: a script window read to its end on its player's copy (each copy pages its own language): c = its serial (coop_mestext.cpp)
     kCmdTalkMotion = 31, // v03pt2-g10 (Jep's playtest 2 #8): the motion the sender's talk window (run on its copy alone) asks of the talked villager
                          // changed: a = the motion (retail's 3 talking while the villager speaks, 0 standing); every copy plays it from that tick (coop_town.cpp)
     kCmdMembers = 30, // R1 step 2 (debug/notes/r1-design.md): the lockstep source's change of its copy set, in from the next tick on every copy and
@@ -142,6 +143,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
         case kCmdProfileName:
         case kCmdPrompt:
         case kCmdTalkMotion:
+        case kCmdMesShown: // (its own window, read on this copy: a copy alone still turns its script on)
         case kCmdGoAlong:
         case kCmdKeyGone:
         case kCmdUraGone:

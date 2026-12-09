@@ -2,15 +2,16 @@
 target port/src/game/editloop3.cpp
 base port/src/game/editloop3.cpp
 from f0d923fc37435cf55550ee702eb6b9d93e5168a4
-to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
+to 80a49f1e9e0b804094cda838029d542da10e3a8a
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -10,0 +12,1
 +#include <limits>
 @@ -42,0 +45,1
 =42 9504d6e19d884f4b
-@@ -71,0 +75,33
+@@ -71,0 +75,34
 +#include "coop/netplay_test.hpp" // coop-localfix: NetplayMutated
++#include "coop/coop_mestext.hpp" // Jep (co-op), coop-pal
 +
 +// coop hooks (src/coop defines them at global scope)
 +int  CoopWorldsScriptGameFlag(int flag, int value); // coop-mayorhouse (port/src/coop/coop_worlds.cpp)
@@ -43,7 +44,7 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +int  CoopVillagerLoadFrom();          // coop-daytrans: where the villagers' load starts in their buffer (past the kept ones' data)
 +void CoopVillagerLoaded(int index, const dc::game::CDataAlloc2<1> *arena, int from); // coop-daytrans: a villager's data's place
 +
-@@ -423,0 +460,12
+@@ -423,0 +461,12
 +// coop: netplay
 +// EdEventPointDraw's spin and the event points' sparkle timer, retail's function statics, here so a resync can
 +// start them over: a copy that was in a town before keeps them where they were, and the sparkle draws rand when it
@@ -56,13 +57,13 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +
 +} // namespace
 +
-@@ -433,1 +480,0
+@@ -433,1 +482,0
 - 6358ccb6d8e9f25e
-@@ -440,3 +486,0
+@@ -440,3 +488,0
 - e4377253d5bfe162
 - ad00479740350882
 - e3b0c44298fc1c14
-@@ -445,1 +489,8
+@@ -445,1 +490,8
 - 22229b48a0c188df
 +        // coop-localfix (Jep's 2026-10-26 Local playtest: OUT OF SYNC 150 ticks after a town join, then the town reloaded):
 +        // a draw function, so a copy that draws fewer frames than it ticks (a catch-up's replay) drew the game's rand
@@ -72,18 +73,18 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +
 +        sparkle_rand = sparkle_rand * 1103515245u + 12345u;
 +        sys_eff_cnt = (NetplayMutated("sparkle_game_rand") ? rand() : static_cast<int>((sparkle_rand >> 16) & 0x7FFF)) % 20 + 10;
-@@ -1022,0 +1074,3
+@@ -1022,0 +1075,3
 +        if (CoopVillagerLeftAsIs(i)) { // coop-daytrans: in a talk, kept as it is (its new period's comes as the talk ends)
 +            continue;
 +        }
-@@ -1043,0 +1098,1
+@@ -1043,0 +1099,1
 +    const int   used_from = arena->used; // coop-daytrans
-@@ -1044,0 +1100,1
+@@ -1044,0 +1101,1
 +    CoopVillagerLoaded(static_cast<int>(villager - EdVillager), arena, used_from); // coop-daytrans
-@@ -1122,0 +1179,2
+@@ -1122,0 +1180,2
 +void PlaceVillagerEntry(CNPCharacter *villagers, VILLAGER_INFO *info, CEditGround *ground, int i); // coop-daytrans (below)
 +
-@@ -1277,0 +1336,12
+@@ -1277,0 +1337,12
 +        if (CoopVillagerLeftAsIs(i)) { // coop-daytrans: in a talk, left where it is (placed as its talk ends: EdVillagerPlaceOne)
 +            continue;
 +        }
@@ -96,9 +97,9 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +// coop-daytrans: one entry's placing, as EdInitVilagerPosition's last loop does it for each (split out for a villager placed late).
 +void PlaceVillagerEntry(CNPCharacter *villagers, VILLAGER_INFO *info, CEditGround *ground, int i) {
 +    {
-@@ -1332,0 +1403,1
+@@ -1332,0 +1404,1
 +}
-@@ -1334,1 +1405,11
+@@ -1334,1 +1406,11
 - 032b602e1873cc5c
 +// coop-daytrans: villager i loaded alone (EdInitVilager's step for one), from the info the last selection made, into arena.
 +int EdVillagerLoadOne(int i, CDataAlloc2<1> *arena) {
@@ -111,34 +112,34 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +// coop-daytrans: villager i placed alone, as the last selection placed it (its entry).
 +void EdVillagerPlaceOne(int i, CEditGround *ground) {
 +    PlaceVillagerEntry(EdVillager, EdVillagerInfo, ground, i);
-@@ -1416,0 +1498,6
+@@ -1416,0 +1499,6
 +// coop-drawwrite (localaudit 3.8; Jep's 5.3: detail distance is each player's own): which villagers stay flagged is simulation
 +// (a flagged one steps its motion, fades in and stands on the ground: CNPCharacter::Step, CheckDraw), so the setting had to be the
 +// host's for both, and a short one froze and faded the villagers by player 2 that were far from player 1. Linked, every villager
 +// stays flagged on every copy, as the default setting (0 = all) keeps them; each copy then fades out on its own screen alone the
 +// ones past its own setting of its own player (CoopTownVillagerDrawBegin, coop_town.cpp). DC_COOP_MUTATE=detail_step_own (twin):
 +// this copy's setting, from the game's player, as before.
-@@ -1425,1 +1512,1
+@@ -1425,1 +1513,1
 - 0d769a36a189b275
 +    float         detail = CoopTownVillagersKeptAll() ? std::numeric_limits<float>::infinity() : ConfigDetailDistance();
-@@ -1516,1 +1603,2
+@@ -1516,1 +1604,2
 - 2f39d6c079a888a3
 +            // opt8: it stops for the nearest player, not the game's alone (a villager another player talks to stood on as it walked).
 +            float distance = CoopTownNearestPlayer(villager_position, DistVector(player_position, villager_position));
-@@ -1532,0 +1621,1
+@@ -1532,0 +1622,1
 +        CoopTownFootHeardBegin(i); // coop-herscreen: its footsteps sound on this copy only if this screen's player would hear them
-@@ -1533,0 +1623,1
+@@ -1533,0 +1624,1
 +        CoopTownFootHeardEnd();
-@@ -1547,1 +1637,3
+@@ -1547,1 +1638,3
 - ca09b3b1eef6cbb6
 +                // coop-herscreen: linked, every kept villager's foot clock runs alike on every copy (CoopTownVillagersKeptAll);
 +                // which of them this copy plays is its own player's two nearest (CoopTownFootHeardBegin), as retail's two.
 +                EdVillager[i].FootSoundEnable(CoopTownVillagersKeptAll() ? 1 : g_villager_retail_near[i]);
-@@ -2399,0 +2492,1
+@@ -2399,0 +2493,1
 +    frames = CoopTransitionFadeFrames(frames); // Jep (co-op, coop-transitions): Fast: a transition's fade at its shortest
-@@ -2418,0 +2512,1
+@@ -2418,0 +2513,1
 +    frames = CoopTransitionFadeFrames(frames); // Jep (co-op, coop-transitions): Fast: a transition's fade at its shortest
-@@ -2448,0 +2543,27
+@@ -2448,0 +2544,27
 +// coop-daytrans (cause found under eventslots' dayhold): the fade is the event's state (a script waits on its end, _CHECK_FADE), and retail steps
 +// it as it draws. Linked, a copy whose player has a menu of their own open draws that menu, not the town, and its fade stood while the other
 +// copy's ran: an event's fade ended on different ticks and the copies parted. In the linked town the fade steps once a tick on every copy
@@ -166,11 +167,11 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +    }
 +}
 +
-@@ -2467,1 +2588,2
+@@ -2467,1 +2589,2
 - c5ad9c221d3a7436
 +    if (CoopTownFadeStepped()) { // coop-daytrans: stepped once a tick (EdFadeStep); drawn here
 +    } else if (fade_in_out > 0) {
-@@ -3640,0 +3763,11
+@@ -3640,0 +3764,11
 +    // coop-mayorhide: a co-op room event with both players in the room keeps the room's people (their buffer, animations)
 +    if (CoopTownRoomKeepsPeople(EdEventScript.prog, EdEventInfo.event_no)) {
 ~8536 d62367edbfbf1b41|        |
@@ -182,141 +183,157 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +        return 1;
 +    }
 +
-@@ -3822,0 +3956,1
+@@ -3822,0 +3957,1
 +        CoopWorldsSceneChrFile(i, nullptr); // coop-tutimages
-@@ -3829,0 +3964,1
+@@ -3829,0 +3965,1
 +            CoopWorldsSceneChrFile(i, path.c_str()); // coop-tutimages: which file each pack is, for the other copy's scene view
-@@ -3896,0 +4032,1
+@@ -3896,0 +4033,1
 +    CoopWorldsSceneNpcLoaded(index, actv_file, name); // coop-sceneactors
-@@ -3970,1 +4106,3
+@@ -3970,1 +4107,3
 - 55e28609a95fac58
 +        char  *entry = GetStackString(stack++); // coop-tutimages
 +        u_int *file = GetPackFile(pack, entry, &size);
 +        CoopWorldsSceneTexture(45, actv_file, entry, i); // coop-tutimages: what the block is made of, for the other copy
-@@ -3975,1 +4113,1
+@@ -3975,1 +4114,1
 - 6cdf7e8a3326a766
 +            textures[i].block_no = CoopEventTexBlock(45);
-@@ -3982,1 +4120,1
+@@ -3982,1 +4121,1
 - 8ff0d741eef017f3
 +    TexManager.DeleteTextureBlock(CoopEventTexBlock(45));
-@@ -3984,1 +4122,1
+@@ -3984,1 +4123,1
 - 2144f6f5984947d1
 +    TexManager.LoadTextureBlockEX(CoopEventTexBlock(45), textures);
-@@ -3999,1 +4137,3
+@@ -3999,1 +4138,3
 - 55e28609a95fac58
 +        char  *entry = GetStackString(stack++); // coop-tutimages
 +        u_int *file = GetPackFile(pack, entry, &size);
 +        CoopWorldsSceneTexture(46, actv_file, entry, i); // coop-tutimages: what the block is made of, for the other copy
-@@ -4004,1 +4144,1
+@@ -4004,1 +4145,1
 - 2c0129c756349cf1
 +            textures[i].block_no = CoopEventTexBlock(46);
-@@ -4011,1 +4151,1
+@@ -4011,1 +4152,1
 - 96279503e90dac86
 +    TexManager.DeleteTextureBlock(CoopEventTexBlock(46));
-@@ -4013,1 +4153,1
+@@ -4013,1 +4154,1
 - e404cf05d500bcdb
 +    TexManager.LoadTextureBlockEX(CoopEventTexBlock(46), textures);
-@@ -4024,0 +4165,1
+@@ -4024,0 +4166,1
 +    block = CoopEventTexBlock(block); // coop-eventslots
-@@ -4034,1 +4175,3
+@@ -4034,1 +4176,3
 - 55e28609a95fac58
 +        char  *entry = GetStackString(stack++); // coop-tutimages
 +        u_int *file = GetPackFile(pack, entry, &size);
 +        CoopWorldsSceneTexture(block, actv_file, entry, i); // coop-tutimages: what the block is made of, for the other copy
-@@ -4156,1 +4299,4
+@@ -4156,1 +4300,4
 - 7206690ba09b3327
 +    if (CoopEventKeepsVillagers()) { // coop-eventslots
 +        return 1;
 +    }
 +    EdVillagerBuffer.used = CoopVillagerLoadFrom(); // coop-daytrans: 0, or past a villager kept in a talk
-@@ -4203,0 +4350,3
+@@ -4203,0 +4351,3
 +    if (npc >= EdVillager && npc < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(npc - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
 +        return 1; // coop-daytrans (v03pt2 item 6): a villager kept in a talk through the scene stays, model and texture
 +    }
-@@ -4215,0 +4365,3
+@@ -4215,0 +4366,3
 +        if (npc >= EdVillager && npc < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(npc - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
 +            continue; // coop-daytrans (v03pt2 item 6): a villager kept in a talk through the scene stays
 +        }
-@@ -4439,1 +4591,1
+@@ -4439,1 +4592,1
 - 214a994063200182
 +    textures[0].block_no = CoopEventTexBlock(40); // coop-eventslots
-@@ -4443,2 +4595,2
+@@ -4443,2 +4596,2
 - d524612903f98ff9
 - c9977ee8fcd2a029
 +    TexManager.DeleteTextureBlock(CoopEventTexBlock(40));
 +    TexManager.LoadTextureBlockEX(CoopEventTexBlock(40), textures);
-@@ -4490,1 +4642,1
+@@ -4490,1 +4643,1
 - d524612903f98ff9
 +    TexManager.DeleteTextureBlock(CoopEventTexBlock(40)); // coop-eventslots
-@@ -4839,0 +4992,3
+@@ -4839,0 +4993,3
 +    if (index == -1 && CoopDayTransStepping()) { // coop-daytrans: the world's event moves nobody's body (its watchers stand, held)
 +        return 1;
 +    }
-@@ -4850,1 +5005,2
+@@ -4850,1 +5006,2
 - c1b302bde470a2cc
 +    bool  over = false; // coop-xiaopose: player 2's body in her room event plays its own motion for Toan's
 +    int   motion = CoopTownEventMotion(character, GetStackInt(stack++), &over);
-@@ -6654,0 +6811,3
+@@ -5291,0 +5449,1
++    coop::MesWindow(message, coop::MesStep::Made); // coop-pal: linked on several languages, its text and pages each copy's own
+@@ -5315,1 +5473,3
+- fbf24a610c5ea213
++    if (coop::MesWindow(message, coop::MesStep::PagesOwn) == 0) { // coop-pal: each copy pages its own window (in its own language)
+~5315 fbf24a610c5ea213|        |
++    }
+@@ -5455,1 +5615,1
+- 41d11722ea57dfaa
++    SetStack(result, coop::MesWindow(message, coop::MesStep::State) == CLSMES_SHOWN); // coop-pal: the same on every copy, whatever its language
+@@ -5471,1 +5631,1
+- a93f1656bbaf082b
++    SetStack(result, coop::MesWindow(message, coop::MesStep::State) == CLSMES_PAGE_WAIT); // coop-pal: the same on every copy, whatever its language
+@@ -5487,1 +5647,1
+- 2d840865e67a1762
++    SetStack(result, coop::MesWindow(message, coop::MesStep::State) == CLSMES_CLOSED); // coop-pal: the same on every copy, whatever its language
+@@ -6654,0 +6815,3
 +        if (CoopEventClipPoint(plane, distance)) { // coop-dayhouses: together, the running scene's own, the town's ground left as it is
 +            return 1;
 +        }
-@@ -7212,0 +7372,6
+@@ -7212,0 +7376,6
 +    // Jep (co-op), G15: a member's switch scene asks the game's player for that member's motion: another member stands (coop_town.cpp)
 +    bool over = true; // (in: a sequence's motion)
 +    motion = CoopTownEventMotion(sequence->character, motion, &over);
 +    if (over) {
 +        return 1;
 +    }
-@@ -7359,1 +7524,4
+@@ -7359,1 +7528,4
 - 8a3e82fb580bfb86
 +    // coop-mayorhouse: not in a room's arrival run as seen on player 2's copy (CoopWorldsScriptWritesHeld)
 +    if (!CoopWorldsScriptWritesHeld()) {
 ~7359 8a3e82fb580bfb86|        |
 +    }
-@@ -7370,1 +7538,1
+@@ -7370,1 +7542,1
 - 921b8f7bb761e752
 +    SetStack(result, CoopWorldsScriptGameFlag(flag, SaveData->GetGameFlag(flag))); // coop-mayorhouse
-@@ -7381,1 +7549,3
+@@ -7381,1 +7553,3
 - a35fe2d1e95f4642
 +    if (!CoopWorldsScriptWritesHeld()) { // coop-mayorhouse
 ~7381 a35fe2d1e95f4642|        |
 +    }
-@@ -7411,1 +7581,3
+@@ -7411,1 +7585,3
 - 7a7795b56d0fa58f
 +    if (!CoopWorldsScriptWritesHeld()) { // coop-mayorhouse
 ~7411 7a7795b56d0fa58f|        |
 +    }
-@@ -7973,0 +8146,3
+@@ -7973,0 +8150,3
 +    if (CoopEventLoadMainChara(model, motion, arena)) { // coop-eventslots: another player's own event: into that player's body
 +        return 1;
 +    }
-@@ -7981,2 +8156,4
+@@ -7981,2 +8160,4
 - b08c0ba6e25b4a91
 - f2d4ad513eaf2cf7
 +    FishingLoad(&EdVillagerBuffer, CoopEventTexBlock(8)); // coop-eventslots: the fisher's own blocks
 +    if (!CoopPondLoadFish(fish_set, CoopEventTexBlock(54))) { // coop-pondfish: the board's pond, one for all its fishers
 +        FishingLoadFish(fish_set, &EdVillagerBuffer, CoopEventTexBlock(54));
 +    }
-@@ -8030,0 +8208,2
+@@ -8030,0 +8212,2
 +    CoopFishingSpot(character); // coop-fishing3: where they stood, facing where they faced; before the line is set at the rod
 +
-@@ -8072,1 +8251,1
+@@ -8072,1 +8255,1
 - c21de884dbc56ef9
 +    FishingLoadEsa(item, EdEventInfo.item_frame[0], CoopEventTexBlock(40)); // coop-eventslots
-@@ -8506,1 +8685,1
+@@ -8506,1 +8689,1
 - 266c3fd661a5ff0a
 +        TexManager.DeleteTextureBlock(CoopEventTexBlock(i)); // coop-eventslots
-@@ -8556,0 +8736,3
+@@ -8556,0 +8740,3
 +        if (&EdEventInfo.npcs[i] >= EdVillager && &EdEventInfo.npcs[i] < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(&EdEventInfo.npcs[i] - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
 +            continue; // coop-daytrans (v03pt2 item 6): the time of day's scene's _INITIALIZE leaves a villager kept in a talk, model and texture
 +        }
-@@ -8577,0 +8760,1
+@@ -8577,0 +8764,1
 +    CoopEventStartsAt(GetChara(-1)); // coop-fishing3: kept for _GOTO_FISHING (CoopFishingSpot)
-@@ -8719,0 +8903,3
+@@ -8719,0 +8907,3
 +        if (npc >= EdVillager && npc < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(npc - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
 +            continue; // coop-daytrans (v03pt2 item 6): a villager kept in a talk through the scene stays
 +        }
-@@ -8768,2 +8954,6
+@@ -8768,2 +8958,6
 - 91d52f1810bcc510
 - 4d1420f086134eee
 + * Publishes the world-map or bait choice of the event menu that just finished
@@ -325,7 +342,7 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 + * Jep (co-op): was PortEdEventMenuMode, which also stepped the menu (EdMenuMode). coop-scriptmenus steps it
 + * in CoopScriptMenuStep (linked, on the opener's copy alone) and the choice is the one every copy has
 + * (CoopScriptMenuResult), so the step and the publishing are apart.
-@@ -8771,5 +8961,8
+@@ -8771,5 +8965,8
 - 3861d3a308119496
 - e8530f7e3adf3119
 - 5cf826ed37e3e843
@@ -339,22 +356,22 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 ~8774 8f33ea31772c343c|            |
 ~8775 b5bdcb708c15cb15|            |
 +        }
-@@ -8777,1 +8970,1
+@@ -8777,1 +8974,1
 - 36cd40af0a516dec
 +    if (menu_mode == ED_MENU_CHANGE_ESA && p_use_item != nullptr) {
-@@ -8779,1 +8972,1
+@@ -8779,1 +8976,1
 - f68abe63378970ce
 +        ListBaitForScript(reinterpret_cast<RS_STACKDATA *>(p_use_item), CoopScriptMenuResult(EdGetUseItem()));
-@@ -8781,1 +8973,0
+@@ -8781,1 +8978,0
 - 47ad9b03c24ea793
-@@ -9012,0 +9205,1
+@@ -9012,0 +9209,1
 +            CoopScriptMenuOpens(menu_mode); // coop-scriptmenus: whose it is, on every copy
-@@ -9015,0 +9209,1
+@@ -9015,0 +9213,1
 +                CoopScriptMenuOver();
-@@ -9025,1 +9219,1
+@@ -9025,1 +9223,1
 - dbc01d40f7f4e978
 +                if (CoopScriptMenuInit(EdEventInfo.camera) != 0) { // coop-scriptmenus: EdInitModeFinish on the opener's copy alone
-@@ -9034,3 +9228,4
+@@ -9034,3 +9232,4
 - 1f256d088d4bba0f
 - e3b0c44298fc1c14
 - ada817b0d68159af
@@ -362,13 +379,13 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 +                // where the choice goes to the script as PortEdEventMenuMode has it (the world map's, a bait's).
 +                if (CoopScriptMenuStep() != 0) {
 +                    PortEdEventMenuPublish();
-@@ -9040,1 +9235,1
+@@ -9040,1 +9239,1
 - 3ebcb3235730056f
 +                            int item = CoopScriptMenuResult(EdGetUseItem());
-@@ -9055,1 +9250,1
+@@ -9055,1 +9254,1
 - 05814781d6ba1965
 +                    CoopScriptMenuExit(); // coop-scriptmenus: retail's EdExitMenu
-@@ -9334,0 +9530,14
+@@ -9334,0 +9534,14
 +
 +// coop-wave2: EdTalkMode runs its world half alone (EdTalkWorldOnly); a copy's own, never state (set and cleared around one step).
 +bool g_talk_world_only = false;
@@ -383,7 +400,7 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 ~6202 5db9529fa0e3d7b2|        |
 +    }
 +}
-@@ -9376,0 +9586,84
+@@ -9376,0 +9590,84
 +// coop-talks2: a second talk beside the room's own (player 2's, port/src/coop/coop_town.cpp): this file's talk statics and
 +// EdEventInfo's talk fields, swapped with a saved set of them around her talk's start, step and draw. The talk's message
 +// window (EditMes1) is swapped by its caller.
@@ -468,39 +485,39 @@ to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 ~8658 01212904f57b44e1|    |
 +}
 +
-@@ -9446,1 +9739,5
+@@ -9446,1 +9743,5
 - 9a0046a34f8e06d5
 +    // coop-wave2 (localaudit 3.5: talks local): a copy that is not the talker's runs only the talk's world half (the two turning to
 +    // each other, the talk camera and its view); the window, its pages and its answers are the talker's copy's alone (EdTalkWorldOnly).
 +    if (!g_talk_world_only) {
 ~9446 9a0046a34f8e06d5|        |
 +    }
-@@ -9498,0 +9796,4
+@@ -9498,0 +9800,4
 +    if (g_talk_world_only) { // coop-wave2: the world half done
 +        return 0;
 +    }
 +
-@@ -9559,3 +9860,1
+@@ -9559,3 +9864,1
 - bc96be0613558214
 - 01d759cc518e7036
 - 0bf0a088a649c22d
 +                TalkEndFollowOn(camera); // coop-talkcam
-@@ -9605,3 +9904,1
+@@ -9605,3 +9908,1
 - 225a2031fa522178
 - ae2e7e2650bd7985
 - b8d1918176757f79
 +                    TalkEndFollowOn(camera); // coop-talkcam
-@@ -9659,3 +9956,1
+@@ -9659,3 +9960,1
 - eac2b69b32fece8c
 - a2bfe96fd2780b99
 - aab81fdfa3632011
 +                        TalkEndFollowOn(camera); // coop-talkcam
-@@ -9717,3 +10012,1
+@@ -9717,3 +10016,1
 - bc96be0613558214
 - 01d759cc518e7036
 - 0bf0a088a649c22d
 +                TalkEndFollowOn(camera); // coop-talkcam
-@@ -9779,0 +10073,83
+@@ -9779,0 +10077,83
 +
 +// coop-tutimages: the event's sprites and sprite tables, for the other copy's view of this copy's scene (port/src/coop/coop_worlds.cpp).
 +ED_SPRITE *EdEventSpriteAt(int index) {

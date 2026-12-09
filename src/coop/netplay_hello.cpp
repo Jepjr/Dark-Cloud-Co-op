@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/netplay_hello.hpp"
+#include "coop/coop_mestext.hpp" // coop-pal: MesLanguagesMany
 
 #include <algorithm>
 #include <atomic>
@@ -247,7 +248,10 @@ void PutSettings(NetplayHello &hello) {
     const dc::platform::Config &config = dc::platform::ConfigGet();
 
     hello.tick_rate = config.tick_rate;
-    hello.language = LanguageCode;
+    // coop-pal (Jep 12-03: each player's own language): on data with several languages (PAL) the language is no setting of the link: 0
+    // in the Hello, so neither refused (NetplayHelloSettingsOnly) nor in the settings hash; each copy keeps its own (coop_mestext).
+    // DC_NETPLAY_MUTATE=lang_refused (twin): this copy's language, refused when it differs, as before.
+    hello.language = coop::MesLanguagesMany() && !NetplayMutated("lang_refused") ? 0 : LanguageCode;
     hello.debug_mode = config.debug_mode;
     hello.coop = config.coop;
     // (coopoptions: hello.coop_independent_cameras and hello.own_bags stay 0, retired: every copy has its own camera and its own bag)
@@ -433,14 +437,25 @@ std::uint8_t NetplayHelloRegion() {
         }
         std::ifstream in(PathsDataRoot() / "languages.json", std::ios::binary);
         std::string   text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        return (std::uint8_t) (text.find("\"NTSC 1.02\"") != std::string::npos ? 1 : text.find("PAL") != std::string::npos ? 2 : 0);
+        // coop-pal (phase 0): 3 = the retail PAL disc exactly (dcdata's release name, recipe 0125); 2 stays any other PAL data.
+        const std::uint8_t data = text.find("\"NTSC 1.02\"") != std::string::npos              ? 1
+                                  : text.find("\"PAL 1.01 (SCES-50295)\"") != std::string::npos ? 3
+                                  : text.find("PAL") != std::string::npos                        ? 2
+                                                                                                 : 0;
+        // coop-pal test hook DC_NETPLAY_TEST_REGION=otherdisc (test_pallang): this copy says the other supported disc's data than its own
+        // (retail PAL on US data; on retail PAL data any other PAL, as the review build's), as a friend's copy from another disc would.
+        if (TestEnvIs("DC_NETPLAY_TEST_REGION", "otherdisc")) {
+            return (std::uint8_t) (data == 1 ? 3 : 2);
+        }
+        return data;
     }();
     return region;
 }
 
 // DC_NETPLAY_MUTATE=region_ignored (n-region-refuse's twin): the region not checked, as before release2.
 bool NetplayHelloRegionsLink(const NetplayHello &mine, const NetplayHello &theirs) {
-    return (mine.region == 1 && theirs.region == 1) || NetplayMutated("region_ignored");
+    // coop-pal: one supported release on both sides (1 NTSC 1.02 or 3 retail PAL), never across releases (their data differs).
+    return (mine.region == theirs.region && (mine.region == 1 || mine.region == 3)) || NetplayMutated("region_ignored");
 }
 
 void NetplayHelloLogVersion() {
@@ -555,11 +570,17 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &th
 
     // release2: NTSC 1.02 only, said from whichever side is not (the lobby shows it as the link's status).
     if (!NetplayHelloRegionsLink(mine, theirs)) {
-        const char *kRegions[] = {"not from NTSC 1.02", "NTSC 1.02", "from a PAL disc"};
-        const bool  mine_off = mine.region != 1;
-        char        text[150];
-        std::snprintf(text, sizeof text, "%s game data is %s; only NTSC (US 1.02) discs can play for now", mine_off ? "this copy's" : "the other player's",
-                      kRegions[std::min<int>(mine_off ? mine.region : theirs.region, 2)]);
+        const char *kRegions[] = {"not from a supported disc", "NTSC 1.02", "from an unsupported PAL disc", "retail PAL"};
+        const bool  same_ok  = mine.region == 1 || mine.region == 3;
+        char        text[180];
+        if (same_ok && (theirs.region == 1 || theirs.region == 3)) {   // both supported, different discs (coop-pal)
+            std::snprintf(text, sizeof text, "this copy's game data is %s, the other player's %s; both players need the same disc",
+                          kRegions[mine.region], kRegions[theirs.region]);
+            return text;
+        }
+        const bool mine_off = !same_ok;
+        std::snprintf(text, sizeof text, "%s game data is %s; only NTSC (US 1.02) and retail PAL discs can play", mine_off ? "this copy's" : "the other player's",
+                      kRegions[std::min<int>(mine_off ? mine.region : theirs.region, 3)]);
         return text;
     }
 

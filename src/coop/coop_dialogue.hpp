@@ -16,3 +16,5 @@ class ClsMes;
 // ClsMes::GetTextLineDataTop gives its line's text here, text being what it found in mes's file (null for none), and
 // returns the text to show: text itself, or the line with her name in, kept until the line or speaker changes.
 short *CoopDialogueLine(const ClsMes *mes, int line, short *text);
+// coop-pal: the lines made so far forgotten (a file's text read again in place, in another language: coop_mestext).
+void CoopDialogueForget();

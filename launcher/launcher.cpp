@@ -118,10 +118,11 @@ std::string Sha256(const fs::path &file) {
 // writes it (the exe reads Chronicle's data formats as they were at our pin, nothing of Chronicle's code).
 std::wstring DataProblem(const fs::path &data) {
     std::string release = DataRelease(data);
-    if (release != DCO_DATA_RELEASE && !Mutated(L"region_ignored")) {
+    const bool pal = release == DCO_DATA_RELEASE_PAL;   // coop-pal: retail PAL is the table's second row
+    if (release != DCO_DATA_RELEASE && !pal && !Mutated(L"region_ignored")) {
         std::wstring name = Wide(release);
         return L"This game data is from a " + (name.empty() ? std::wstring(L"disc of an unknown release") : name + L" disc") +
-               L".\n\nDark Cloud Co-op plays the NTSC (US, version 1.02) disc only for now: PAL is not tested yet.";
+               L".\n\nDark Cloud Co-op plays the NTSC (US, version 1.02) disc and the retail PAL disc (SCES-50295).";
     }
     if (Mutated(L"models_ignored")) {
         return {};
@@ -131,7 +132,7 @@ std::wstring DataProblem(const fs::path &data) {
         return L"This game data was extracted by an older version of Chronicle (it has no models.json). Dark Cloud Co-op "
                L"needs it the way the Chronicle version it was made with extracts it.";
     }
-    if (Sha256(models) != DCO_DATA_MODELS_SHA256) {
+    if (Sha256(models) != (pal ? DCO_DATA_MODELS_SHA256_PAL : DCO_DATA_MODELS_SHA256)) {
         return L"This game data was extracted by a different version of Chronicle than the one Dark Cloud Co-op was made "
                L"with (its models.json differs). Dark Cloud Co-op needs it the way that version extracts it.";
     }

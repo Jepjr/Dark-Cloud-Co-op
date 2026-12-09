@@ -1409,6 +1409,8 @@ void FishSetsTripForTest() {
 // (their fishing sets). Replaces coop-fishspot's own spot per fisher. DC_COOP_MUTATE=fishing_entry_moved (twin): retail's move and turn.
 // The fishing area takes in where they stand (below); DC_COOP_MUTATE=fishing_area_as_retail (twin): retail's area as it is.
 namespace {
+// (Jep, coop-pal: a state registration is named by its line (COOP_STATE_CAT, __LINE__), and this file is included into coop_eventslots.cpp: the next registrations
+// here must not fall on a line number that file's own registrations hold; one more line keeps them apart.)
 // R3 lane C (Jep, 11-27): kept by the event's player, the slot the fishing step reads (CoopFishingSpot's: together the event's player,
 // g_event_player, every copy alike; apart or alone this copy's own player, on this copy alone), and no pointer kept. Together an
 // event starts on every copy alike (live or in a player's parked slot), so its start is the same step's state on each. Kept by body

@@ -1,0 +1,9 @@
+# tools/dcdata/dcdata.hpp from Chronicle's tools/dcdata/dcdata.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target tools/dcdata/dcdata.hpp
+base tools/dcdata/dcdata.hpp
+from 5da7fc7f1d6418d76b08c0899dc176230920a2b3
+to 585d0f8e0d2bb6cd43f3d8021fa9045727e8bcc2
+@@ -745,0 +746,3
++        // Jep (co-op), coop-pal: the retail PAL disc (SCES-50295, SYSTEM.CNF VER 1.01), measured from a retail image. Its floor
++        // plates are lettered, so nothing to fill. (Upstream request: Chronicle's table lacks it.)
++        {"PAL 1.01 (SCES-50295)",          312864, 0xc389690d8fa6a15eULL, PalLanguages()},

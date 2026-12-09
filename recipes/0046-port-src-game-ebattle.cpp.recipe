@@ -2,12 +2,14 @@
 target port/src/game/ebattle.cpp
 base port/src/game/ebattle.cpp
 from 62cd592460400ebbe5360023cae0d61b19da29b9
-to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
-@@ -7,0 +8,1
+to 9005d177248eb4232e4099704fb56109101ad1f8
+@@ -0,0 +1,1
++#include "coop/coop_mestext.hpp" // Jep (co-op), coop-pal
+@@ -7,0 +9,1
 +#include <cstdio>
-@@ -19,0 +21,1
+@@ -19,0 +22,1
 +#include "render/draw2d.hpp" // Jep (co-op, coop-wr-ebprompt): VisibleLogicalRect
-@@ -45,0 +48,21
+@@ -45,0 +49,21
 +int CoopTownPartnerWall(float *pos, const float *velocity, dc::game::CCPoly *out); // coop-nopush (port/src/coop/coop_town.cpp)
 +void CoopTownToanWalkIntoForTest(const float *pos, float angle, float *lx, float *ly); // coop-nopush test hook (coop_town.cpp)
 +bool CoopTownHisTalkWaits(); // coop-talks2: twin talks_one, his talk waits for hers (coop_town.cpp)
@@ -29,7 +31,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +float ResidentRunScale(); // coop-onemove: the game's player's run tuning (coop/coop_move.cpp)
 +}
 +
-@@ -50,0 +74,7
+@@ -50,0 +75,7
 +// coop-soakfix5 (the soak's leave seeds 1031 and 1247: OUT OF SYNC at tick 60, view apart from link tick 40): EdMoveChara's
 +// swing of the camera round behind Toan (rot_count, retail's function static: 30 frames of 0.1 a frame from his button 0x20)
 +// outlived a resync. The rejoin's link runs ticks 1-33 on two copies that are not alike before its resync, and on hers his
@@ -37,17 +39,17 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +// resync zeroes it on every copy (netplay.cpp TakeState); DC_NETPLAY_MUTATE=keep_town_swing (twin) leaves each copy's.
 +int EdMoveCharaRotCount = 0;
 +
-@@ -658,1 +688,1
+@@ -658,1 +689,1
 - 144fd59f99a2f81f
 +    if (failed && !CoopQteAlwaysWin() && debug_mode == 0 && eb_key_count < key_count &&
-@@ -663,0 +694,1
+@@ -663,0 +695,1
 +        std::fprintf(stderr, "ebattle: a key missed: the duel lost, played by player %d, QTE always win off\n", CoopOptionPlayer()); // coop-settings
-@@ -680,1 +711,3
+@@ -680,1 +712,3
 - e44d62e0d4e46266
 +        eb_result = CoopQteAlwaysWin() ? 2 : (eb_cool_flag != 0) + 1;
 +        std::fprintf(stderr, "ebattle: the duel won (result %d), played by player %d, QTE always win %s\n", eb_result, CoopOptionPlayer(),
 +                     CoopQteAlwaysWin() ? "on" : "off"); // coop-settings
-@@ -805,1 +838,14
+@@ -805,1 +839,14
 - 9e92f992d5a37e62
 +    // Jep (co-op, coop-wr-ebprompt; week review 12-02, the 640-frame class): retail culls a duel's prompt outside the PS2's frame (x -32
 +    // to 640). The port's widened view shows the duel's bar to the window's edges (a full-width fill), so on a wider view the prompts
@@ -63,10 +65,10 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +        std::fprintf(stderr, "ebattle: test: a prompt at x %d past the frame, the view shows to %d: %s\n", x, shown, x > right ? "culled" : "drawn");
 +    }
 +    if (x < left - 0x20) {
-@@ -809,1 +855,1
+@@ -809,1 +856,1
 - c767f0dacd551b36
 +    if (x > right) {
-@@ -1382,12 +1428,9
+@@ -1382,12 +1429,9
 - b2d4daa80725fde0
 - 8547bc4c93f81638
 - e3b0c44298fc1c14
@@ -88,7 +90,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +    int keep_distance;
 +    int turned;
 +};
-@@ -1395,2 +1438,62
+@@ -1395,2 +1439,62
 - 3a639845611a6e24
 - db418c7c4daa34b2
 +void EdCameraWalls(CCameraFollow *camera, CEditGround *ground, int shallow, int fishing, int turn_at_once, EdCameraWallInfo *info) {
@@ -153,10 +155,10 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +
 +    if (fishing != 0) {
 ~1698 9539ab085f7318bd|        |
-@@ -1398,1 +1501,1
+@@ -1398,1 +1502,1
 - 23f12f29426686e0
 ~1700 5e37e90164f51d05|        |
-@@ -1401,10 +1504,10
+@@ -1401,10 +1505,10
 - 0b6f5aa5e99beb30
 - 42c93cdb0b91b8c9
 - 4619fb9a22e89b24
@@ -177,14 +179,14 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1710 f940cdb7533cb7cf|        |
 ~1711 48db267220f49f3e|        |
 ~1712 22be4dc8ad626dc7|        |
-@@ -1412,3 +1515,3
+@@ -1412,3 +1516,3
 - eece11b8eb4eb82b
 - cc7e8229d47e1dbf
 - 28d86778615f6af4
 ~1714 a5cb8331f5c3eed7|        |
 ~1715 2e3303e0bd27485b|            |
 +        }
-@@ -1416,7 +1519,2
+@@ -1416,7 +1520,2
 - 9cb03f19cdd05d74
 - 5b056d1b003fbb4b
 - 59355f2cdbe4d2ad
@@ -194,7 +196,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 - 34743f0f1fcc356c
 ~1718 368fb36d4639b0af|        |
 ~1719 1f9114db51a1f0ec|            |
-@@ -1426,6 +1524,9
+@@ -1426,6 +1525,9
 - c5e9ef5e9d8d4d94
 - d12ed6663f4139fb
 - e3b0c44298fc1c14
@@ -210,7 +212,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1729 5729788baf744d90|    |
 ~1730 4ca87fb5e8a3ac50|    |
 +    wall_hit = CheckHit(walls, wall_count, origin, left_end, hit, 1, 0);
-@@ -1433,7 +1534,3
+@@ -1433,7 +1535,3
 - 6370ddbbb9b11851
 - fa6917b299cd2f4e
 - 7936f3a9b66b6ddc
@@ -221,7 +223,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1733 0950590f3a9a3d5d|    |
 +        normal = walls[wall_hit].normal;
 ~1735 da8c932a03373491|        |
-@@ -1441,7 +1538,4
+@@ -1441,7 +1539,4
 - a713794639b81cc7
 - f7b78687c5b21a71
 - b7a84fcf220678e9
@@ -233,9 +235,9 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1738 59ae772a69bb71a0|            |
 ~1739 07848158fd014341|        |
 ~1715 2e3303e0bd27485b|            |
-@@ -1448,0 +1543,1
+@@ -1448,0 +1544,1
 +    }
-@@ -1450,8 +1545,7
+@@ -1450,8 +1546,7
 - 3c2afafaebb8209e
 - 2cce97a177eeb349
 - e3b0c44298fc1c14
@@ -251,7 +253,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1748 51d018fbd0e6f8e2|    |
 ~1749 516921a6841b36d2|    |
 ~1750 6968e7e0ef8ca524|    |
-@@ -1459,5 +1553,3
+@@ -1459,5 +1554,3
 - 7830713473f7c000
 - 86afdf70a95436e8
 - 77885ad5ce27a0ac
@@ -260,14 +262,14 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1733 0950590f3a9a3d5d|    |
 +        normal = walls[wall_hit].normal;
 ~1735 da8c932a03373491|        |
-@@ -1465,2 +1557,4
+@@ -1465,2 +1558,4
 - 28677b4ec942c5eb
 - c6aa1724666d01c6
 ~1756 8b2e7b38faa459aa|        |
 ~1757 58fc4f978d95bb2b|            |
 ~1739 07848158fd014341|        |
 ~1719 1f9114db51a1f0ec|            |
-@@ -1468,8 +1562,1
+@@ -1468,8 +1563,1
 - e6bc250a9932edad
 - fd10e2041ec0f9cc
 - d3c192daec0c0f11
@@ -277,20 +279,20 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 - f32d794942e860e0
 - cc46245308289e33
 +    }
-@@ -1477,3 +1564,3
+@@ -1477,3 +1565,3
 - cefe37370da2d6b9
 - f493cc82fb0b64c8
 - 2a44168318e224e1
 ~1763 2e4dce83860c74ed|    |
 ~1764 d062c224e41ecfce|        |
 +        last = -1;
-@@ -1481,3 +1568,2
+@@ -1481,3 +1569,2
 - 9f4fa4f2c59b3707
 - 716bc445d18432e4
 - 2a44168318e224e1
 +        for (i = 0; i < hits; i++) {
 ~1768 d66bfc71e3a3775c|            |
-@@ -1485,7 +1571,3
+@@ -1485,7 +1572,3
 - 22bb982920c0ca40
 - 86e595030853a17d
 - 4da6fe8abb40366a
@@ -301,7 +303,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1770 4e2de00e5f782984|            |
 +                break;
 +            }
-@@ -1493,6 +1575,1
+@@ -1493,6 +1576,1
 - f7b78687c5b21a71
 - b7a84fcf220678e9
 - b622dc34829ecd82
@@ -309,7 +311,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 - 7826f252fa829361
 - 975badc9e2332c84
 +            last = i;
-@@ -1500,13 +1576,0
+@@ -1500,13 +1578,0
 - 28d86778615f6af4
 - e3b0c44298fc1c14
 - 1440f58ae3d2dbe3
@@ -323,7 +325,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 - 9fd3b20aceb508fb
 - 1a7612e3b08fa9b7
 - 28d86778615f6af4
-@@ -1514,5 +1578,3
+@@ -1514,5 +1579,3
 - 67b19da074d42061
 - 2f7ab80844472790
 - c022d7223736cc95
@@ -332,7 +334,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1777 e19e0cd40bf00f8f|        |
 ~1778 c4ddef0655b688f0|            |
 ~1779 c3df885c9d8397a9|            |
-@@ -1520,10 +1582,3
+@@ -1520,10 +1583,3
 - 228789b9b949f169
 - 7ca869bd226a9cf9
 - d625d7ab43bcf189
@@ -346,7 +348,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1781 bd8100739c4edba6|            |
 ~1782 92c6e4f22aab7941|                |
 +                    away = DistVector(eye_pos, hit_point[last + 1]);
-@@ -1531,2 +1586,12
+@@ -1531,2 +1587,12
 - 5829d48c3b97c4dd
 - 4548e363674f2e2a
 ~1785 132a9dbba9f4576b|                    |
@@ -361,32 +363,32 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +            }
 +        } else {
 ~1796 a9a59ac933690748|            |
-@@ -1534,2 +1599,3
+@@ -1534,2 +1600,3
 - 1b9a9af5ae119bb8
 - 613c6733946f96b4
 ~1798 2dc7a49290e89b0a|            |
 ~1799 3e78ed368df0fae0|                |
 =1778 c4ddef0655b688f0
-@@ -1540,1 +1606,4
+@@ -1540,1 +1607,4
 - 94417334372e1555
 ~1805 a469f92e2e48f223|    |
 ~1806 905ac66842e6575d|    |
 ~1807 ae979b0805b8cfee|    |
 +    floor_poly = CheckHitVertical(walls, wall_count, behind, -100.0f, hit, 0);
-@@ -1542,3 +1611,2
+@@ -1542,3 +1612,2
 - 29954903128ba6a8
 - 54c263af43b2ee92
 - 28d86778615f6af4
 ~1810 5b3b4443aff2834c|    |
 ~1811 270bc0ca11c37926|        |
-@@ -1546,3 +1614,3
+@@ -1546,3 +1615,3
 - 3253a6f237be6bd7
 - 7d5800d82d603582
 - 7795ea0437c9cb6e
 ~1813 fc4a9973b332ab60|        |
 ~1814 8c982cc1babd1e43|            |
 ~1815 5d492503520c44b8|            |
-@@ -1552,42 +1620,1
+@@ -1552,42 +1621,1
 - 62fecea2bf5806e2
 - 5182a2b3eddf85f7
 - 28d86778615f6af4
@@ -430,7 +432,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 - e3b0c44298fc1c14
 - 8d7a1009504ebfe3
 ~1819 1dc53c3c1b1a8f95|    |
-@@ -1595,3 +1622,4
+@@ -1595,3 +1623,4
 - 0bd9a64447c4de49
 - 4b5811b64e1033d4
 - 28d86778615f6af4
@@ -438,7 +440,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 =1285 bd165ec3574bac40
 ~1823 56f2dc14cefd8514|        |
 +        info->turned = 1;
-@@ -1599,5 +1627,4
+@@ -1599,5 +1628,4
 - 966331e5888f3d4e
 - 10b53ea6bfd500d0
 - b393e2a730b451f5
@@ -448,7 +450,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +        if (turn_at_once != 0) {
 =1824 0874bd264f2b9913
 =1825 d70d6cd1458c3ab5
-@@ -1605,4 +1632,3
+@@ -1605,4 +1633,3
 - e50eac8ab955f0f4
 - ecaa8033b975cd1c
 - d625d7ab43bcf189
@@ -456,11 +458,11 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 =1827 fdbddaa0dbe6dd13
 =1828 b12841c59fda5dc4
 +            }
-@@ -1610,2 +1636,1
+@@ -1610,2 +1637,1
 - cfff74d50fee67bc
 - dc433b7b0670909c
 =1831 db3aa4ea80d0e24b
-@@ -1615,26 +1640,4
+@@ -1615,26 +1641,4
 - 2746abb3e063c2a9
 - d9110247c4166a84
 - 53a27be6d141cafe
@@ -491,19 +493,19 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +    info->right_clear = right_clear;
 +    info->keep_distance = keep_distance;
 +}
-@@ -1642,1 +1645,5
+@@ -1642,1 +1646,5
 - 3364057ba1e91c0f
 +// coop-herswing (Jep 11-13, P2-like-P1): EdMoveChara's swing of the camera round behind its character, split out so player 2's
 +// camera runs the same code on her own count. Held, the button sets the count to 30; while it runs, the camera turns 0.1 a
 +// step toward behind the character (facing less half a turn), never into a wall beside the eye, and stops once there.
 +void EdCameraSwingBehind(CCameraFollow *camera, float facing, int pressed, int left_clear, int right_clear, int *count) {
 +    int &rot_count = *count;
-@@ -1644,2 +1651,2
+@@ -1644,2 +1652,2
 - 3bda3c687fcc0e69
 - 75d7526158992281
 +    if (pressed != 0) {
 ~1958 b9bb62316ecec1b4|        |
-@@ -1648,69 +1655,3
+@@ -1648,69 +1656,3
 - 15a49730ee512a3b
 - e09bbfcd7eabb28c
 - b18c60b36535a7cf
@@ -576,7 +578,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1961 b3592980241d0ab7|    |
 +        float behind_angle = facing - std::numbers::pi;
 ~1963 38d9c7af57ef3ebc|        |
-@@ -1718,2 +1659,5
+@@ -1718,2 +1660,5
 - 368fb36d4639b0af
 - 1f9114db51a1f0ec
 ~1965 affbed303d080ed1|        |
@@ -584,7 +586,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1967 acac4ce15939498c|                |
 +            } else {
 +                rot_count = 0;
-@@ -1723,18 +1667,5
+@@ -1723,18 +1668,5
 - 046ba108e8fff0a1
 - e1db0bc8f3877c3b
 - 1fa9c37569792042
@@ -608,7 +610,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 ~1975 0360c3134fc8c620|                |
 +            } else {
 +                rot_count = 0;
-@@ -1744,17 +1675,2
+@@ -1744,17 +1676,2
 - ba2e7c9942e47e68
 - c38eb0f70eb631a5
 - 8a53632aeb3d91aa
@@ -628,19 +630,19 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 - 86afdf70a95436e8
 ~1981 3c66d4e1a36bc34c|        |
 +            rot_count = 0;
-@@ -1761,0 +1678,1
+@@ -1761,0 +1679,1
 +    }
-@@ -1763,3 +1680,1
+@@ -1763,3 +1681,1
 - 2e4dce83860c74ed
 - d062c224e41ecfce
 - 030b4a2751fd97f8
 +    rot_count--;
-@@ -1767,2 +1682,2
+@@ -1767,2 +1683,2
 - ac5e40749d331dc6
 - d66bfc71e3a3775c
 ~1988 47ee7330dc53b8e8|    |
 +}
-@@ -1770,3 +1685,7
+@@ -1770,3 +1686,7
 - 4e2de00e5f782984
 - b9d8d04521689979
 - 0bf0a088a649c22d
@@ -651,7 +653,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +    float float_weight;
 +    float hook_weight;
 +};
-@@ -1774,2 +1693,5
+@@ -1774,2 +1694,5
 - 573ee02e66f64f97
 - 86afdf70a95436e8
 +namespace {
@@ -659,7 +661,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +int fishing_st_cnt = 0;
 +int fishing_wait_cnt = 0;
 +} // namespace
-@@ -1777,3 +1699,4
+@@ -1777,3 +1700,4
 - e19e0cd40bf00f8f
 - c4ddef0655b688f0
 - c3df885c9d8397a9
@@ -667,13 +669,13 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +    float float_weight = -1.0f;
 +    float hook_weight = -1.0f;
 +    int   follow_line = 0;
-@@ -1781,3 +1704,2
+@@ -1781,3 +1705,2
 - bd8100739c4edba6
 - 92c6e4f22aab7941
 - c569ee03d85e15e1
 =1542 29954903128ba6a8
 =2081 a2af57655bc976a6
-@@ -1785,301 +1707,3
+@@ -1785,301 +1708,16
 - 132a9dbba9f4576b
 - 0bd279ec4f174f0e
 - add317e244bafa97
@@ -978,118 +980,120 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 =2083 c7e002df830171d5
 =2084 58e3442606652fe9
 +        }
-@@ -2095,2 +1718,0
+@@ -2095,2 +1737,0
 - d6b30cf665b112cf
 - cc728e9db83a6f1a
-@@ -2103,2 +1725,2
+@@ -2103,2 +1743,2
 - 9100f73049e56003
 - 566915542899abea
 +                fishing_wait_cnt = 0;
 +                fishing_st_cnt = 0;
-@@ -2107,1 +1729,1
+@@ -2107,1 +1747,1
 - 58d8b2b0068b1b09
 +                if (fishing_st_cnt > 120) {
-@@ -2115,1 +1737,1
+@@ -2115,1 +1755,1
 - 1c7a69331bad6221
 +                    fishing_st_cnt = 0;
-@@ -2137,1 +1759,1
+@@ -2137,1 +1777,1
 - 566915542899abea
 +                fishing_st_cnt = 0;
-@@ -2142,1 +1764,1
+@@ -2142,1 +1782,1
 - 5fbd5a7a8c6e20fe
 +                if (fishing_st_cnt == 90) {
-@@ -2149,2 +1771,2
+@@ -2149,2 +1789,2
 - 1c7a69331bad6221
 - 87772e3c1d4ca465
 +                    fishing_st_cnt = 0;
 +                    fishing_wait_cnt = 0;
-@@ -2158,1 +1780,1
+@@ -2158,1 +1798,1
 - 81be2b901d693cd1
 +                if (fishing_wait_cnt < 600) {
-@@ -2160,1 +1782,1
+@@ -2160,1 +1800,1
 - 88c96fddb012ccc7
 +                } else if (fishing_wait_cnt < 1200) {
-@@ -2163,1 +1785,1
+@@ -2163,1 +1803,1
 - e0bbaad729000d53
 +                    if (fishing_wait_cnt == 1200) {
-@@ -2167,1 +1789,1
+@@ -2167,1 +1807,1
 - 5d4848bbfc6af810
 +                    if (fishing_wait_cnt > 1250 && chara->motion_state == 3) {
-@@ -2169,1 +1791,1
+@@ -2169,1 +1809,1
 - 7a985bf640762628
 +                        fishing_wait_cnt = 0;
-@@ -2178,1 +1800,1
+@@ -2178,1 +1818,1
 - 87772e3c1d4ca465
 +                    fishing_wait_cnt = 0;
-@@ -2182,1 +1804,1
+@@ -2182,1 +1822,1
 - abae1928c2ade08b
 +                if (EdPadDown(0x40, 0xFFFF) != 0 || (fishing_st_cnt > 30 && FishingCheckUkiHook() != 0)) {
-@@ -2185,1 +1807,1
+@@ -2185,1 +1825,1
 - 1c7a69331bad6221
 +                    fishing_st_cnt = 0;
-@@ -2196,1 +1818,1
+@@ -2196,1 +1836,1
 - 807817caa9fe6350
 +                fishing_wait_cnt++;
-@@ -2201,1 +1823,1
+@@ -2201,1 +1841,1
 - ee0426e2aebeac5e
 +                if (fishing_st_cnt == 40) {
-@@ -2213,1 +1835,1
+@@ -2213,1 +1853,1
 - 87772e3c1d4ca465
 +                    fishing_wait_cnt = 0;
-@@ -2216,2 +1838,2
+@@ -2216,2 +1856,2
 - 98aa8a2aa1fd0891
 - f502bbb4a9b4b548
 +                if (fishing_st_cnt > 30) {
 +                    float_weight = 0.02f * static_cast<float>(fishing_st_cnt - 30);
-@@ -2230,2 +1852,2
+@@ -2230,2 +1870,2
 - 1c7a69331bad6221
 - 87772e3c1d4ca465
 +                    fishing_st_cnt = 0;
 +                    fishing_wait_cnt = 0;
-@@ -2237,1 +1859,1
+@@ -2237,1 +1877,1
 - 1c7a69331bad6221
 +                    fishing_st_cnt = 0;
-@@ -2265,1 +1887,1
+@@ -2265,1 +1905,1
 - 87772e3c1d4ca465
 +                    fishing_wait_cnt = 0;
-@@ -2272,1 +1894,1
+@@ -2272,1 +1912,1
 - 1c7a69331bad6221
 +                    fishing_st_cnt = 0;
-@@ -2286,1 +1908,1
+@@ -2286,1 +1926,1
 - 04ebcece51ec3ea5
 +                        fishing_st_cnt = 0;
-@@ -2304,1 +1926,1
+@@ -2304,1 +1944,1
 - 86cf0c59818e18c8
 +                if (fishing_st_cnt > 120 && ReadBGSync() == 0) {
-@@ -2331,1 +1953,1
+@@ -2331,1 +1971,1
 - bfd8e9f3410b82d1
 +                fishing_bgm_vol = SndGetBgmVol();
-@@ -2340,1 +1962,1
+@@ -2340,1 +1980,1
 - 87772e3c1d4ca465
 +                    fishing_wait_cnt = 0;
-@@ -2343,2 +1965,2
+@@ -2343,2 +1983,2
 - 33aca0cffc627f26
 - 1f2a696f69ba858b
 +                if (fishing_st_cnt > 40) {
 +                    float_weight = 0.02f * static_cast<float>(fishing_st_cnt - 40);
-@@ -2402,1 +2024,1
+@@ -2386,0 +1,1
++                                coop::MesWindow(&EditMes1, coop::MesStep::Made); // coop-pal: the catch window, each copy's language
+@@ -2402,1 +2042,1
 - a7cf330ae2d7d95d
 +                            SndBgmFadeIn(60, fishing_bgm_vol, 0);
-@@ -2406,1 +2028,1
+@@ -2406,1 +2046,1
 - 29db510328cd37ca
 +                            fishing_st_cnt = 0;
-@@ -2421,1 +2043,1
+@@ -2421,1 +2061,1
 - 7da0783f2035e3c8
 +                if (fishing_st_cnt == 120) {
-@@ -2449,1 +2071,1
+@@ -2449,1 +2089,1
 - de4445b5ce8e3503
 +        fishing_st_cnt++;
-@@ -2454,1 +2076,3
+@@ -2454,1 +2094,3
 - 63d2a1efd20f77d7
 +    out->float_weight = float_weight;
 +    out->hook_weight = hook_weight;
 +}
-@@ -2456,11 +2080,3
+@@ -2456,11 +2098,3
 - fa60985dfb9aa282
 - e049f041bd9face2
 - 28d86778615f6af4
@@ -1104,10 +1108,10 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +void EdFishingLineStep(CCharacter *chara, const EdFishingWeights &weights) {
 +    const float float_weight = weights.float_weight;
 +    const float hook_weight = weights.hook_weight;
-@@ -2493,0 +2110,2
+@@ -2493,0 +2128,2
 +            CoopFishBodyLine(chara, rod, float_pos, hook_pos); // coop-xiaofish: the rod in the fisher's own member's hand
 +
-@@ -2551,0 +2170,493
+@@ -2551,0 +2188,493
 +}
 +
 +void EdFishingStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context) {
@@ -1601,7 +1605,7 @@ to 2218c7681ba8bf0ab7a456d4475504ab3251aa6f
 +    }
 +
 +    EdFishingLineStep(chara, fishing_weights); // coop-eventslots
-@@ -2626,0 +2738,65
+@@ -2626,0 +2756,65
 +// root1 step 10: EdMoveChara's third-person walk for one walker (the game's player's, and every town walker's, players 2-6): the step from
 +// its stick (move_x, move_z: turned by its camera) at the town's pace by its tuning, slowed by the lean of the floor it landed on last
 +// (landed, normal: its last move check's, the floor's sceVu0FVECTOR), and the motion for the stick (1 the run past 0.85 unless fishing, else 2 the walk, its speed

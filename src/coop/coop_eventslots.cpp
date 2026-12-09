@@ -60,6 +60,7 @@
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_mestext.hpp" // coop-pal: MesWindowNeutralSum
 
 using namespace coop;
 
@@ -475,7 +476,13 @@ std::uint32_t FishingSum(int k) {
     const auto add = [&](const void *at, std::size_t bytes) { sum.Placed(at, bytes); };
 
     sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad), sum.Add(f.holds);
-    add(f.window, sizeof f.window);
+    // coop-pal: on data with several languages the window's text, its layout and reveal are each copy's own language's (coop_mestext):
+    // its neutral part alone (MesWindowNeutralSum). DC_COOP_MUTATE=mes_window_shared (twin): the window whole, as before.
+    if (coop::MesLanguagesMany() && !Mutated("mes_window_shared")) {
+        sum.Add(coop::MesWindowNeutralSum(f.window));
+    } else {
+        add(f.window, sizeof f.window);
+    }
     if (Mutated("fish_float_frame_summed")) {
         add(f.set, sizeof f.set);
         return sum.value;

@@ -8,3 +8,8 @@
 #ifndef DCO_DATA_MODELS_SHA256   // (l-launcher-release builds it with its own stand-in's)
 #define DCO_DATA_MODELS_SHA256 "B6EEDB274F09699142C73D97D4AE6F4267127B2AA8303622B18DBAA1CFB96D59"
 #endif
+// coop-pal (phase 0): the retail PAL disc (SCES-50295 v1.01; dcdata names it with recipe 0125), the second row of the table.
+#define DCO_DATA_RELEASE_PAL "PAL 1.01 (SCES-50295)"
+#ifndef DCO_DATA_MODELS_SHA256_PAL
+#define DCO_DATA_MODELS_SHA256_PAL "5FE0C2FB7486B3F6E8A666674C319F5BDFFD73017117AA878EC1524F9EB3E054"
+#endif

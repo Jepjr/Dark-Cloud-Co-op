@@ -180,3 +180,7 @@ short *CoopDialogueLine(const ClsMes *mes, int line, short *text) {
 
     return const_cast<short *>(logged(swapped.changed ? swapped.text.data() : text));
 }
+
+void CoopDialogueForget() {
+    g_lines.clear();
+}

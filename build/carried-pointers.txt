@@ -28,3 +28,4 @@ coop_townmenu.cpp:g_owns Own.alloc                   # never carried: "town paus
 coop_townmenu.cpp:g_owns Own.buffer                  # never carried, as alloc
 coop_useprompt.cpp:g_prompts Prompt.note[]           # text
 coop_useprompt.cpp:g_prompts Text.line[]             # text: the prompt's lines
+coop_mestext.cpp:g_regions Region.path[]  # text: the loaded message file's path (no address)

@@ -80,11 +80,58 @@ std::string FirstLine(const std::string &text) {
     return line;
 }
 
+// coop-pal (Jep 12-09: French house names read "Maison de " with the name missing): a message with its control tags kept (DecodeMesFromBuffer
+// strips them), and a character's name tag ("{name 1}", the game fills in the save's name for that character) made the one byte kNameMark + the
+// character's number, for ForOthers to write; any other tag goes. English words the owner's house "My House" and has no tag.
+constexpr char kNameMark = '';
+
+std::string FirstLineWithNames(short *buffer, int mes_no) {
+    short *saved = dc::game::CommonMenuMes3.buff;
+
+    dc::game::CommonMenuMes3.buff = buffer;
+
+    const short *codes = dc::game::CommonMenuMes3.GetTextLineDataTop(mes_no);
+
+    dc::game::CommonMenuMes3.buff = saved;
+    if (codes == nullptr) {
+        return {};
+    }
+
+    const std::string raw = FirstLine(dc::text::GameTextDecode(codes));
+    std::string       out;
+
+    for (std::size_t at = 0; at < raw.size(); at++) {
+        if (raw[at] != '{' || (at + 1 < raw.size() && raw[at + 1] == '{')) {
+            out += raw[at];
+            at += raw[at] == '{' ? 1 : 0;
+            continue;
+        }
+
+        const std::size_t end = raw.find('}', at);
+
+        if (end == std::string::npos) {
+            break;
+        }
+
+        int who = 0;
+
+        if (std::sscanf(raw.c_str() + at, "{name %d}", &who) == 1 && who >= 1 && who <= 9) {
+            out += kNameMark;
+            out += (char) ('0' + who);
+        }
+        at = end;
+    }
+    while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+    }
+    return out;
+}
+
 // The Georama's name for a town's building part: its message in atrames.bin, the first line.
 std::string GeoramaPartName(short *georama, int town, int part) {
     const EDIT_PARTS_ATRA *atra = GetEditAtraPartsData(town, part);
 
-    return atra != nullptr ? FirstLine(dc::battlemenu::detail::DecodeMesFromBuffer(georama, 1000 + 200 * town + atra->msg_no)) : std::string();
+    return atra != nullptr ? FirstLineWithNames(georama, 1000 + 200 * town + atra->msg_no) : std::string();
 }
 
 // coop-loadbase: a data file read whole into a buffer of its size (whole 2048-byte sectors and one more, as the town's mapinfo.cfg
@@ -243,21 +290,45 @@ const std::vector<HouseName> &Houses() {
 // for its own player ("My House", the Georama's part name) means nothing to the others: "<the save's name for Toan>'s House".
 // DC_COOP_MUTATE=house_my_kept (twin): "My House", as before.
 std::string ForOthers(const std::string &name) {
-    if (name.rfind("My ", 0) != 0 || Mutated("house_my_kept") || SaveData == nullptr) {
+    if (Mutated("house_my_kept") || SaveData == nullptr) {
         return name;
     }
-    // The save's name for Toan, in the name entry's letters (battle_globals: from code 162, A to Z, then a to z; ten at most, 0 ends it),
-    // not message text (GameTextDecode read past its end).
-    const s16  *codes = SaveData->GetCharaName(0);
-    std::string toan;
 
-    for (int i = 0; codes != nullptr && i < 10 && codes[i] != 0; i++) {
-        const int c = codes[i];
+    // The save's name for a character, in the name entry's letters (battle_globals: from code 162, A to Z, then a to z; ten at most, 0 ends it),
+    // not message text (GameTextDecode read past its end); empty when the save has none.
+    const auto saved = [](int character) {
+        const s16  *codes = SaveData->GetCharaName(character);
+        std::string text;
 
-        toan += c >= 162 && c < 188 ? (char) ('A' + (c - 162)) : c >= 188 && c < 214 ? (char) ('a' + (c - 188)) : '?';
+        for (int i = 0; codes != nullptr && i < 10 && codes[i] != 0; i++) {
+            const int c = codes[i];
+
+            text += c >= 162 && c < 188 ? (char) ('A' + (c - 162)) : c >= 188 && c < 214 ? (char) ('a' + (c - 188)) : '?';
+        }
+        return text;
+    };
+
+    if (name.rfind("My ", 0) == 0) {
+        const std::string toan = saved(0);
+
+        return (toan.empty() ? std::string("Toan") : toan) + "'s " + name.substr(3);
     }
 
-    return (toan.empty() ? std::string("Toan") : toan) + "'s " + name.substr(3);
+    // coop-pal: a name tag the language's own words keep ("Maison de {name 1}"): that character's name in the save
+    std::string out;
+
+    for (std::size_t at = 0; at < name.size(); at++) {
+        if (name[at] != kNameMark || at + 1 >= name.size()) {
+            out += name[at];
+            continue;
+        }
+
+        const int         who = name[++at] - '1';
+        const std::string text = saved(who);
+
+        out += text.empty() ? std::string(who == 0 ? "Toan" : "") : text;
+    }
+    return out;
 }
 
 const char *RoomName(int room) {
