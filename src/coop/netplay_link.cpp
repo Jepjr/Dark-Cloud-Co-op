@@ -43,6 +43,14 @@ struct SilentZone {
 static SilentZone g_silent_zone;
 COOP_LOCAL(g_silent_zone, "this copy's link: the zone its link went down in by a silence (coop-blipcatchup)");
 
+// Whether this copy's coming link is a merge back from a silence in the zone its link went down in (read alone: SilentMergeQuiet forgets it).
+static bool SilentBackInPlace() {
+    SilentZone here;
+
+    CoopWorldsHereZone(&here.mode, &here.map, &here.floor);
+    return g_silent_zone.mode >= 0 && here.mode == g_silent_zone.mode && here.map == g_silent_zone.map && here.floor == g_silent_zone.floor;
+}
+
 // Whether this coming link is a merge back from a silence in the zone it went down in (said once, and forgotten either way).
 static bool SilentMergeQuiet() {
     SilentZone here;
@@ -699,6 +707,14 @@ MergeSource MergeSourceWord(PeerIx px, const NetplayHello &mine) {
         return MergeSource{said.get(), host.link_stayer != 0};
     }
 
+    // coop-bliphitch (no hitches; merge-no-wait): a merge back from a silence in the zone the link went down in is no one's arrival: nobody
+    // moved, so the host stayed and the copy that was silent catches up in place by his state. It went by the arrival order (ThereBefore),
+    // which at a boot in one place is the race of the copies' first There words: player 2 numbered first, his copy took her 8 MB state set
+    // in one tick (an 80 ms apply, 70-85 ms ticks on the host's screen). DC_NETPLAY_MUTATE=blip_source_by_order (twin): by the order, as before.
+    if (g_link.player.host() && SilentBackInPlace() && StayerMergeOn(px) && !NetplayMutated("blip_source_by_order")) {
+        std::fprintf(stderr, "netplay: blip: the merge back from a silence in its zone goes by this copy's state (the host stayed), the other catches up\n");
+        return MergeSource{coop::kHost, true};
+    }
     const int stay = g_link.player.host() ? StayerNow(px) : (int) mine.stayer;
 
     if (stay == (int) LinkPeer(px).peer_hello.stayer || !StayerMergeOn(px)) {
