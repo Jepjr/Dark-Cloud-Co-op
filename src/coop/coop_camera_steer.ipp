@@ -8,7 +8,7 @@
 // loads its walkers' stairs motion on its first tick (StandBesideArrival). A joiner's body, loaded for a state set taken later in it, had none:
 // it walked the cave's way there, 7 to the side, on its own copy alone. DC_COOP_MUTATE=join_opening_no_stairs (twin): none, as before.
 void ArrivalSnapshotApplied() {
-    if (g_opening && CurBody().chara != nullptr && !CoopMutate("join_opening_no_stairs")) {
+    if (g_opening && CurBodyObject() != nullptr && !CoopMutate("join_opening_no_stairs")) {
         LoadArrival();
     }
 }
@@ -278,7 +278,7 @@ void PartnerCameraTick() {
 // there by 45 degrees each side, to the first angle whose line is clear 30 or more (the longest if none), at that clear
 // length up to the game's own 60 (MainCamera__4's at the floor's load), his height kept. Both copies alike (game state).
 void PartnerCameraClearStart(CCameraFollow *camera) {
-    if (CurBody().chara == nullptr || CurBody().chara->frame == nullptr || NowDngMap == nullptr) {
+    if (CurBodyObject() == nullptr || CurBody().chara->frame == nullptr || NowDngMap == nullptr) {
         return;
     }
     sceVu0FVECTOR rotation;

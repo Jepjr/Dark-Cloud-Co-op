@@ -244,11 +244,8 @@ bool Leak() {
 
 CCharacter *Body(int index) {
     // coop-six wave 1: every entry past the resident has its body in g_bodies (only slot 1's is loaded while two play).
-    if (index >= 1 && index < kMaxPlayers && g_bodies[index].chara != nullptr && g_bodies[index].loaded_chara >= 0) {
-        return g_bodies[index].chara;
-    }
-
-    return nullptr;
+    // (coop-ownobjsweep: by shared state, BodyObject; it read the copy's own object, so a swap exchanged a body on one copy alone)
+    return index >= 1 ? BodyObject(index) : nullptr;
 }
 
 // The body's own pointers that may point into the body itself: cloth (it starts at cloth_buf) and each motion set's
@@ -405,7 +402,7 @@ bool ActorPresent(int index) {
     }
 
     // coop-six wave 1: an entry plays when its body is up (only slot 1 has one while two play).
-    return index >= 1 && index < kMaxPlayers && Enabled() && g_bodies[index].chara != nullptr && g_bodies[index].loaded_chara >= 0;
+    return index >= 1 && index < kMaxPlayers && Enabled() && BodyLoaded(index); // (coop-ownobjsweep: shared state)
 }
 
 int ActorChara(int index) {

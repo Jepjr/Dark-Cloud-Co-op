@@ -108,7 +108,7 @@ void StandBesideArrival() {
     }
     ForestAfterTick(opening); // (coop-entrance9)
 
-    if (g_forest_tail.on && CurBody().chara != nullptr) { // (the forest's end, option A: her motion to its end, curving to her spot)
+    if (g_forest_tail.on && CurBodyObject() != nullptr) { // (the forest's end, option A: her motion to its end, curving to her spot)
         ForestTail &ft = g_forest_tail;
         const float u = ForestCurve(CurBody().chara);
 
@@ -175,7 +175,7 @@ void StandBesideArrival() {
     }
     // coop-entrance2, rule 2: Moon Sea's pad: the partner at its character's spot round it, standing, not drawn before its beam
     // (EntrancePartnerHidden); the lead is put at its own by MoonEntranceTick.
-    if (MoonEntrance() && CurBody().chara != nullptr) {
+    if (MoonEntrance() && CurBodyObject() != nullptr) {
         float yaw = 0.0f;
 
         if (MoonSpot(CurBody().loaded_chara, CurBody().pos, &yaw)) {
@@ -240,7 +240,7 @@ void StandBesideArrival() {
     }
     const EntranceSpot *own_spot = EntranceSpotFor(selectMapNo, 2);
     int                 own_motion = -1;
-    const bool          own = own_spot != nullptr && own_spot->own && CurBody().chara != nullptr &&
+    const bool          own = own_spot != nullptr && own_spot->own && CurBodyObject() != nullptr &&
                      (selectMapNo != 1 || CurBody().chara->GetMotionParam(100, &own_motion, nullptr, nullptr, nullptr) != nullptr);
     const int           lag = selectMapNo == 0 ? 20 // (the cave: v0.1.1's trail, round 6)
                                                                : std::max(1, std::abs(EntranceTogetherOffset(CurBody().loaded_chara) - EntranceTogetherOffset(EntranceLeadChara())));
@@ -761,7 +761,7 @@ void StandBesideArrival() {
     // (the forest's end, option A: the curve while the opening runs, and her motion carried past its end)
     // (round 7: the earlier walker walks on instead: Jep, "Xiao pushes Toan aside"; the curve below is round 6's, kept for reading
     // only: cand1112c: its switch removed, no row turned it on)
-    if (constexpr bool kForestCurve = false; kForestCurve && motion_way && shared_start >= 0 && CurBody().chara != nullptr) {
+    if (constexpr bool kForestCurve = false; kForestCurve && motion_way && shared_start >= 0 && CurBodyObject() != nullptr) {
         const float side[2] = {-own_spot->right * axis_x[0] + own_spot->along * axis_z[0], -own_spot->right * axis_x[1] + own_spot->along * axis_z[1]};
         // (round 6: inside the opening, by her own ticks into her stairs motion (kForestWalkTicks long): over its last
         // ForestCurveTicks, smooth; ForestCurve's motion time came only on its last ticks, probe curve80: 0.0 apart at tick 556)
@@ -807,7 +807,7 @@ void StandBesideArrival() {
         near_min = 1e9f;
         near_tick = overlap_tick = -1;
     }
-    if (opening && CurBody().chara != nullptr && CurBody().chara->frame != nullptr && CharaMain.frame != nullptr &&
+    if (opening && CurBodyObject() != nullptr && CurBody().chara->frame != nullptr && CharaMain.frame != nullptr &&
         CharaMain.frame->child != nullptr && CurBody().chara->frame->child != nullptr) {
         sceVu0FMATRIX his;
         sceVu0FMATRIX hers;

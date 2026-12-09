@@ -27,6 +27,10 @@ coop::MaybePlayer Resident(); // (ResidentPlayer as a player: nobody where it sa
 // a Toan story scene for it (CoopWorldsStoryTaker): then the game's player before it; the taker's own slot holds that player's member as a
 // body meanwhile (StoryTakeToan's swap), stepped and drawn as one.
 int ResidentSlotPlayer();
+// coop-ownobjsweep: the game's player by the roles, an actor swap's swapped player aside (ResidentPlayer() outside a swap), and the
+// player whose body slot holds no body by the roles (ResidentSlotPlayer() outside a swap): coop_core's BodyLoaded reads it.
+int RolesResidentPlayer();
+int NoBodySlotPlayer();
 // rolesslice (the transitions audit's G4): a per-player table booked by role (recipe 0043's, the use prompt's: entry 1 the game's player,
 // any other entry its body's slot) read beside a real player's number (the link's, a command's sender). Entry 1 is the game's player
 // (ResidentPlayer), whoever it is; that player's own entry then holds player 1's member (the role swap traded the two); every other entry

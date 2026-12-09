@@ -56,6 +56,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha); // coop_hud.cpp
 #include "coop/coop_party.hpp"
 #include "coop/coop_pause.hpp" // coop-pausewheel
 #include "coop/coop_player.hpp" // coop-p12sweep2: ResidentSlotPlayer
+#include "coop/coop_roles.hpp"  // coop-ownobjsweep: the rings follow the roles (COOP_ROLE_MOVER)
 #include "coop/coop_prompt.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_townmenu.hpp" // coop-townrings: his and her town menus and her pause
@@ -111,9 +112,30 @@ struct Wheel {
 // player (by player number - 1); players 3-6's stay closed until their pads reach the step (six-players.md wave 2).
 Wheel  g_wheels[kMaxPlayers];
 COOP_SHARED(g_wheels);
-// coop-six wave 1: the wheel of the body in scope (CurSlot(): slot 1, pad 2's, outside a BodyScope).
+// coop-ownobjsweep (the roles gap coop-ringanswer named, 12-09): ring slot 1 is the game's player's ring (its member the game's globals:
+// its life, its action, its live weapon, the game port's mask), and on a floor the game's player is not always player 1 (her floor's
+// opening joined, a group without him, a story role: RolesResidentPlayer). Slot 1 was player 1's there all the same: his agreed pad stepped
+// the globals' ring and hers was stepped by nobody on either copy (her slot is no body: StepElementRings' no_body). The ring slots are
+// the roles' entries now, as RoleEntryPlayer trades them: slot 1 the game's player's, the game's player's own slot player 1's, every other
+// slot its own player's. g_ring_roles is the game's player the slots are laid out for (summed and carried, so a state set brings slots and
+// layout together); RingsFollowRoles moves each player's ring, open or not, and its held buttons to its slot when the roles move (the
+// roles' mover, RolesTick, and each ring tick's look for what no hand-over runs: off a floor it is player 1's layout again).
+// DC_COOP_MUTATE=ring_roles_kept (twin): player 1's layout always, as before.
+coop::MaybePlayer g_ring_roles{}; // (nobody: player 1's layout)
+COOP_SHARED(g_ring_roles);
+
+// the player a ring slot holds with the slots laid out for the game's player roles, and back (its own inverse)
+coop::PlayerNum RingEntryTrade(coop::PlayerNum p, coop::MaybePlayer roles) {
+    if (roles.none() || roles == coop::kHost) {
+        return p;
+    }
+    return p == coop::kHost ? roles.get() : p == roles ? coop::kHost : p;
+}
+
+// coop-six wave 1: the wheel of the body in scope (CurSlot(): slot 1, pad 2's, outside a BodyScope). (coop-ownobjsweep: its player's ring
+// slot, RingEntryTrade: player 1's body while another is the game's player has the game's player's own slot)
 Wheel &CurWheel() {
-    return g_wheels[CurSlot()];
+    return g_wheels[RingEntryTrade(coop::BodyPlayerNo(), g_ring_roles).slot()];
 }
 long long g_town_let_go = -1; // coop-menucross: the link tick her town wheel last closed
 COOP_SHARED(g_town_let_go);
@@ -623,7 +645,15 @@ bool ApartWalkerBusy() {
 coop::PlayerNum SlotPlayer(coop::PlayerNum slot) {
     const coop::MaybePlayer self = slot.host() ? TownApartSelf() : coop::MaybePlayer{};
 
-    return self.has() ? self.get() : slot;
+    return self.has() ? self.get() : RingEntryTrade(slot, g_ring_roles); // (coop-ownobjsweep: the roles' entries)
+}
+
+// coop-ownobjsweep: the ring slot a player's ring is in (SlotPlayer's way back; apart in a town, the copy's own player's is slot 1)
+coop::PlayerNum PlayerRingSlot(coop::PlayerNum player) {
+    if (TownApartSelf() == player) {
+        return coop::kHost;
+    }
+    return RingEntryTrade(player, g_ring_roles);
 }
 
 // A ring slot's player's member in town (G2 round 3, Jep 11-30; same rules for players 1-6): the members' word for that player, else
@@ -824,14 +854,14 @@ void CloseWheelForPause(coop::MaybePlayer player) {
     if (Mutated("pausewheel")) {
         return;
     }
-    if (player == coop::kHost && g_wheels[0].open) {
+    if (player.has() && PlayerRingSlot(player.get()).host() && g_wheels[0].open) { // (coop-ownobjsweep: the game's player's ring, slot 1)
         Wheel &w = g_wheels[0];
 
-        LogClose(w, coop::kHost, "paused");
+        LogClose(w, player.get(), "paused");
         w.open = false;
         w.turn = 0;
         w.mask = w.held; // what is still held stays the ring's until let go
-    } else if (player.joiner() && (player == coop::PlayerNum{2} || !Mutated("wheel_two_only"))) { // sixlint: the twin's players 3-6
+    } else if (player.joiner() && !PlayerRingSlot(player.get()).host() && (player == coop::PlayerNum{2} || !Mutated("wheel_two_only"))) { // sixlint: the twin's players 3-6
         // coop-samerules (wave 6's note: player 2's branch left a town ring open, players 3-6's closed any): one path for players 2-6, each its
         // own ring. (This pause is a floor's, OnFloor: no ring there is a town ring, so player 2's extra "not a town ring" never held.)
         BodyScope body(player.get().slot());
@@ -847,9 +877,14 @@ void CloseWheelForPause(coop::MaybePlayer player) {
 // crashed). Linked and together on a floor, his Select opens this ring instead: the same ring as hers, round Toan, drawn
 // on his copy alone, while the world and she go on. His buttons go to the ring (PlayerWheelMask), his stick still walks.
 // A pick changes his member at once (PromptChangePlayer); the partner's member asks her (AskSwap).
+// coop-ownobjsweep: the player whose ring is slot 1 (the game's player's, on a floor; this copy's own apart in a town): its pad steps it.
+coop::PlayerNum GameRingPlayer() {
+    return SlotPlayer(coop::kHost);
+}
+
 bool StepPlayerWheel(const InputPadState &pad) {
     Wheel        &w = g_wheels[0];
-    SoundOwner    sound(1); // coop-menuse
+    SoundOwner    sound(SlotPlayer(coop::kHost)); // coop-menuse (coop-ownobjsweep: the game's player's, slot 1's)
     std::uint16_t pressed = pad.buttons & ~w.held;
     const bool    stale = w.stepped < NetplayLinkTick() - 1;
 
@@ -862,8 +897,8 @@ bool StepPlayerWheel(const InputPadState &pad) {
     }
 
     if (!w.open) {
-        if (((pressed & kInputSelect) != 0 || DownOpens(pressed, pad, coop::kHost)) && OwnWheels() && CoopPlainPlay() && CoopPartyOpen(UserStatus) >= 2 &&
-            UserStatus->hp[UserStatus->cur_chara] > 0 && BtActStatus.action_on == 0 && !InputInWindow(coop::kHost)) { // (coop-dpadmenus: one rule)
+        if (((pressed & kInputSelect) != 0 || DownOpens(pressed, pad, SlotPlayer(coop::kHost))) && OwnWheels() && CoopPlainPlay() && CoopPartyOpen(UserStatus) >= 2 &&
+            UserStatus->hp[UserStatus->cur_chara] > 0 && BtActStatus.action_on == 0 && !InputInWindow(SlotPlayer(coop::kHost))) { // (coop-dpadmenus: one rule)
             OpenPlayer();
         } else if ((pressed & kInputSelect) != 0) {
             std::fprintf(stderr, "coop-wheel: player 1's Select opens no ring (own wheels %d, task %d, his menu %d, party %d, life %d, action %d, paused %d) at link tick %lld\n",
@@ -1013,10 +1048,11 @@ void TestWeaponElementsOf(const char *spec) {
     const coop::PlayerNum    player = seat.get();
     std::optional<BodyScope> body; // (coop-six6: players 3-6's member is their body's)
 
-    if (player.joiner()) { // (every joiner's member its body's, in its scope; coop-onepath S5: player 2's read outside any)
-        body.emplace(player.slot());
+    if (player.joiner() && player != coop::Resident()) { // (every joiner's member its body's, in its scope; coop-onepath S5: player 2's read outside any;
+        body.emplace(player.slot());                       // coop-ownobjsweep: the game's player's the globals', no body)
     }
-    WEAPON_HAVE *weapon = EquippedOf(RingMember(player)); // (coop-townrings: in town too)
+    const int    member = RingMember(PlayerRingSlot(player)); // (coop-ownobjsweep: RingMember reads a ring slot)
+    WEAPON_HAVE *weapon = EquippedOf(member); // (coop-townrings: in town too)
 
     if (weapon == nullptr) {
         std::fprintf(stderr, "coop-wheel: test: player %d has no weapon for the element stones\n", player.n());
@@ -1032,7 +1068,7 @@ void TestWeaponElementsOf(const char *spec) {
         SetWeaponAttachStatus(NowWeaponHave); // his live weapon rebuilt from it, as the game does after a weapon change (his picker reads it)
     }
     std::fprintf(stderr, "coop-wheel: test: player %d's weapon (item %d) has element stones %d,%d,%d,%d,%d, element %d (member %d, %s status)\n", player.n(),
-                 (int) weapon->item_no, e[0], e[1], e[2], e[3], e[4], (int) weapon->best_elem, RingMember(player), UserStatus != nullptr ? "floor" : "save");
+                 (int) weapon->item_no, e[0], e[1], e[2], e[3], e[4], (int) weapon->best_elem, member, UserStatus != nullptr ? "floor" : "save");
 }
 
 // coop-six6 (wave 6 item 2): the body in scope's ring, the partner body's (player 2) as before or players 3-6's own (each its own Wheel,
@@ -1132,6 +1168,38 @@ namespace {
 std::uint16_t g_ring_held[kMaxPlayers]; // the agreed buttons each player's element ring last saw (presses are what is new)
 COOP_SHARED(g_ring_held);
 
+// coop-ownobjsweep: each player's ring and held buttons to its slot for the game's player roles (g_ring_roles above). Every copy alike:
+// the roles and the slots are the lockstep's; a state set brings the layout it was taken with, so a look after its apply moves nothing.
+void RingsFollowRoles(int game_player, const char *why) { // (game_player: ResidentPlayer's int, 0 off a floor; typed with it, item 10)
+    const coop::MaybePlayer roles{game_player > 1 ? game_player : 0}; // (nobody: player 1's layout, one name for it)
+
+    if (roles == g_ring_roles || Mutated("ring_roles_kept")) {
+        return;
+    }
+    Wheel         wheels[kMaxPlayers];
+    std::uint16_t held[kMaxPlayers];
+
+    std::copy(std::begin(g_wheels), std::end(g_wheels), wheels);
+    std::copy(std::begin(g_ring_held), std::end(g_ring_held), held);
+    for (const coop::PlayerNum each : coop::Players()) {
+        const int from = RingEntryTrade(each, g_ring_roles).slot();
+        const int to = RingEntryTrade(each, roles).slot();
+
+        g_wheels[to] = wheels[from];
+        g_ring_held[to] = held[from];
+    }
+    std::fprintf(stderr, "coop-wheel: the rings follow the roles: slot 1 player %d's, %s, at link tick %lld\n", game_player > 1 ? game_player : 1, why,
+                 (long long) NetplayLinkTick());
+    g_ring_roles = roles;
+}
+
+// (the roles' one hand-over: RolesTick runs it as the game's player changes on a floor)
+void RingsRoleMover(const coop::RoleChange &change) {
+    RingsFollowRoles(change.to, change.why);
+}
+COOP_ROLE_MOVER(rings, RingsRoleMover);
+COOP_CONST(coop_role_mover_rings, "the roles' mover's registration (code, not game state)");
+
 int RingMember(coop::PlayerNum player) {
     // (test hook DC_COOP_TEST_RING_RULE=1, G2 round 5: which rule a ring's member is read by, said when it changes per player)
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_RING_RULE"); trace) {
@@ -1149,7 +1217,7 @@ int RingMember(coop::PlayerNum player) {
     if (TownRingPlace()) {
         return TownRingMember(player); // coop-townrings (one rule, players 1-6)
     }
-    return BodyMember(player); // (the resident's the game's cur_chara, every other player's its body's: G2 round 3)
+    return BodyMember(SlotPlayer(player)); // (the resident's the game's cur_chara, every other player's its body's: G2 round 3; coop-ownobjsweep: the slot's player)
 }
 
 // coop-townrings: whether the player may open a ring in town now: none of their menus, pause, Georama or ring open.
@@ -1175,8 +1243,10 @@ bool RingFree(coop::PlayerNum player) {
     if (TownRingPlace()) {
         return !Mutated("wheel") && !InputInWindow(SlotPlayer(player)) && TownRingFree(player); // coop-townrings (coop-dpadmenus: one rule)
     }
-    if (Mutated("wheel") || !CoopPlainPlay() || BtEventMode != 0 || UserStatus == nullptr || !OwnWheels() || InputInWindow(player) ||
-        UsePromptOpen(player) || PlayerPresenting(player) || g_wheels[player.slot()].open) { // (coop-dpadmenus: one rule)
+    const coop::PlayerNum who = SlotPlayer(player); // (coop-ownobjsweep: the slot's player, the game's player's in slot 1)
+
+    if (Mutated("wheel") || !CoopPlainPlay() || BtEventMode != 0 || UserStatus == nullptr || !OwnWheels() || InputInWindow(who) ||
+        UsePromptOpen(who) || PlayerPresenting(who) || g_wheels[player.slot()].open) { // (coop-dpadmenus: one rule)
         return false;
     }
     if (player.host()) {
@@ -1201,7 +1271,8 @@ void CloseElementRing(coop::PlayerNum player, const char *how, std::uint16_t hel
 
 void StepElementRing(coop::PlayerNum player, const InputPadState &pad) {
     Wheel        &w = g_wheels[player.slot()];
-    SoundOwner    sound(player); // coop-menuse: its sounds are its player's
+    const coop::PlayerNum who = SlotPlayer(player); // (coop-ownobjsweep: player is the ring slot; who, its player: the game's player's in slot 1)
+    SoundOwner    sound(who); // coop-menuse: its sounds are its player's
     std::uint16_t pressed = pad.buttons & ~g_ring_held[player.slot()];
 
     g_ring_held[player.slot()] = pad.buttons;
@@ -1234,14 +1305,14 @@ void StepElementRing(coop::PlayerNum player, const InputPadState &pad) {
     }
 
     // Gone from play (a floor change, an event, a menu of theirs), down, or their member changed under it: it closes.
-    const bool down = DownOf(player); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
+    const bool down = DownOf(who); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
     // coop-townrings: in town, gone from the town's walk or into a menu of theirs
     // (coop-a3-p2town: players 2-6 by one rule, as TownRingFree)
     const bool gone = w.town ? !TownRingPlace() || (TownApartSelf().has() ? ApartWalkerBusy() // (coop-apartrings)
                                                     : player.host() ? CoopTownP1MenuLocal() || PlayerInMenu(1, kActorMenuTown)
                                                                     : PlayerInMenu(player, kActorMenuTown) || CoopTownWalkerPaused(player) || CoopGeoramaWalkerBuilds(player))
-                             : !CoopPlainPlay() || BtEventMode != 0 || down || FullMenuOpenFor(player) || !OwnWheels();
+                             : !CoopPlainPlay() || BtEventMode != 0 || down || FullMenuOpenFor(who) || !OwnWheels();
 
     if (gone || RingMember(player) != w.chara) {
         CloseElementRing(player, "dropped", pad.buttons);
@@ -1457,6 +1528,9 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     // the game too, till the merge dropped it. (As coop-i269's NetplayAgreedPad for a group of one.) Apart, slot 1 is the copy's own
     // player (SlotPlayer), whose pad a recording copy's solo tick fills; with the link up, player 1's, as before.
     // DC_COOP_MUTATE=apartringpad (twin): the linked pad alone, as before.
+    // coop-ownobjsweep: the slots laid out for the game's player as the roles have it now (a floor's; player 1's off one): a change no
+    // hand-over ran the movers for (a floor's load, off a floor) is caught here, before any slot is stepped
+    RingsFollowRoles(mode == GAME_MODE_DUNGEON ? coop::RolesResidentPlayer() : 0, "the ring tick's look");
     if (Mutated("apartringpad")) {
         NetplayPlayerPad(coop::kHost, one);
     } else {
@@ -1473,12 +1547,14 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     // DC_COOP_MUTATE=wheel_two_only (twin): BesidePlayer's ring alone; ring_partner_seats_only (twin): the seats alone, as before.
     const bool town_rings = mode == GAME_MODE_EDIT && TownRingPlace() && TownApartSelf().none() && !Mutated("ringseats_floor_only");
 
-    for (coop::PlayerNum p : coop::Joiners()) {
+    // (coop-ownobjsweep: by ring slot, 2-6; p its player, player 1 in the game's player's own slot while another is the game's player)
+    for (coop::PlayerNum slot : coop::Joiners()) {
+        const coop::PlayerNum p = SlotPlayer(slot);
         InputPadState pad = two;
         const bool    couch = coop::LinkPlayer().none() && !NetplayLinkUp() && p == coop::BesidePlayer();
         const bool    has_pad = NetplayPlayerPad(p, pad) || couch;
         const bool    plays = couch || (Mutated("ring_partner_seats_only") ? NetplaySeatPlays(p) : NetplayJoinerPlays(p) && NetplayLinkUp());
-        Wheel        &w = g_wheels[p.slot()];
+        Wheel        &w = g_wheels[slot.slot()];
         // coop-ringanswer (the 12-09 desync, job 00639323972205189125-36060: after he joined her opening scene of B1 by her state, the
         // copies parted on g_ring_held[1] alone, his 0040, hers 0000): on a floor a ring is stepped for a player with a body there. That
         // was read as the body's CCharacter (g_bodies[slot].chara), this copy's own heap object, which the state set's apply keeps per
@@ -1493,7 +1569,7 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
             !(mode == GAME_MODE_DUNGEON && no_body)) {
             BodyScope body(p.slot());
 
-            StepElementRing(p, pad);
+            StepElementRing(slot, pad);
         }
         if (has_pad) {
             w.mask = Mutated("herringhold") ? 0 : w.open ? 0xFFFF : (std::uint16_t) (w.mask & pad.buttons);
@@ -1540,16 +1616,18 @@ std::uint16_t RingHold(coop::MaybePlayer player) {
     if (player.none()) {
         return 0;
     }
-    if (player.host()) {
+    const coop::PlayerNum slot = PlayerRingSlot(player.get()); // (coop-ownobjsweep: the game's player's ring is slot 1's)
+
+    if (slot.host()) {
         return PlayerWheelMask();
     }
-    const Wheel &w = g_wheels[player.get().slot()];
+    const Wheel &w = g_wheels[slot.slot()];
 
     return (std::uint16_t) (w.open && !Mutated("herringhold") ? 0xFFFF : w.mask);
 }
 
 bool ElementRingOpen(coop::MaybePlayer player) {
-    return player.has() && g_wheels[player.get().slot()].open && g_wheels[player.get().slot()].elements;
+    return player.has() && g_wheels[PlayerRingSlot(player.get()).slot()].open && g_wheels[PlayerRingSlot(player.get()).slot()].elements;
 }
 
 // boxclock (Jep 11-29, v0.4): a ring is a co-op-only box, a menu of its player's as retail's own menus are (ED_MODE_MENU stands the clock and
@@ -1968,6 +2046,26 @@ bool CoopDrawHudFaceFaded(int chara, int x, int y, int size, int alpha) {
     return true;
 }
 
+// coop-ownobjsweep: where ring slot's ring is drawn and whether its player is shown there. Slot 1's is the game's player's, drawn round the
+// game's globals with no body in scope (it stood BesidePlayer's in, the game's player herself while she is it: the scope lint's "resident's
+// body read"); every other slot's round its player's body (SlotPlayer: player 1's in the game's player's own slot), the dungeon's or the
+// town's. False: a leaving ring whose player is no body now (coop-forestback: its group ended, BesideRunsEnd): dropped.
+bool RingDrawPlace(coop::PlayerNum slot, const Wheel &w, float *pos, bool *shown) {
+    if (slot.host()) {
+        std::copy(CharaMain.pos, CharaMain.pos + 3, pos);
+        *shown = PlayerWheelOpen();
+        return true;
+    }
+    BodyScope body(SlotPlayer(slot).slot());
+
+    if (!w.open && ScopeIsResident() && !Mutated("beside_runs_kept")) {
+        return false;
+    }
+    std::copy(CurBody().pos, CurBody().pos + 3, pos);
+    *shown = w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;
+    return true;
+}
+
 void CoopDrawWheel() {
     // coop-usebands2 (Jep's 2026-11-01 LAN pack 7 run: his Use Item window at the gate lock drawn in two, its left part moved
     // off by a sixth of the screen): the dungeon draws its HUD under the status panel's anchor (each piece whose centre lies
@@ -2006,17 +2104,12 @@ void CoopDrawWheel() {
         if (!w.open && leave[player.slot()] < 0 && !Mutated("resident_body_read")) {
             continue; // (R3 S11, Jep 11-29: a ring neither open nor leaving: nothing drawn, no body read; each frame apart read the game's player's slot)
         }
-        BodyScope body((player.host() ? coop::BesidePlayer() : player).slot()); // (player 1's ring rounds Toan (no body slot): BesidePlayer's scope stands in; coop-onepath S5)
-        if (!w.open && ScopeIsResident() && !Mutated("beside_runs_kept")) { // coop-forestback: leaving as its group ended (BesideRunsEnd): its player is no body now
+        float pos[3];
+        bool  shown = false;
+
+        if (!RingDrawPlace(player, w, pos, &shown)) {
             leave[player.slot()] = -1;
             continue;
-        }
-        // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
-        float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
-        bool  shown = player.host() ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;
-
-        if (player.host()) {
-            std::copy(CharaMain.pos, CharaMain.pos + 3, pos);
         }
 
         // (coop-apartrings: apart in a town, slot 1 is this copy's own player's; coop-seed324: with the link up, player 1's: his copy draws it)

@@ -392,7 +392,7 @@ void FollowAfterEvent(bool in_event) {
 
         std::memcpy(ResidentOwn().event_last, CharaMain.pos, sizeof ResidentOwn().event_last);
 
-        if (jump > kEventFollow && body_follows && CurBody().chara != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
+        if (jump > kEventFollow && body_follows && CurBodyObject() != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
             PutBesidePlayer();
             std::fprintf(stderr, "coop: the scene cut the player %.0f; p2 stands beside him at (%.0f %.0f %.0f)%s\n", jump, CurBody().pos[0],
                          CurBody().pos[1], CurBody().pos[2], own_note);
@@ -417,7 +417,7 @@ void FollowAfterEvent(bool in_event) {
     float dz = CharaMain.pos[2] - ResidentOwn().event_from[2];
     float moved = sqrtf(dx * dx + dz * dz);
 
-    if (moved <= kEventFollow || !body_follows || CurBody().chara == nullptr || Mutated("follow")) {
+    if (moved <= kEventFollow || !body_follows || CurBodyObject() == nullptr || Mutated("follow")) {
         return;
     }
 
@@ -615,7 +615,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
         return;
     }
     CurBody().visible = false;
-    if (rejoined && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
+    if (rejoined && CurBodyObject() != nullptr) {
         PlaceBesidePlayer("rejoin (twin)");
     }
 
@@ -667,8 +667,11 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     }
     COOP_LOCAL_FN(test) static int loads[kMaxPlayers + 1] = {};
 
-    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty() || g_seat_enters == CurSlot()) {
-        if (!Load(chara)) {
+    // (coop-ownobjsweep: a load every copy makes by the record, or the object alone on a copy without one: LoadObjectAlone keeps the record)
+    const bool record_loads = CurBody().loaded_chara != chara || BlockEmpty() || g_seat_enters == CurSlot();
+
+    if (record_loads || CurBody().chara == nullptr) {
+        if (!(record_loads ? Load(chara) : LoadObjectAlone(chara))) {
             CurBody().loaded_chara = -1;
             return;
         }
@@ -797,7 +800,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
             CharaMain.frame->child->GetLWMatrix(his);
             opening_near[player][0] = std::min(opening_near[player][0], std::hypot(his[3][0] - mine[3][0], his[3][2] - mine[3][2]));
         }
-        if (partner.chara != nullptr && partner.loaded_chara >= 0 && partner.chara->frame != nullptr && partner.chara->frame->child != nullptr && !EntrancePartnerHidden()) {
+        if (BodyObject(RecordSlot(partner)) != nullptr && partner.chara->frame != nullptr && partner.chara->frame->child != nullptr && !EntrancePartnerHidden()) {
             sceVu0FMATRIX hers;
 
             partner.chara->frame->child->GetLWMatrix(hers);
@@ -1202,7 +1205,7 @@ void StepJoinerBodies(bool playing, bool scene_stand) {
 
                     UserStatus->AddNowLife(member, (s16) (life - UserStatus->hp[member]), 0.0f);
                     now = UserStatus->hp[member];
-                } else if (player >= 2 && player <= kMaxPlayers && g_bodies[BodySlotOf(player)].chara != nullptr) {
+                } else if (player >= 2 && player <= kMaxPlayers && BodyObject(BodySlotOf(player)) != nullptr) {
                     BodyScope body(BodySlotOf(player));
 
                     SetLife(life);
@@ -1249,7 +1252,7 @@ void StepJoinerBodies(bool playing, bool scene_stand) {
             }
             BodyScope body(slot(moved));
 
-            if (CurBody().chara != nullptr) {
+            if (CurBodyObject() != nullptr) {
                 CurBody().pos[0] = at[0] + 15.0f;
                 CurBody().pos[1] = at[1];
                 CurBody().pos[2] = at[2];
@@ -1286,7 +1289,7 @@ void StepJoinerBodies(bool playing, bool scene_stand) {
             if (at >= (int) sizeof line - 16) {
                 break;
             }
-            if (g_bodies[slot].chara != nullptr && g_bodies[slot].loaded_chara >= 0) {
+            if (BodyLoaded(slot)) {
                 // (R3 S11, Jep 11-29: each player's own record, by its slot: in her floor's opening scene she is the game's player but the
                 // globals' status is still player 1's member's, her life her record's. DC_COOP_MUTATE=lives_by_scope (twin): read in its
                 // scope, as before: the runtime lint's "resident's body" there.)

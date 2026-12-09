@@ -438,7 +438,7 @@ void CombatFace() {
     StepParts();
 
     // The motion test's twin: the partner's motion stands still on its frame.
-    if (Mutated("motion") && CurBody().chara != nullptr) {
+    if (Mutated("motion") && CurBodyObject() != nullptr) {
         CurBody().chara->motion_type.state.time = (float) CurBody().chara->motion_type.motion_info[CurBody().motion].start;
     }
 
@@ -1068,7 +1068,7 @@ bool BodyDown(coop::MaybePlayer player) {
     }
     const Partner &body = g_bodies[player.get().slot()];
 
-    return body.chara != nullptr && body.loaded_chara >= 0 && body.down > 0;
+    return BodyLoaded(player.get().slot()) && body.down > 0; // (coop-ownobjsweep: shared state)
 }
 
 bool BodyDown(int player) {

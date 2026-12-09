@@ -12715,7 +12715,7 @@ static void StayNoteBody() {
 
     g_stay = StayDeferred{}; // (its hand-over is marked by the leave apart it is part of: ApartRoles)
     g_stay.chara = coop::CurBody().loaded_chara;
-    g_stay.placed = coop::CurBody().chara != nullptr && g_stay.chara >= 0 && g_stay.chara < 6;
+    g_stay.placed = coop::HandOverBodyObject(coop::CurSlot()) != nullptr && g_stay.chara >= 0 && g_stay.chara < 6;
     sceVu0CopyVector(g_stay.pos, coop::CurBody().pos);
 }
 
@@ -12757,7 +12757,7 @@ void CoopWorldsStayOnFloor() {
     coop::BesideRunsEnd();
     int  chara = coop::CurBody().loaded_chara;
     float pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
-    bool  placed = coop::CurBody().chara != nullptr && chara >= 0 && chara < 6;
+    bool  placed = coop::HandOverBodyObject(coop::CurSlot()) != nullptr && chara >= 0 && chara < 6;
 
     StayFrom(chara, pos, placed);
 }
@@ -12858,14 +12858,14 @@ InputPadState CoopWorldsStayPad() {
     if (g_stay.on && g_stay.steps % 60 == 1 && UserStatus != nullptr) {
         sceVu0FVECTOR body = {}, ref = {};
 
-        if (coop::CurBody().chara != nullptr) {
+        if (coop::CurBodyObject() != nullptr) {
             coop::CurBody().chara->GetPosition(body);
         }
         CoopViewDrawnRef(ref);
         std::fprintf(stderr, "worlds: staying: under player %d's menu her copy's player is chara %d at (%.0f %.0f %.0f) motion %d; she stood at (%.0f %.0f %.0f) as %d; her partner body %s at (%.0f %.0f %.0f), its model at (%.0f %.0f %.0f) motion %d%s; her screen's view looks at (%.0f %.0f %.0f) (its camera: drawn from hers %d)\n",
                      Self(), (int) UserStatus->cur_chara, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], (int) CharaMain.motion_no, g_stay.pos[0],
                      g_stay.pos[1], g_stay.pos[2], g_stay.chara, coop::CurBody().visible || CoopWorldsStayKeepsBody() ? "drawn" : "hidden", coop::CurBody().pos[0], coop::CurBody().pos[1],
-                     coop::CurBody().pos[2], body[0], body[1], body[2], coop::CurBody().chara != nullptr ? (int) coop::CurBody().chara->motion_no : -1,
+                     coop::CurBody().pos[2], body[0], body[1], body[2], coop::CurBodyObject() != nullptr ? (int) coop::CurBody().chara->motion_no : -1,
                      CoopWorldsStayKeepsBody() ? " (kept)" : "", ref[0], ref[1], ref[2], (int) (CoopViewChosenWhy() == 7));
         std::fflush(stderr);
     }
@@ -12929,7 +12929,7 @@ static void LeaveFloorAsMember() {
 
     const int chara = coop::CurBody().loaded_chara;
 
-    if (coop::CurBody().chara == nullptr || coop::CurBody().chara->frame == nullptr || chara < 0 || chara >= 6 || chara == UserStatus->cur_chara) {
+    if (coop::HandOverBodyObject(coop::CurSlot()) == nullptr || coop::CurBody().chara->frame == nullptr || chara < 0 || chara >= 6 || chara == UserStatus->cur_chara) {
         std::fprintf(stderr, "worlds: leaving: player %d's copy leaves the floor as chara %d (its body %d)\n", own, (int) UserStatus->cur_chara, chara);
         std::fflush(stderr);
         return;
@@ -15965,7 +15965,7 @@ int GateTakerRule(const CDungeonEventData *gate) {
         for (int p = 2; p <= coop::kMaxPlayers; p++) {
             const coop::Partner &body = coop::g_bodies[coop::BodySlotOf(p)];
 
-            if (body.chara != nullptr && Dist2(body.pos, gate->pos) < best_d) {
+            if (coop::BodyLoaded(coop::RecordSlot(body)) && Dist2(body.pos, gate->pos) < best_d) {
                 best = p - 1;
                 best_d = Dist2(body.pos, gate->pos);
             }
@@ -15987,7 +15987,7 @@ int GateTaker(const CDungeonEventData *gate) {
         for (int p = 2; p <= coop::kMaxPlayers; p++) {
             const coop::Partner &body = coop::g_bodies[coop::BodySlotOf(p)];
 
-            if (body.chara != nullptr) {
+            if (coop::BodyLoaded(coop::RecordSlot(body))) {
                 far += ", player " + std::to_string(p) + " " + std::to_string((int) std::sqrt(Dist2(body.pos, gate->pos)));
             }
         }
@@ -16013,12 +16013,12 @@ bool GateToPicker(int script_no) {
     bool others = false;
 
     if (Mutated("gate_alone_two_only")) {
-        others = coop::g_bodies[coop::PlayerSlot(2)].chara != nullptr;
+        others = coop::BodyLoaded(coop::PlayerSlot(2));
     }
     for (int p = 2; p <= coop::kMaxPlayers && !others && !Mutated("gate_alone_two_only"); p++) {
         const int slot = coop::BodySlotOf(p);
 
-        others = coop::g_bodies[slot].chara != nullptr && coop::BodySlotPlays(slot);
+        others = coop::BodyLoaded(slot) && coop::BodySlotPlays(slot); // (coop-ownobjsweep: shared state)
     }
     if (g_state.apart || !g_state.up || !NetplayConfigured() || !others) {
         std::fprintf(stderr, "worlds: gateflow: this copy (player %d) takes the gate on floor %d alone: to the floor menu\n", Self(),
@@ -18212,7 +18212,7 @@ void ItemSceneGo(bool all) {
         if (player == 1) {
             CharaMain.SetPosition(spot);
             sceVu0CopyVector(CharaMain.pos, spot);
-        } else if (coop::Partner &body = body_of(player); body.chara != nullptr) {
+        } else if (coop::Partner &body = body_of(player); coop::BodyObject(coop::RecordSlot(body)) != nullptr) {
             sceVu0CopyVector(body.pos, spot);
             body.chara->frame->SetPosition(spot);
             body.chara->SetPosition(spot);
@@ -19109,7 +19109,7 @@ bool StoryTakeToan(int script_no) {
     // (the swap and its reads in the holder's body's scope: player 2's under the twin, as it read)
     coop::BodyScope body(coop::PlayerSlot(slot_two || holder == 0 ? 2 : holder));
 
-    if (holder >= 2 && (!slot_two || holder == 2) && !g_state.apart && coop::CurBody().chara != nullptr && coop::CurBody().loaded_chara == CHARA_TOAN &&
+    if (holder >= 2 && (!slot_two || holder == 2) && !g_state.apart && coop::CurBodyObject() != nullptr && coop::CurBody().loaded_chara == CHARA_TOAN &&
         CharaFrame != nullptr) {
         sceVu0FVECTOR rotation;
         sceVu0FVECTOR partner_rot;
@@ -19179,7 +19179,7 @@ void StoryRoleTick() {
     role.due = 0;
     coop::TransitionHandOver(coop::HandWhy::StoryRoleOver, "StoryRoleTick");
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: the story no longer its owner's)
-    if (owner != from && !g_state.apart && coop::CurBody().chara != nullptr) {
+    if (owner != from && !g_state.apart && coop::CurBodyObject() != nullptr) {
         sceVu0FVECTOR rotation;
         sceVu0FVECTOR partner_rot;
         sceVu0FVECTOR toan = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], 1.0f};
@@ -19217,7 +19217,7 @@ CDungeonEventData *CoopWorldsStoryMarkerByOther() {
         }
         coop::BodyScope body(coop::PlayerSlot(player));
 
-        if ((!twin && coop::ScopeIsResident()) || coop::CurBody().chara == nullptr || !coop::ZonePlayerOnFloor(player - 1)) {
+        if ((!twin && coop::ScopeIsResident()) || coop::CurBodyObject() == nullptr || !coop::ZonePlayerOnFloor(player - 1)) {
             continue;
         }
         sceVu0FVECTOR      at = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
@@ -21481,7 +21481,7 @@ static void GroupResidentTick() {
     if (want >= 2) {
         coop::BodyScope body(coop::PlayerSlot(want));
 
-        if (coop::CurBody().chara == nullptr || coop::CurBody().chara->frame == nullptr || coop::CurBody().loaded_chara < 0) {
+        if (coop::CurBodyObject() == nullptr || coop::CurBody().chara->frame == nullptr) { // (coop-ownobjsweep: by shared state)
             return; // (its body not loaded yet: the next tick)
         }
         coop::BesideRunsEnd(coop::PlayerSlot(want)); // (its open ring, a door's question: round a record that is no body from here)

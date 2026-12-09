@@ -165,7 +165,7 @@ static void ArrivalSceneEnd(const float *from, float from_yaw) {
     for (const coop::PlayerNum player : coop::Players()) {
         BodyScope body(player.slot());
 
-        if (ScopeIsResident() || !CurBody().visible || CurBody().chara == nullptr || CurBody().down != 0 || g_arrival_walk.player == player) {
+        if (ScopeIsResident() || !CurBody().visible || CurBodyObject() == nullptr || CurBody().down != 0 || g_arrival_walk.player == player) {
             continue;
         }
         CurCamera().ready = false;
@@ -325,7 +325,7 @@ static void WalkerLoadArrival(coop::PlayerNum player) {
     }
     BodyScope walker(player.slot()); // (players 2-6: BodySlotOf's slot)
 
-    if (CurBody().chara != nullptr) {
+    if (CurBodyObject() != nullptr) {
         LoadArrival();
     }
 }
@@ -762,7 +762,7 @@ bool ArrivalWalkPartner() {
     // the partner, by_partner, is the pair's walk-in handover: the partner body's alone)
     const bool by_partner = w.player == coop::kHost && WalkerIsBodyInScope(); // (R3 S11: the pair's handover, player 1's walk as his own body)
 
-    if (!WalkerIsBodyInScope() || CurBody().chara == nullptr || t.count <= 0) {
+    if (!WalkerIsBodyInScope() || CurBodyObject() == nullptr || t.count <= 0) {
         return false;
     }
     const ArrivalSample &s = t.samples[WalkAt()];
@@ -991,7 +991,7 @@ void ArrivalWalkTick() {
 
     // (R3 S11, Jep 11-29: no measure while the walker is the game's player (her own walk-in in her floor's scene): its body is the globals,
     // the game's player's here too; its slot a record no step keeps. A test measure: nothing else reads it.)
-    if (w.entrance && !ScopeIsResident() && CurBody().chara != nullptr && CurBody().chara->frame != nullptr && CurBody().chara->frame->child != nullptr &&
+    if (w.entrance && !ScopeIsResident() && CurBodyObject() != nullptr && CurBody().chara->frame != nullptr && CurBody().chara->frame->child != nullptr &&
         CharaMain.frame != nullptr && CharaMain.frame->child != nullptr && !EntranceLeadHidden() && !EntrancePartnerHidden()) {
         sceVu0FMATRIX his;
         sceVu0FMATRIX hers;
@@ -1169,7 +1169,7 @@ static void ArrivalStand(coop::PlayerNum player, float *end) {
     }
     BodyScope walker(player.slot()); // (coop-samecam: any of players 2-6, the walker's own body and camera)
 
-    if (CurBody().chara != nullptr) {
+    if (CurBodyObject() != nullptr) {
         sceVu0CopyVector(CurBody().pos, end);
         CurBody().chara->frame->SetPosition(CurBody().pos);
         CurBody().chara->frame->SetRotation(0.0f, end_yaw, 0.0f);

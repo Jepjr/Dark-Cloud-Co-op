@@ -743,7 +743,7 @@ bool StepDoor(DoorRun &door, const char **why) {
         if (g_who >= 2) { // (coop-six6: any body's, in its scope)
             sceVu0CopyVector(CurBody().pos, at);
             CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
-            if (CurBody().chara != nullptr && CurBody().chara->frame != nullptr) { // coop-xiaogap2: her run goes on with her copy gone (her body unloaded)
+            if (CurBodyObject() != nullptr && CurBody().chara->frame != nullptr) { // coop-xiaogap2: her run goes on with her copy gone (her body unloaded)
                 CurBody().chara->frame->SetPosition(CurBody().pos);
                 CurBody().chara->SetPosition(CurBody().pos);
             }
@@ -998,7 +998,7 @@ int SpotExtNpcPos(RS_STACKDATA *stack, int count) {
     if (g_who >= 2) {
         sceVu0CopyVector(CurBody().pos, at);
         CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
-        if (CurBody().chara != nullptr && CurBody().chara->frame != nullptr) { // coop-xiaogap2: her run goes on with her copy gone (her body unloaded)
+        if (CurBodyObject() != nullptr && CurBody().chara->frame != nullptr) { // coop-xiaogap2: her run goes on with her copy gone (her body unloaded)
             CurBody().chara->frame->SetPosition(CurBody().pos);
             CurBody().chara->SetPosition(CurBody().pos);
         }
@@ -1317,7 +1317,7 @@ void SpotJumpPoseEnd(int player) {
         CharaMain.motion_no = BtActStatus.motion_no;
         CharaMain.motion_flags = 4;
         BtActStatus.main_motion = -1; // (motionDrive puts the game's motion on again)
-    } else if (player >= 2 && CurBody().chara != nullptr) {
+    } else if (player >= 2 && CurBodyObject() != nullptr) {
         PlayMotion(0, 4);
     }
 }
@@ -1329,7 +1329,7 @@ void SpotJumpPlace(int player, const DoorRun &door) {
     std::memcpy(at, door.body_pos, sizeof at);
     at[3] = 1.0f;
     if (player >= 2) {
-        if (CurBody().chara == nullptr || CurBody().chara->frame == nullptr) {
+        if (CurBodyObject() == nullptr || CurBody().chara->frame == nullptr) {
             sceVu0CopyVector(CurBody().pos, at); // (her copy gone: her body unloaded; her place still the run's)
             return;
         }

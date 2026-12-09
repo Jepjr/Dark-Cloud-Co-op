@@ -1206,7 +1206,7 @@ void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &
 // wanted (combat calls it when pad 2 equips). Loads a file and reads only party status, so linked
 // copies agree. False when no partner is loaded or the weapon could not be.
 bool ReloadWeapon() {
-    if (CurBody().chara == nullptr || CurBody().chara->frame == nullptr || CurBody().loaded_chara < 0) {
+    if (CurBodyObject() == nullptr || CurBody().chara->frame == nullptr) {
         return false;
     }
 
@@ -1770,7 +1770,7 @@ void NewFloorCheck() {
 
     int key = selectMapNo * 256 + UserStatus->cur_floor;
 
-    if (key == CurBody().floor && !(CurBody().chara != nullptr && BlockEmpty())) {
+    if (key == CurBody().floor && !(CurBodyLoaded() && BlockEmpty())) {
         return;
     }
 
@@ -1798,7 +1798,7 @@ void NewFloorCheck() {
         UserStatus->AddNowLife(chara, (s16) std::max(1, UserStatus->max_hp[chara] / 4), 0.0f);
     }
 
-    if (was_down && CurBody().chara != nullptr) {
+    if (was_down && CurBodyObject() != nullptr) {
         PlayMotion(0, 0);
     }
 

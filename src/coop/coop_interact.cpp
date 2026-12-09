@@ -186,7 +186,7 @@ int ChestPlayFlags(int flags) {
 // Where the set that holds motion stands: its frame now, and the motion's first and last frames. False when none holds it.
 bool ChestMotionAt(int motion, float *now, int *start, int *end) {
     int             index = -1;
-    tagMOTION_TYPE *type = CurBody().chara != nullptr ? CurBody().chara->GetMotionParam(motion, &index, nullptr, nullptr, nullptr) : nullptr;
+    tagMOTION_TYPE *type = CurBodyObject() != nullptr ? CurBody().chara->GetMotionParam(motion, &index, nullptr, nullptr, nullptr) : nullptr;
 
     if (type == nullptr || index < 0) {
         return false;
@@ -278,7 +278,7 @@ COOP_LOCAL(g_pose, "a test's log line (LogPose): the opening's pose as drawn");
 
 // The skeleton's root (the partner frame's first child) in the world; false without one.
 bool BodyMatrix(sceVu0FMATRIX matrix) {
-    CFrame *bone = CurBody().chara != nullptr && CurBody().chara->frame != nullptr ? CurBody().chara->frame->child : nullptr;
+    CFrame *bone = CurBodyObject() != nullptr && CurBody().chara->frame != nullptr ? CurBody().chara->frame->child : nullptr;
 
     if (bone == nullptr) {
         return false;

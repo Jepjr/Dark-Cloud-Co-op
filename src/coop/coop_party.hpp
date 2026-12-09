@@ -102,6 +102,7 @@ void StandInWeaponStep();
 int  StarterCopies(int chara);
 void NewFloorCheck();
 bool Load(int chara);
+bool LoadObjectAlone(int chara); // coop-ownobjsweep: the object alone, for a record already loaded (coop_party_members.ipp)
 // coop-pairdesync: the slot whose body loads afresh this step as its seat comes into the lockstep (every copy on one tick), else -1
 // (coop_core_joiner.ipp's StepSeatBodies, its g_seat_enters).
 int SeatEnteringSlot();

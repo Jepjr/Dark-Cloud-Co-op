@@ -1250,7 +1250,7 @@ int EntranceWalkerOffset(int player, int lead, int gap) {
 
 // A character's offset among the players on this floor's opening together (the lead and the partner: the two there are).
 int EntranceTogetherOffset(int chara) {
-    const int present[2] = {EntranceLeadChara(), CurBody().chara != nullptr ? CurBody().loaded_chara : -1};
+    const int present[2] = {EntranceLeadChara(), CurBodyLoaded() ? CurBody().loaded_chara : -1};
     const int n = present[1] >= 0 ? 2 : 1;
     int       out[2] = {0, 0};
 

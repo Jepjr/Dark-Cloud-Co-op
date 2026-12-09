@@ -230,6 +230,10 @@ extern PlayerOwn g_own[kMaxPlayers];
 // on CurBody()/CurOwn(), the player a BodyScope names. Outside any scope there is none: such a read says its place once and, until
 // R3 S12, gets a zeroed record, no player's (UnscopedBody; slot 1's until S12). The state set takes both tables.
 extern Partner  g_bodies[kMaxPlayers];
+// coop-ownobjsweep: a record's body slot (a reference into g_bodies), for BodyLoaded.
+inline int RecordSlot(const Partner &body) {
+    return static_cast<int>(&body - g_bodies);
+}
 extern Partner *g_body;
 // coop-six5: player p's body slot, players 2-6: p - 1 (player 2's slot 1, the partner slot; player 1 plays the resident's globals).
 inline int BodySlotOf(int player) {
@@ -285,6 +289,22 @@ inline PlayerOwn &CurOwn() {
 int SeatMember(int player);
 // coop-six6: whether body slot stands on this floor for the others' walls and keep-apart (the partner's as her step began)
 bool BodyStands(int slot);
+// coop-ownobjsweep (the class of coop-ringanswer's desync, 12-09): whether body slot has a body on this floor, by shared state alone: its
+// player is not the one whose slot holds no body by the roles (NoBodySlotPlayer: the game's player, its body the globals), and its record
+// has a member loaded (loaded_chara, summed and carried). Never the record's CCharacter (chara): that is this copy's own heap object,
+// kept per copy across a state set's apply and after a town's unload, so a copy that once loaded one still holds it where another never
+// did. Every simulation read of "has a body" is this; BodyObject gives the object to use, null exactly when this is false (a copy with
+// the record loaded but no object says so: the loads keep the two together). DC_COOP_MUTATE=own_object_reads (twin): the object, as before.
+bool BodyLoaded(int slot);
+CCharacter *BodyObject(int slot);
+bool CurBodyLoaded(); // (the body in scope's)
+CCharacter *CurBodyObject();
+// coop-ownobjsweep (land red 12-09, test_her_stand_in_with_no_weapon...): the body a hand-over makes the game's player (a stay, a leave
+// apart: a copy gone apart names its own player the game's at once, GamePlayer, before the stay runs), read by its record as BodyLoaded
+// is, less the roles' no-body slot: that slot is the one this hand-over turns from a body into the globals, its record still the body's
+// till it does. Only a hand-over's own read of the body it hands over. DC_COOP_MUTATE=handover_body_gated (twin): BodyObject, the slot
+// gated (her stay "could not place its player", her copy left on Toan).
+CCharacter *HandOverBodyObject(int slot);
 // coop-p12sweep5: the one ring effect's step, once a floor tick (CoopStep; coop_combat.cpp).
 // coop-sixlintdown (Jep 11-24, same rules for everyone): whether body slot (1-5: players 2-6) plays on this copy: the one test every
 // per-body loop reads (coop_core.cpp).

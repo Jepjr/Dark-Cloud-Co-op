@@ -13,7 +13,7 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
     taken[count][0] = lead[0];
     taken[count][1] = lead[2];
     count++;
-    if (partner.chara != nullptr && partner.loaded_chara >= 0) {
+    if (BodyLoaded(RecordSlot(partner))) { // (coop-ownobjsweep: shared state)
         taken[count][0] = partner.pos[0];
         taken[count][1] = partner.pos[2];
         count++;
@@ -151,7 +151,7 @@ bool EntranceSeatPose(coop::MaybePlayer who, bool end, float *place, float *yaw,
         }
         return true;
     }
-    if (end || partner.chara == nullptr || partner.chara->frame == nullptr || partner.loaded_chara < 0) {
+    if (end || BodyObject(RecordSlot(partner)) == nullptr || partner.chara->frame == nullptr) {
         float turn = 0.0f;
 
         EntranceSpotPlace(lead, lead_yaw, mirrored ? 3 : 2, place, &turn, true);

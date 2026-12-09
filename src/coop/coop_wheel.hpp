@@ -62,6 +62,7 @@ unsigned char *CoopWheelBank(); // coop-p2controls: retail's quick change bank (
 void CoopWheelSheetNote(const char *what); // coop-ringlog: the element sheet was just read, loaded or re-keyed by `what` (the ring's open line names the last)
 
 // Steps his ring from his agreed pad. Walk calls it each tick of play; true while open.
+coop::PlayerNum GameRingPlayer(); // coop-ownobjsweep: the player whose ring is slot 1 (the game's player's on a floor)
 bool StepPlayerWheel(const InputPadState &pad);
 
 // Whether his ring is open, and the buttons of his the game must not see now (the ring's while open, then those still

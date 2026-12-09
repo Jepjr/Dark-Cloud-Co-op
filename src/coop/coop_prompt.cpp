@@ -546,7 +546,7 @@ bool ActorDownForTrade(int index) {
     // (coop-six6: each body by its own slot, players 3-6's too; the partner's by its slot whatever body a caller has in scope)
     BodyScope body(BodySlotOf(index + 1));
 
-    return (index == 1 || CurBody().chara != nullptr) && (CurBody().down > 0 || Life() <= 0);
+    return (index == 1 || CurBodyLoaded()) && (CurBody().down > 0 || Life() <= 0);
 }
 
 bool MemberWithoutLife(int member) {

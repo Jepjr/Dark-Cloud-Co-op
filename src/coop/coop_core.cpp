@@ -1373,10 +1373,55 @@ int coop::OwnOrBesideSlot() {
     return local.joiner() ? local.get().slot() : StepBesideSlot();
 }
 
+bool coop::BodyLoaded(int slot) {
+    if (slot < 0 || slot >= kMaxPlayers) {
+        return false;
+    }
+    if (Mutated("own_object_reads")) {
+        return g_bodies[slot].chara != nullptr && g_bodies[slot].loaded_chara >= 0; // (the twin: this copy's object, as before)
+    }
+    return slot + 1 != NoBodySlotPlayer() && g_bodies[slot].loaded_chara >= 0;
+}
+
+static CCharacter *LoadedObject(int slot) { // (the record loaded: its object, saying once when this copy has none)
+    CCharacter *object = coop::g_bodies[slot].chara;
+
+    if (object == nullptr) {
+        COOP_LOCAL_FN(log) static std::uint8_t said = 0;
+
+        if ((said & (1u << slot)) == 0) {
+            said |= (std::uint8_t) (1u << slot);
+            std::fprintf(stderr, "coop: OWN OBJECT: player %d's body is loaded by its record (member %d) but this copy has no object for it [link tick %lld]\n",
+                         slot + 1, coop::g_bodies[slot].loaded_chara, (long long) NetplayLinkTick());
+        }
+    }
+    return object;
+}
+
+CCharacter *coop::BodyObject(int slot) {
+    return BodyLoaded(slot) ? LoadedObject(slot) : nullptr;
+}
+
+CCharacter *coop::HandOverBodyObject(int slot) {
+    if (Mutated("handover_body_gated")) {
+        return BodyObject(slot);
+    }
+    return slot >= 0 && slot < kMaxPlayers && g_bodies[slot].loaded_chara >= 0 ? LoadedObject(slot) : nullptr;
+}
+
+bool coop::CurBodyLoaded() {
+    return BodyLoaded(CurSlot());
+}
+
+CCharacter *coop::CurBodyObject() {
+    return BodyObject(CurSlot());
+}
+
 bool coop::BodyStands(int slot) {
     const Partner &body = g_bodies[slot];
 
-    return body.chara != nullptr && (body.visible || (slot >= 0 && slot < kMaxPlayers && g_shown_at_start[slot] && !Mutated("wall_partner_only")));
+    // (coop-ownobjsweep: a body by shared state, BodyLoaded; it read the copy's own object: a wall or a place from a body one copy alone held)
+    return BodyObject(slot) != nullptr && (body.visible || (slot >= 0 && slot < kMaxPlayers && g_shown_at_start[slot] && !Mutated("wall_partner_only")));
 }
 
 namespace {

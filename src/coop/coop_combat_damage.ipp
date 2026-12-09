@@ -348,7 +348,7 @@ bool PartnerFirstPerson() {
 // coop-p2eyehand: the same, for the simulation's own reads in her step (her hand, her shot): CurBody().visible is this tick's
 // draw mark, cleared at the step's start and set after her body's step, so her combat (before it) would read her view off.
 static bool PartnerEyeStep() {
-    return CurCombat().aiming && CurBody().chara != nullptr && CurBody().down == 0 && !Mutated("p2_aim_hold");
+    return CurCombat().aiming && CurBodyLoaded() && CurBody().down == 0 && !Mutated("p2_aim_hold");
 }
 
 // Retail's CharaHeight, for her member.
@@ -379,7 +379,7 @@ bool PartnerWeaponHold(bool hold) {
     CCharacter *weapon = CurBody().weapon;
 
     if (weapon == nullptr || weapon->frame == nullptr || (hold && (CurBody().hand == nullptr || CurBody().hand->frame == nullptr)) ||
-        CurBody().chara == nullptr || CurBody().chara->frame == nullptr) {
+        CurBodyObject() == nullptr || CurBody().chara->frame == nullptr) {
         return false;
     }
 

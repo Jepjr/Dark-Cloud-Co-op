@@ -229,7 +229,7 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
 static bool PartnerMarkInReach() {
     const coop::PlayerNum player = coop::BodyPlayerNo(); // (coop-six6: the body in scope's player, players 3-6's too)
 
-    if (!CurBody().visible || CurBody().chara == nullptr || CurBody().down != 0 || CurBody().busy != 0 || gameTask != GAME_TASK_PLAY ||
+    if (!CurBody().visible || CurBodyObject() == nullptr || CurBody().down != 0 || CurBody().busy != 0 || gameTask != GAME_TASK_PLAY ||
         HisActionHolds(coop::PlayerToWire(player)) || NowEventMan == nullptr || NowDngMap == nullptr || UsePromptOpen(player) || KeyPickOpenFor(player) ||
         ReviveOfferedAny(coop::PlayerToWire(player)) != 0) { // coop-revivecross: his down is his body's; a nearer player lying down has the red mark instead
         return false;
@@ -270,7 +270,7 @@ namespace {
 // (CurBody().visible is the draw's: CoopStep clears it at the tick's start and sets it after her body steps, so StepDown, mid-tick,
 // read her as absent there and her revive was never offered; the mark's draw adds it.)
 bool PartnerOnFloor() {
-    return CurBody().chara != nullptr && CurBody().loaded_chara >= 0;
+    return CurBodyLoaded(); // (coop-ownobjsweep: shared state alone)
 }
 
 // coop-six6 (B7: revive per player, D7: any standing player near a downed one): players 3-6 by their own bodies (a star copy's or a test

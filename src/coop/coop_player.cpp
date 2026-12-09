@@ -32,6 +32,11 @@ int ResidentPlayer() {
     if (const int swapped = ActorSwapped(); swapped >= 0) {
         return ActorNumber(swapped);
     }
+    return RolesResidentPlayer();
+}
+
+// coop-ownobjsweep: the game's player by the roles alone (ResidentPlayer but an actor swap's: a swap is a step's own, inside one call).
+int RolesResidentPlayer() {
     if (const int owner = CoopWorldsStoryOwner(); owner != 0) {
         return owner;
     }
@@ -95,7 +100,7 @@ bool PosOf(coop::MaybePlayer player, float *out) {
     }
     const Partner &body = g_bodies[player.get().slot()];
 
-    if (body.chara == nullptr || !BodyStands(player.get().slot())) {
+    if (!BodyStands(player.get().slot())) { // (coop-ownobjsweep: BodyStands reads the body by shared state)
         return false;
     }
     for (int i = 0; i < 3; i++) {
@@ -167,6 +172,14 @@ void ResidentHintTick() {
     g_resident_slot_hint = ResidentSlotPlayer() - 1;
     RolesTick(); // coop-v04-roles: a change of the game's player runs its movers, or says the hand-over missing
     StepsTick(); // coop-v04-steps: a primitive change with no transition of its kind (the check's (b))
+}
+
+// coop-ownobjsweep: the player whose body slot holds no body by the roles (ResidentSlotPlayer, an actor swap's aside): BodyLoaded's.
+int NoBodySlotPlayer() {
+    if (CoopWorldsStoryTaker() >= 2 && g_story_role.from >= 1) {
+        return g_story_role.from;
+    }
+    return RolesResidentPlayer();
 }
 
 int ResidentSlotPlayer() {

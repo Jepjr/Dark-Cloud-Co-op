@@ -123,6 +123,52 @@ void PartnerSnapshotApplied() {
     }
 }
 
+// The record as it was kept, with the object's parts a load just made (the model, its arenas and what they hold: this copy's own).
+static void BodyRecordBack(const Partner &kept) {
+    Partner &now = CurBody();
+    Partner  fresh = now;
+
+    now = kept;
+    now.chara = fresh.chara;
+    now.tex_anime = fresh.tex_anime;
+    now.arena = fresh.arena;
+    now.pack = fresh.pack;
+    now.model = fresh.model;
+    now.weapon = fresh.weapon;
+    now.weapon_loaded = fresh.weapon_loaded;
+    now.weapon_mark = fresh.weapon_mark;
+    now.hand = fresh.hand; // coop-p2eyehand: the hand loaded with the body (its weapon in the body's hand until the next step)
+    now.hand_loaded = fresh.hand_loaded;
+    now.hand_motion = fresh.hand_motion;
+    now.held_out = fresh.held_out;
+    now.ex_pack = fresh.ex_pack;
+    now.ex_model = fresh.ex_model;
+    now.ex_arena = fresh.ex_arena;
+    now.ex_chara = fresh.ex_chara; // (the chest motions went with the old model)
+}
+
+// coop-ownobjsweep (the class of coop-ringanswer's desync): the object of a body its record already has (loaded_chara the member) on a
+// copy that holds none: hers after her floor's opening joined, which she played as the game's player (her slot no body there, so her copy
+// never made one, his kept the one it had). Load is the object's and the record's both: it started the record's motion, busy, swing,
+// shots and chest motions again, on the copy that made the object alone. Here the object alone is made: the record and the player's own
+// record go back as they were, as a state set's apply keeps them (BodySnapshotApplied). DC_COOP_MUTATE=own_object_reads (twin): Load.
+bool LoadObjectAlone(int chara) {
+    if (Mutated("own_object_reads")) {
+        return Load(chara);
+    }
+    const Partner   kept = CurBody();
+    const PlayerOwn kept_own = CurOwn();
+
+    if (!Load(chara)) {
+        return false;
+    }
+    BodyRecordBack(kept);
+    CurOwn() = kept_own;
+    std::fprintf(stderr, "coop: player %d's body object made for its record (member %d): the record kept [link tick %lld]\n", CurSlot() + 1, chara,
+                 (long long) NetplayLinkTick());
+    return true;
+}
+
 static void BodySnapshotApplied(bool pair_slot) {
 
     // R3 S11 (lane D, Jep 11-29): the pair partner the game's player as the set has the roles (her floor's scene, joined: hers on every
@@ -165,26 +211,9 @@ static void BodySnapshotApplied(bool pair_slot) {
         return;
     }
 
+    BodyRecordBack(kept);
     Partner &now = CurBody();
-    Partner  fresh = now;
 
-    now = kept;
-    now.chara = fresh.chara;
-    now.tex_anime = fresh.tex_anime;
-    now.arena = fresh.arena;
-    now.pack = fresh.pack;
-    now.model = fresh.model;
-    now.weapon = fresh.weapon;
-    now.weapon_loaded = fresh.weapon_loaded;
-    now.weapon_mark = fresh.weapon_mark;
-    now.hand = fresh.hand; // coop-p2eyehand: the hand loaded with the body (its weapon in the body's hand until the next step)
-    now.hand_loaded = fresh.hand_loaded;
-    now.hand_motion = fresh.hand_motion;
-    now.held_out = fresh.held_out;
-    now.ex_pack = fresh.ex_pack;
-    now.ex_model = fresh.ex_model;
-    now.ex_arena = fresh.ex_arena;
-    now.ex_chara = fresh.ex_chara; // (the chest motions went with the old model)
     if (!Mutated("snapshot_own_spent")) {
         if (CurOwn().arrive_floor != kept_own.arrive_floor || CurOwn().revive != kept_own.revive) {
             std::fprintf(stderr, "coop: P%d's own record goes back to the state set's after its reload (arrive_floor %d, was %d)\n", CurSlot() + 1,

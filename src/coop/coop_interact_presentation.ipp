@@ -246,7 +246,7 @@ void HoldKeyUp() {
 
 // True when the presentation started (her pickup has its message from it).
 bool StartKeyPresentation(int item_no) {
-    if (Mutated("keypres") || CurBody().chara == nullptr || CurBody().down > 0) {
+    if (Mutated("keypres") || CurBodyObject() == nullptr || CurBody().down > 0) {
         return false;
     }
 
