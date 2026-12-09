@@ -2146,7 +2146,7 @@ void StarJoinWaitServe(std::int64_t tick) {
         [[maybe_unused]] const CatchRef cx{sj.ctx->c, sj.ctx->s, sj.ctx->so, true}; // (the join's own catch-up)
 
         g_star_join_player = sj.player;
-        if (!sj.last_sent && cx.s.pads_begun && CatchOutHeld(cx, px)) {
+        if (!sj.last_sent && cx.s.pads_begun && CatchOutRoom(cx, px)) { // (coop-resendrtt: room for it)
             StarJoinLast(cx, px, sj, tick);
         }
         CatchSend(cx, px);

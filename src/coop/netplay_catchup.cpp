@@ -1320,7 +1320,7 @@ Served ServeArriver(const CatchRef &cx, PeerIx px, const NetplayHello &hello, st
     if (cx.s.pads_begun && cx.s.sent >= cx.s.parts) {
         return Served::kPadsDue;
     }
-    if (!CatchOutHeld(cx, px) || !cx.s.taken) {
+    if (!CatchOutRoom(cx, px) || !cx.s.taken) { // (coop-resendrtt: room, not all held: a direct link's parts go one after another)
         return Served::kOnTheWay;
     }
     if (cx.s.sent < cx.s.parts) {
@@ -1373,7 +1373,9 @@ static Near ArriverNear(const CatchRef &cx, std::int64_t tick) {
     // (seen at 320 ms: "38 behind" on every blob, one round trip 20 ticks). DC_NETPLAY_MUTATE=gap_no_word_age (twin): as before.
     static const bool  no_word_age = NetplayMutated("gap_no_word_age");
     const double       ack_ms = cx.c.out_pieces.pacer.ack_ms;
-    const std::int64_t word_age = no_word_age || ack_ms <= 0.0 ? 0 : (std::int64_t) (2.0 * ack_ms * 60.0 / 1000.0 + 0.999);
+    // (coop-resendrtt: one, with her pads in flight together: each goes as it is due, and his word on it comes back a round trip after it)
+    const double       trips = cx.c.out_pieces.pipelined ? 1.0 : 2.0;
+    const std::int64_t word_age = no_word_age || ack_ms <= 0.0 ? 0 : (std::int64_t) (trips * ack_ms * 60.0 / 1000.0 + 0.999);
     // (coop-onesender: a group waits for nobody, so the usual gap does, a slow copy's too. Alone it is tight: the arriver's screen stays black till it is level)
     const std::int64_t gap = cx.star ? join_gap : fallback ? kFallbackGapTicks : tight ? (no_gap ? 0 : std::max<std::int64_t>(stayer_gap, g_link.delay) + word_age) : join_gap;
     // coop-soakfix4 (soak seeds 1079, 1135, 1183, 1303, 1367: a rejoin under 90 ticks after the host's recording began
@@ -1390,8 +1392,9 @@ bool JoinNear(const CatchRef &cx, std::int64_t tick) {
 }
 
 // coop-onesender: the buttons pressed since go on as they come, two ticks of them at a time, each once the last is held.
+// (coop-resendrtt: once there is room for them: on a direct link as the last have all gone once, not once they are held)
 bool ServePadsDue(const CatchRef &cx, PeerIx px, std::int64_t tick) {
-    return CatchOutHeld(cx, px) && tick - cx.c.sent_to >= 2;
+    return tick - cx.c.sent_to >= 2 && CatchOutRoom(cx, px);
 }
 
 bool CatchHostTick(PeerIx px) {

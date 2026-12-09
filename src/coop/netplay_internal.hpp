@@ -392,6 +392,17 @@ constexpr int kResyncWaitMs = 10000;
 // (i-bag-screen -Case p2: 2 of 9 parts before the joiner's frames ran out); DC_NETPLAY_MUTATE=fixed_pace keeps it
 // (that test's twin).
 constexpr int kPieceWindowStart = 32;
+// coop-resendrtt (12-09, a 400 ms one-way link: a merge's catch-up 11.5 s, the link's floor some 3): one blob was in flight at a time, each
+// 2 MB part of the state set and each 2-tick blob of pads sent once the one before was all held, a round trip each (9 at 800 ms), the window
+// starting at 128 and doubling a round (the first part 6 rounds). Now a direct link's blobs go one after another as soon as the last one's
+// pieces have all gone once (kFlightMost of them unheld at most), the taker holding those that come ahead of their turn (CatchReceiver::ahead)
+// and taking them in order; one window counts every unheld piece of them, up to kWindowMost (the 8 MB state set in a round trip); and a first
+// blob that went whole with no piece again (a clean path) sizes the window by its own delivery, twice the path's rate over its round trip.
+// DC_NETPLAY_MUTATE=blob_waits_held (twin): one blob at a time, its window as before.
+constexpr int           kWindowMost = 8 * kChunks;
+constexpr std::size_t   kFlightMost = 48;
+constexpr std::uint16_t kPieceAhead = 0x4000; // a catch-up piece's part word: sent while a blob before it was still unheld
+bool PipelinedTo(PeerIx px);
 bool OwnWindowLink(PeerIx px);
 int PieceWindowFirst(PeerIx px);
 // coop-steamjoin: over Steam the pieces wait in Steam's own send queue, paced at its send rate, before they reach the wire,
@@ -589,6 +600,18 @@ struct PieceSender {
     std::uint32_t                         sends_here = 0;             // coop-offthread: pieces sent on the game thread
     std::uint32_t                         sends_off = 0;              // and handed to the send thread (PieceSends)
     double                                call_ms_max = 0.0;          // the game thread's longest SendPieces call
+    bool                                  pipelined = false;          // coop-resendrtt: one of a catch-up's blobs in flight together (PipelinedTo)
+    int                                   others = 0;                 // and the pieces of the blobs before it still unheld (one window over all)
+    std::chrono::steady_clock::time_point first_held_at{};            // and when its first piece was seen held (its delivery's spread)
+};
+
+// coop-resendrtt: a catch-up blob whose pieces have all gone once, still in flight while the blobs after it go (Catch::flight).
+struct FlightBlob {
+    std::uint32_t              id = 0;
+    std::vector<unsigned char> bytes;
+    std::uint32_t              held[kChunks / 32] = {};
+    std::uint32_t              counted = 0; // its pieces held, counted into the window of the blob in hand
+    PieceSender                pieces;
 };
 extern std::atomic<int>  g_snap_threads;
 void ExitCountSend();
@@ -1431,6 +1454,10 @@ struct Catch {
     // page list's next blob waits on the taker's landing)
     std::chrono::steady_clock::time_point out_held_at{};
     PieceSender                           out_pieces;
+    std::deque<std::shared_ptr<FlightBlob>> flight; // coop-resendrtt: the blobs before it still in flight, oldest first
+    bool                                  out_flown = false; // and the blob before it went there unheld (its line is said once it is held)
+    bool                                  lossy = false; // and a blob of it went with pieces again or a back-off: the rest go one at a time
+    bool                                  clean = false; // and one went all held with none again: the path is known clean, blobs may go together
     // coop-joinstuck: a blob past one blob's pieces (kChunks: the checkpoint with the host's save slots, 2.19 MB with Jep's 24) goes
     // in parts of kBlobPartMark, one blob each (CatchBlobPart): the whole, and the part in flight of how many
     std::vector<unsigned char>            out_whole;
@@ -2229,6 +2256,7 @@ void SnapBlob(const CatchRef &cx, PeerIx px, std::size_t part, std::size_t parts
 int PieceOverdueMs(PeerIx px);
 void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &data, const std::uint32_t *held, std::uint32_t tick, std::uint32_t magic = kChunkMagic);
 bool CatchOutHeld(const CatchRef &cx, PeerIx px);
+bool CatchOutRoom(const CatchRef &cx, PeerIx px); // coop-resendrtt: the next blob may go (all held, or pipelined and the last all sent once)
 void CatchSend(const CatchRef &cx, PeerIx px);
 void RestartAskServe(const CatchRef &cx); // coop-v04-answered: (netplay_wire.cpp) a joiner's held ask for a fresh state set, taken once it can be
 void ApplyPrepareOnce();
@@ -2289,6 +2317,17 @@ struct CatchReceiver {
     Chunk                      head{};
     std::atomic<long long>     piece_ms{0};
     std::uint32_t              wholes = 0, pieces_out = 0, part_out = 0;
+    // coop-resendrtt: the blobs whose pieces came ahead of their turn (a pipelined sender's), parked by id with their bytes, held bits and
+    // head; a whole one waits there till the blobs before it are taken, then goes on the queue in its order.
+    struct Parked {
+        std::vector<unsigned char> blob;
+        std::uint32_t              held[kChunks / 32] = {};
+        std::uint32_t              count = 0;
+        Chunk                      head{};
+        bool                       whole = false;
+    };
+    std::map<std::uint32_t, Parked> ahead;
+    std::uint32_t                   parked = 0; // (the log's: blobs that waited there)
 };
 extern CatchReceiver g_rx;
 void CatchReceiveWhole(const CatchRef &cx, PeerIx px, RxItem &item);

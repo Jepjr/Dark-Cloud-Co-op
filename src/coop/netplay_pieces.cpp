@@ -13,34 +13,84 @@ namespace {
 // the window doubling, one round a frame; with it kept, the parts after the first go in one or two (Jep's house merge:
 // her 8 MB state set held his black for ~70 of her ticks). DC_NETPLAY_MUTATE=window_per_blob (twin): a fresh window each.
 // The last blob's sending is logged as it is replaced: the rounds (calls that sent pieces) it took, its l-local-play check.
+// A blob's sending, said once it is all held: its rounds, pieces, time and rate (blob `id`, all held at `ended`).
+void BlobWentLines(PeerIx px, std::uint32_t id, const PieceSender &last, std::chrono::steady_clock::time_point ended) {
+    // coop-steamrate: and the blob's bytes over that time, the rate it reached the other copy at (Jep's two-PC joins read here).
+    // coop-pagediff: the time ends when the blob was all held, not when the next began (the page list's next waits on the
+    // taker's landing).
+    const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(ended - last.began).count();
+
+    std::fprintf(stderr, "catchup: blob %u went in %u rounds, %u pieces (%u again), %lld ms; window %d; delivered %.2f MB/s\n", id,
+                 last.rounds, last.sends, last.again, ms, last.window, ms > 0 ? (double) last.bytes / 1048576.0 / ((double) ms / 1000.0) : 0.0);
+    if (last.queue_rate > 0) {
+        std::fprintf(stderr, "catchup: blob %u over Steam: its rate %d KB/s, its queue at most %d KB; paced at most %d KB/s, delivered at most %d KB/s, "
+                             "%u back-offs, %u refused as full\n",
+                     id, last.queue_rate / 1024, last.queue_peak / 1024, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024,
+                     last.pacer.backoffs, last.refused);
+    } else if (last.pacer.direct) {
+        std::fprintf(stderr, "catchup: blob %u direct: paced at most %d KB/s, delivered at most %d KB/s, %u back-offs, acknowledged in %.0f ms (straying %.0f; the link's round trip %.0f ms), overdue %d ms\n",
+                     id, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024, last.pacer.backoffs, last.pacer.ack_ms, last.pacer.ack_dev_ms, LinkPeer(px).rtt_avg_ms,
+                     last.pacer.overdue_ms);
+    }
+    // coop-offthread: where its sends ran (x-town-stayermenu reads it)
+    std::fprintf(stderr, "catchup: blob %u sends: %u on the game thread, %u on the send thread; the game thread's longest send call %.1f ms\n",
+                 id, last.sends_here, last.sends_off, last.call_ms_max);
+    SteamLinkLine(px, "catchup: blob", id);
+}
+
+// coop-resendrtt: a blob all held with none of its pieces again, no back-off, on a direct link: the path is clean, and its delivery says how
+// fast. The window takes twice the path's rate over its round trip (the pieces it held over the spread of their acknowledgements, a frame at
+// the least: one burst read in a frame says only "at least that fast"), never less than it is. On a 2 MB/s path of 33 ms that is the window
+// it had (128); at 800 ms with no limit, the whole state set at once. Said once a catch-up, as it grows.
+bool WentClean(const PieceSender &done) {
+    return done.pacer.direct && done.again == 0 && done.pacer.backoffs == 0 && done.pacer.ack_ms > 0.0 && done.sends >= 32 &&
+           done.first_held_at != std::chrono::steady_clock::time_point{} && done.held_at != std::chrono::steady_clock::time_point{};
+}
+
+int CleanWindow(std::uint32_t id, const PieceSender &done, int window) {
+    if (!WentClean(done)) {
+        return window;
+    }
+    const double spread = std::max(16.0, std::chrono::duration<double, std::milli>(done.held_at - done.first_held_at).count());
+    const double rate = (double) done.sends * kChunkBytes / spread; // bytes a ms
+    const int    sized = (int) std::min<double>(kWindowMost, 2.0 * rate * done.pacer.ack_ms / kChunkBytes);
+
+    if (sized <= window) {
+        return window;
+    }
+    std::fprintf(stderr, "catchup: blob %u went clean (%u pieces, acknowledged over %.0f ms, %.0f ms round trip): the window %d -> %d\n", id, done.sends, spread,
+                 done.pacer.ack_ms, window, sized);
+    return sized;
+}
+
 void NextCatchPieces(const CatchRef &cx, PeerIx px) {
     const PieceSender &last = cx.c.out_pieces;
-    const int          window = NetplayMutated("window_per_blob") ? kPieceWindowStart : last.window;
+    int                window = NetplayMutated("window_per_blob") ? kPieceWindowStart : last.window;
+    // coop-resendrtt: in flight together only while the path is clean. On a lossy one (10%: pieces again in every blob, back-offs) each blob in
+    // flight paces on its own and their resends crowd the link (the [bad] merge 35 s, not 8): once a blob shows them, the rest go one at a time
+    // in the window of one blob, as before.
+    const auto dirty = [](const PieceSender &s) { return s.pacer.backoffs != 0 || s.again * 20 > s.sends; };
+    const bool was = cx.c.lossy;
 
-    if (cx.c.out_id > 1 && last.began != std::chrono::steady_clock::time_point{}) {
-        // coop-steamrate: and the blob's bytes over that time, the rate it reached the other copy at (Jep's two-PC joins read here).
-        // coop-pagediff: the time ends when the blob was all held, not when the next began (the page list's next waits on the
-        // taker's landing).
-        const auto      ended = cx.c.out_held_at != std::chrono::steady_clock::time_point{} ? cx.c.out_held_at : std::chrono::steady_clock::now();
-        const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(ended - last.began).count();
-
-        std::fprintf(stderr, "catchup: blob %u went in %u rounds, %u pieces (%u again), %lld ms; window %d; delivered %.2f MB/s\n", cx.c.out_id - 1,
-                     last.rounds, last.sends, last.again, ms, last.window, ms > 0 ? (double) last.bytes / 1048576.0 / ((double) ms / 1000.0) : 0.0);
-        if (last.queue_rate > 0) {
-            std::fprintf(stderr, "catchup: blob %u over Steam: its rate %d KB/s, its queue at most %d KB; paced at most %d KB/s, delivered at most %d KB/s, "
-                                 "%u back-offs, %u refused as full\n",
-                         cx.c.out_id - 1, last.queue_rate / 1024, last.queue_peak / 1024, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024,
-                         last.pacer.backoffs, last.refused);
-        } else if (last.pacer.direct) {
-            std::fprintf(stderr, "catchup: blob %u direct: paced at most %d KB/s, delivered at most %d KB/s, %u back-offs, acknowledged in %.0f ms (straying %.0f; the link's round trip %.0f ms), overdue %d ms\n",
-                         cx.c.out_id - 1, last.pacer.pace_peak / 1024, last.pacer.delivered_peak / 1024, last.pacer.backoffs, last.pacer.ack_ms, last.pacer.ack_dev_ms, LinkPeer(px).rtt_avg_ms,
-                         last.pacer.overdue_ms);
-        }
-        // coop-offthread: where its sends ran (x-town-stayermenu reads it)
-        std::fprintf(stderr, "catchup: blob %u sends: %u on the game thread, %u on the send thread; the game thread's longest send call %.1f ms\n",
-                     cx.c.out_id - 1, last.sends_here, last.sends_off, last.call_ms_max);
-        SteamLinkLine(px, "catchup: blob", cx.c.out_id - 1);
+    cx.c.lossy = cx.c.lossy || dirty(last) || std::any_of(cx.c.flight.begin(), cx.c.flight.end(), [&](const auto &f) { return dirty(f->pieces); });
+    if (cx.c.lossy && !was && PipelinedTo(px)) {
+        std::fprintf(stderr, "catchup: blob %u: the path loses pieces (%u of %u again, %u back-offs): the blobs after it go one at a time\n", cx.c.out_id,
+                     last.again, last.sends, last.pacer.backoffs);
     }
+    if (cx.c.out_id > 1 && last.began != std::chrono::steady_clock::time_point{} && !cx.c.out_flown) {
+        BlobWentLines(px, cx.c.out_id - 1, last, cx.c.out_held_at != std::chrono::steady_clock::time_point{} ? cx.c.out_held_at : std::chrono::steady_clock::now());
+
+        // (the first blob, the checkpoint, goes alone as before: all held with none again, the path is known clean and the blobs after it go
+        // together in a window its delivery sizes; a first blob on a 10% path that went with the next beside it paced twice over, and the
+        // back-offs it drew held every part after it at 0.3 MB/s, the [bad] merge 4 s slower than main)
+        if (PipelinedTo(px) && !cx.c.lossy && WentClean(last)) {
+            cx.c.clean = true;
+            window = CleanWindow(cx.c.out_id - 1, last, window);
+        }
+    }
+    const bool pipelined = PipelinedTo(px) && !cx.c.lossy && cx.c.clean;
+    cx.c.out_flown = false;
+    window = pipelined ? window : std::min(window, kChunks);
 
     // coop-steamrate: the pace carries on too (its samples start again with the new blob's pieces).
     PiecePacer pacer = last.pacer;
@@ -51,7 +101,34 @@ void NextCatchPieces(const CatchRef &cx, PeerIx px) {
     cx.c.out_pieces = PieceSender{};
     cx.c.out_pieces.window = window;
     cx.c.out_pieces.pacer = pacer;
+    cx.c.out_pieces.pipelined = pipelined;
     cx.c.out_held_at = {};
+}
+
+// coop-resendrtt: the blob in hand, not all held, goes into the flight as the next is made (CatchOutRoom said there is room for it).
+void OutToFlight(const CatchRef &cx) {
+    if (cx.c.out.empty() || cx.c.out_id == 0 || !cx.c.out_pieces.pipelined) {
+        return;
+    }
+    const std::uint32_t count = (std::uint32_t) ((cx.c.out.size() + kChunkBytes - 1) / kChunkBytes);
+    bool                all = true;
+
+    for (std::uint32_t i = 0; i < count && all; i++) {
+        all = (cx.c.out_held[i / 32] & (1u << (i % 32))) != 0;
+    }
+    if (all) {
+        return;
+    }
+    auto blob = std::make_shared<FlightBlob>();
+
+    blob->id = cx.c.out_id;
+    blob->bytes.swap(cx.c.out);
+    std::memcpy(blob->held, cx.c.out_held, sizeof blob->held);
+    blob->pieces = cx.c.out_pieces;
+    blob->pieces.others = 0;
+    blob->counted = cx.c.out_pieces.held_seen;
+    cx.c.flight.push_back(std::move(blob));
+    cx.c.out_flown = true;
 }
 
 // coop-joinstuck: the host: part g_catch.out_part of a blob past one blob's pieces (g_catch.out_whole) as the blob in flight, a blob id
@@ -66,6 +143,7 @@ void CatchBlobPart(const CatchRef &cx, PeerIx px) {
         }
     };
 
+    OutToFlight(cx);
     out.clear();
     put(kBlobPartMark);
     put((std::uint32_t) cx.c.out_part);
@@ -106,6 +184,7 @@ void CatchBlob(const CatchRef &cx, PeerIx px, std::int64_t from, std::int64_t to
         }
     };
 
+    OutToFlight(cx); // coop-resendrtt
     out.clear();
     put((std::uint32_t) from, 4);
     put((std::uint32_t) to, 4);
@@ -300,6 +379,7 @@ void SnapBlob(const CatchRef &cx, PeerIx px, std::size_t part, std::size_t parts
         }
     };
 
+    OutToFlight(cx); // coop-resendrtt
     out.clear();
     cx.c.out_whole.clear(); // coop-joinstuck: no parted blob in flight
     cx.c.out_part = cx.c.out_parts = 0;
@@ -526,9 +606,10 @@ void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &d
 
     // The window: one more for each piece acknowledged since the last call, half when one is overdue (once a round trip).
     if (held_count > out.held_seen) {
-        out.window = std::min<int>(kChunks, out.window + (int) (held_count - out.held_seen));
+        out.window = std::min<int>(out.pipelined ? kWindowMost : kChunks, out.window + (int) (held_count - out.held_seen));
         out.held_seen = held_count;
         out.held_at = now;
+        out.first_held_at = out.first_held_at == Clock::time_point{} ? now : out.first_held_at; // coop-resendrtt
     }
 
     // coop-mpdjflake (Jep, 2026-10-31; the mp-direct-join flakes under load): a receiver that has gone silent, no new
@@ -723,7 +804,10 @@ void SendPieces(PeerIx px, PieceSender &out, const std::vector<unsigned char> &d
     }
 
     // (coop-pacedirect: paced over UDP, once its pace has started, the pace holds the pieces back, not the window.)
-    const int window = fixed ? kFixedWindow : direct && pacer.cut_at != Clock::time_point{} ? kChunks : out.window;
+    // (coop-resendrtt: one window over the pieces of every blob in flight, the blobs before this one's unheld among them)
+    const int window = fixed ? kFixedWindow : direct && pacer.cut_at != Clock::time_point{} ? (out.pipelined ? kWindowMost : kChunks) : out.window;
+
+    in_flight += out.others;
 
     Chunk               chunk{};
     const std::uint32_t sends_before = out.sends;
@@ -830,7 +914,8 @@ std::uint32_t CatchPieces(const CatchRef &cx) {
 } // namespace
 namespace netplay_internal {
 
-bool CatchOutHeld(const CatchRef &cx, PeerIx px) {
+// The blob in hand all held (its parts too: the next part goes as one is held).
+static bool OutHeldInHand(const CatchRef &cx, PeerIx px) {
     for (std::uint32_t i = 0; i < CatchPieces(cx); i++) {
         if ((cx.c.out_held[i / 32] & (1u << (i % 32))) == 0) {
             return false;
@@ -849,8 +934,11 @@ bool CatchOutHeld(const CatchRef &cx, PeerIx px) {
         const std::uint32_t pieces = CatchPieces(cx);
 
         if (pieces > out.held_seen) {
-            out.window = std::min<int>(kChunks, out.window + (int) (pieces - out.held_seen));
+            out.window = std::min<int>(out.pipelined ? kWindowMost : kChunks, out.window + (int) (pieces - out.held_seen));
             out.held_seen = pieces;
+            // (coop-resendrtt: and when, the delivery's spread NextCatchPieces reads)
+            out.held_at = std::chrono::steady_clock::now();
+            out.first_held_at = out.first_held_at == std::chrono::steady_clock::time_point{} ? out.held_at : out.first_held_at;
         }
         // coop-fx51b: and its last round is read here (SendPieces' rounds: all held, it sends nothing), the same way.
         // (window_held_late leaves this read out too: SendPieces here counts the pieces just held into the window, which would undo the twin.)
@@ -873,10 +961,96 @@ bool CatchOutHeld(const CatchRef &cx, PeerIx px) {
     return true;
 }
 
-// The host: the pieces of the blob in flight the joiner lacks (SendPieces).
+// coop-resendrtt: whether this copy's blobs to px may be in flight together: a direct link (Steam's queue, the fixed pace and the window
+// alone send one at a time, as before) to a copy whose receiver takes them (its receiver thread: not the host taking its host-less group's
+// state, H5, which reads them on its game thread).
+bool PipelinedTo(PeerIx px) {
+    static const bool off = NetplayMutated("blob_waits_held") || NetplayMutated("fixed_pace") || NetplayMutated("direct_pace_off");
+    int               queued = 0, rate = 0;
+
+    return !off && !NetSocketQueueOf(px.k(), queued, rate) && !(!RosterHostless().empty() && PeerOfPlayer(coop::kHost) == px.k());
+}
+
+// coop-resendrtt: the blobs in flight before the one in hand: those all held said and gone, their newly held pieces counted into the window
+// in hand, the rest's lost pieces again (SendPieces: only the overdue, each has gone once); the unheld ones the window in hand counts.
+static void FlightSend(const CatchRef &cx, PeerIx px) {
+    int unheld = 0;
+
+    for (auto it = cx.c.flight.begin(); it != cx.c.flight.end();) {
+        FlightBlob         &f = **it;
+        const std::uint32_t count = (std::uint32_t) ((f.bytes.size() + kChunkBytes - 1) / kChunkBytes);
+        std::uint32_t       held = 0;
+
+        for (std::uint32_t i = 0; i < count; i++) {
+            held += (f.held[i / 32] >> (i % 32)) & 1u;
+        }
+        if (held > f.counted) {
+            cx.c.out_pieces.window = std::min(kWindowMost, cx.c.out_pieces.window + (int) (held - f.counted));
+            f.counted = held;
+        }
+        // (and the acknowledgement latency it measured, while the blob in hand has none of its own: each blob takes its pacer from the one
+        // before as it is made, before that one's first acknowledgement, so a run of pipelined blobs never had one; the close's word age
+        // read none, the gap 26 against his word a round trip, 50 ticks, old: the [far] merge 8 s closing)
+        if (f.pieces.pacer.ack_ms > 0.0 && cx.c.out_pieces.held_seen == 0) {
+            cx.c.out_pieces.pacer.ack_ms = f.pieces.pacer.ack_ms;
+            cx.c.out_pieces.pacer.ack_dev_ms = f.pieces.pacer.ack_dev_ms;
+        }
+        if (held >= count) {
+            SendPieces(px, f.pieces, f.bytes, f.held, kCatchBit | f.id); // (its last round read, as CatchOutHeld reads one)
+            BlobWentLines(px, f.id, f.pieces, std::chrono::steady_clock::now());
+            cx.c.out_pieces.window = CleanWindow(f.id, f.pieces, cx.c.out_pieces.window);
+            it = cx.c.flight.erase(it);
+            continue;
+        }
+        SendPieces(px, f.pieces, f.bytes, f.held, kCatchBit | f.id);
+        for (std::uint32_t i = 0; i < count; i++) {
+            unheld += (f.held[i / 32] & (1u << (i % 32))) == 0 && f.pieces.sent_at[i] != std::chrono::steady_clock::time_point{} ? 1 : 0;
+        }
+        ++it;
+    }
+    cx.c.out_pieces.others = unheld;
+}
+
+// The host: every blob it sent all held (the blobs in flight before the one in hand too).
+bool CatchOutHeld(const CatchRef &cx, PeerIx px) {
+    if (!cx.c.flight.empty()) {
+        FlightSend(cx, px); // (those all held leave it)
+    }
+    return OutHeldInHand(cx, px) && cx.c.flight.empty();
+}
+
+// coop-resendrtt: the host: whether the next blob may go now: all held, or (pipelined) each piece of the one in hand gone once and the flight
+// not full. A parted blob's next part goes here then too.
+bool CatchOutRoom(const CatchRef &cx, PeerIx px) {
+    if (CatchOutHeld(cx, px)) {
+        return true;
+    }
+    const PieceSender  &out = cx.c.out_pieces;
+    const std::uint32_t count = CatchPieces(cx);
+
+    if (!out.pipelined || cx.c.out.empty() || cx.c.flight.size() >= kFlightMost) {
+        return false;
+    }
+    for (std::uint32_t i = 0; i < count; i++) {
+        if (out.sent_at[i] == std::chrono::steady_clock::time_point{} && (cx.c.out_held[i / 32] & (1u << (i % 32))) == 0) {
+            return false;
+        }
+    }
+    if (cx.c.out_part + 1 < cx.c.out_parts) {
+        cx.c.out_part++;
+        CatchBlobPart(cx, px);
+        return false;
+    }
+    return true;
+}
+
+// The host: the pieces of the blobs in flight the joiner lacks (SendPieces): the oldest first, then the one in hand.
 void CatchSend(const CatchRef &cx, PeerIx px) {
     RestartAskServe(cx); // coop-v04-answered
-    if (!cx.c.out.empty() && !CatchOutHeld(cx, px)) {
+    FlightSend(cx, px);
+    if (!cx.c.out.empty() && !OutHeldInHand(cx, px)) {
+        // (coop-resendrtt: its pieces said to come ahead of a blob still unheld: a taker with no place for them drops them unacknowledged)
+        cx.c.out_pieces.part = cx.c.flight.empty() ? 0 : kPieceAhead;
         SendPieces(px, cx.c.out_pieces, cx.c.out, cx.c.out_held, kCatchBit | cx.c.out_id);
     }
 }
@@ -1438,6 +1612,17 @@ void CatchReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
         CatchAck(cx, px, id, true);
         return;
     }
+    // coop-resendrtt: a piece sent ahead of a blob still unheld (a pipelined sender's) that is not the next blob's: this thread puts one blob
+    // together at a time, so it is not read or acknowledged; it comes again once overdue, in its turn.
+    if (g_catch_whole == nullptr && (chunk.part & kPieceAhead) != 0 && id > cx.c.in_done + 1) {
+        COOP_LOCAL_FN(log) static std::uint32_t said = 0;
+
+        if (said != id) {
+            said = id;
+            std::fprintf(stderr, "catchup: blob %u's pieces came ahead of blob %u on the game thread: left for later [t %lld]\n", id, cx.c.in_done + 1, LogMs());
+        }
+        return;
+    }
 
     if (id != cx.c.in_id || cx.c.in.size() != chunk.total) {
         // coop-blob1: a blob left before it was whole (its pieces split between this thread and the receiver, each side's share
@@ -1618,6 +1803,13 @@ void ReceiveAck(const CatchRef &cx, PeerIx px, const Ack &ack) {
                 cx.c.out_held[i] |= ack.held[i];
             }
         }
+        for (const auto &f : cx.c.flight) { // coop-resendrtt: a blob in flight before it
+            if (f->id == (ack.tick & ~kCatchBit)) {
+                for (int i = 0; i < kChunks / 32; i++) {
+                    f->held[i] |= ack.held[i];
+                }
+            }
+        }
 
         return;
     }
@@ -1695,6 +1887,24 @@ void CatchReceiverAck(PeerIx px, std::uint32_t id, bool all) {
     g_rx.acks++;
 }
 
+// A blob whole on the receiver, taken in its turn: on the queue whole (its pieces' head, its bytes moved).
+void RxWhole(std::uint32_t id, const Chunk &head, std::vector<unsigned char> &bytes) {
+    RxItem item;
+
+    g_rx.done = id;
+    g_rx.whole_ms[id % 64].store(NowMs(), std::memory_order_relaxed);
+    g_rx.whole_id[id % 64].store(id, std::memory_order_release);
+    item.whole = true;
+    item.session = head.session;
+    item.tick = head.tick;
+    item.total = head.total;
+    item.count = head.count;
+    item.bytes.swap(bytes);
+    g_rx.queue.push_back(std::move(item));
+    g_rx.wholes++;
+    bytes.clear();
+}
+
 // The receiver's record of a datagram it has: a catch-up piece is held (acknowledged at once when its blob is whole or an
 // older one's, else with the pass's acknowledgement: ack_due). coop-small1: and put in its blob; true when the datagram is
 // such a piece, which then reaches the game thread only with its blob, whole (or not at all: an older blob's, sent again).
@@ -1717,14 +1927,47 @@ bool CatchReceiverTake(PeerIx px, const unsigned char *data, int got, bool &ack_
         CatchReceiverAck(px, id, true);
         return true;
     }
+    // coop-resendrtt: a pipelined sender's blobs come together: the one in hand is parked unfinished while another's pieces come, and
+    // taken up again with its own. DC_NETPLAY_MUTATE=blob_waits_held (twin): one blob at a time, a new one's piece starting it afresh.
+    static const bool parks = !NetplayMutated("blob_waits_held");
+
+    if (const auto it = g_rx.ahead.find(id); parks && it != g_rx.ahead.end() && it->second.whole) {
+        CatchReceiverAck(px, id, true); // (whole, waiting for its turn)
+        return true;
+    }
     if (id != g_rx.id || (g_rx.blob.size() != chunk.total)) {
         if (ack_due && id != g_rx.id) {
             CatchReceiverAck(px, g_rx.id, false);
         }
-        std::memset(g_rx.held, 0, sizeof g_rx.held); // (coop-badpackets: the same blob of another length too: what was held was another's)
-        g_rx.id = id;
-        g_rx.count = chunk.count;
-        g_rx.blob.assign(chunk.total, 0);
+        if (parks && id != g_rx.id) {
+            if (!g_rx.blob.empty() && g_rx.id > g_rx.done) {
+                if (g_rx.ahead.size() >= 2 * kFlightMost) {
+                    return true; // (no room: unread, unacknowledged; the sender sends it again)
+                }
+                CatchReceiver::Parked &park = g_rx.ahead[g_rx.id];
+
+                park.blob.swap(g_rx.blob);
+                std::memcpy(park.held, g_rx.held, sizeof park.held);
+                park.count = g_rx.count;
+                park.head = g_rx.head;
+                g_rx.parked++;
+            }
+            g_rx.blob.clear();
+            if (const auto it = g_rx.ahead.find(id); it != g_rx.ahead.end() && it->second.blob.size() == chunk.total) {
+                g_rx.blob.swap(it->second.blob);
+                std::memcpy(g_rx.held, it->second.held, sizeof g_rx.held);
+                g_rx.count = it->second.count;
+                g_rx.head = it->second.head;
+                g_rx.id = id;
+                g_rx.ahead.erase(it);
+            }
+        }
+        if (id != g_rx.id || g_rx.blob.size() != chunk.total) {
+            std::memset(g_rx.held, 0, sizeof g_rx.held); // (coop-badpackets: the same blob of another length too: what was held was another's)
+            g_rx.id = id;
+            g_rx.count = chunk.count;
+            g_rx.blob.assign(chunk.total, 0);
+        }
     }
     g_rx.held[chunk.index / 32] |= 1u << (chunk.index % 32);
     ack_due = true;
@@ -1741,23 +1984,25 @@ bool CatchReceiverTake(PeerIx px, const unsigned char *data, int got, bool &ack_
         whole = (g_rx.held[i / 32] & (1u << (i % 32))) != 0;
     }
     if (whole) {
-        g_rx.done = id;
-        g_rx.whole_ms[id % 64].store(NowMs(), std::memory_order_relaxed);
-        g_rx.whole_id[id % 64].store(id, std::memory_order_release);
         CatchReceiverAck(px, id, true);
         ack_due = false;
-        {
-            RxItem item;
+        // coop-resendrtt: whole ahead of its turn (a blob before it not yet): it waits, parked whole, and goes on the queue after that one
+        if (parks && id != g_rx.done + 1) {
+            CatchReceiver::Parked &park = g_rx.ahead[id];
 
-            item.whole = true;
-            item.session = g_rx.head.session;
-            item.tick = g_rx.head.tick;
-            item.total = g_rx.head.total;
-            item.count = g_rx.head.count;
-            item.bytes.swap(g_rx.blob);
-            g_rx.queue.push_back(std::move(item));
-            g_rx.wholes++;
+            park.blob.swap(g_rx.blob);
+            park.count = g_rx.count;
+            park.head = g_rx.head;
+            park.whole = true;
+            g_rx.parked++;
             g_rx.blob.clear();
+            return true;
+        }
+        RxWhole(id, g_rx.head, g_rx.blob);
+        // (and those parked whole after it, in order)
+        for (auto it = g_rx.ahead.find(g_rx.done + 1); parks && it != g_rx.ahead.end() && it->second.whole; it = g_rx.ahead.find(g_rx.done + 1)) {
+            RxWhole(it->first, it->second.head, it->second.blob);
+            g_rx.ahead.erase(it);
         }
     }
     return true;
@@ -2061,7 +2306,8 @@ void CatchReceiverTick(const CatchRef &cx, PeerIx px) {
         g_rx.done = cx.c.in_done;
         g_rx.count = (std::uint32_t) ((cx.c.in.size() + kChunkBytes - 1) / kChunkBytes);
         std::memcpy(g_rx.held, cx.c.in_held, sizeof g_rx.held);
-        g_rx.acks = g_rx.datagrams = g_rx.wholes = g_rx.pieces_out = g_rx.part_out = 0;
+        g_rx.acks = g_rx.datagrams = g_rx.wholes = g_rx.pieces_out = g_rx.part_out = g_rx.parked = 0;
+        g_rx.ahead.clear(); // (coop-resendrtt)
         g_rx.link = (std::uint32_t) g_links_up;
         // coop-small1: the blob the game thread has part of goes on here, with its bytes (the held bits above say which).
         g_rx.blob = cx.c.in_id > cx.c.in_done ? cx.c.in : std::vector<unsigned char>{};
@@ -2102,9 +2348,14 @@ void CatchReceiverTick(const CatchRef &cx, PeerIx px) {
             std::lock_guard<std::mutex> hold(g_rx.lock);
 
             CatchReceiverPartOut();
+            // (coop-resendrtt: blobs still parked ahead of one never whole: the catch-up ended without them)
+            if (!g_rx.ahead.empty()) {
+                std::fprintf(stderr, "catchup: receiver off with %zu blobs parked ahead, never taken\n", g_rx.ahead.size());
+                g_rx.ahead.clear();
+            }
         }
-        std::fprintf(stderr, "catchup: receiver thread off: %u datagrams read, %u acknowledgements sent; %u blobs handed over whole, %u pieces one by one (and %u of a blob held in part) [t %lld]\n",
-                     g_rx.datagrams, g_rx.acks, g_rx.wholes, g_rx.pieces_out, g_rx.part_out, LogMs());
+        std::fprintf(stderr, "catchup: receiver thread off: %u datagrams read, %u acknowledgements sent; %u blobs handed over whole, %u pieces one by one (and %u of a blob held in part); %u parked ahead of their turn [t %lld]\n",
+                     g_rx.datagrams, g_rx.acks, g_rx.wholes, g_rx.pieces_out, g_rx.part_out, g_rx.parked, LogMs());
     }
 }
 
