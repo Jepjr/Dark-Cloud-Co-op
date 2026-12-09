@@ -1211,6 +1211,14 @@ struct ThereSaid {
 };
 ThereSaid g_there_said; // this copy's own place as last said (a joiner's: its word's ticket)
 COOP_LOCAL(g_there_said, "the zones' link: this copy's own place as last said to player 1's copy (transport)");
+// coop-apartbad: this copy left by a door's split that player 1's copy saw: numbered where it goes at the split's tick (ThereSplit). Till it is
+// out of the place it left (its door's fade), that place is not said or numbered again.
+struct ThereGoing {
+    bool set = false;
+    Zone from, to;
+};
+ThereGoing g_there_going;
+COOP_LOCAL(g_there_going, "the zones' link: this copy's own door split, numbered at its tick (transport)");
 std::uint32_t    g_there_told[coop::kMaxPlayers][coop::kMaxPlayers] = {}; // (player 1's copy) [to][of]: the number told
 NetplayCtlTicket g_there_tickets[coop::kMaxPlayers][coop::kMaxPlayers] = {};
 COOP_LOCAL(g_there_told, "the zones' link: the arrival numbers player 1's copy told each player (transport)");
@@ -1278,6 +1286,41 @@ std::uint8_t ThereBit(int p) {
     return p >= 1 && p <= coop::kMaxPlayers ? (std::uint8_t) (1u << (p - 1)) : 0;
 }
 
+// coop-apartbad (12-09 nightly, test_apart there_first[bad]: she went into the house by a door, he was put on its entrance a tick later; on a 10%
+// loss link her word for the house reached his copy 664 ms after she said it, while his copy numbered his own arrival at once, so he was "there
+// first", the merge went by his state and she, who was there first, stood black for 20 s while his 8.6 MB state set came): a door's split is a
+// tick of the lockstep, so every copy in it, player 1's too, knows on that tick where its leaver goes. Player 1's copy numbers the leaver there now
+// (again: after any there, as its "again" word did, coop-v04-meetproto), not when the leaver's words reach it a one-way trip (and its resends)
+// later; the leaver's copy says nothing more of the place it left (its door's fade) nor of the place it goes to. Players 1-6 alike; a split
+// player 1's copy is not in (a group without him) goes by the words, as before. DC_WORLDS_MUTATE=leaver_numbered_by_word (twin): as before.
+bool ThereSplit(int leaver, const Zone &to, std::uint8_t lockstep) {
+    if (leaver < 1 || leaver > coop::kMaxPlayers || (lockstep & ThereBit(1)) == 0 || (lockstep & ThereBit(leaver)) == 0 ||
+        Mutated("leaver_numbered_by_word")) {
+        return false;
+    }
+    if (coop::OwnPlayer().host()) {
+        ThereNumber(leaver, to, true);
+    }
+    if (Self() == leaver) {
+        g_there_going = ThereGoing{true, Here(), to};
+        g_there_said.zone = to;
+    }
+    return true;
+}
+
+// Whether this copy's own place goes unsaid now: it is still in the place it left by a door's split numbered at its tick (ThereSplit). Out of it,
+// the hold is over: in the place it went to, numbered already; anywhere else (its way changed), said as any change of place is.
+bool ThereOwnHeld(const Zone &here) {
+    if (!g_there_going.set) {
+        return false;
+    }
+    if (here == g_there_going.from && !(here == g_there_going.to)) {
+        return true;
+    }
+    g_there_going.set = false;
+    return false;
+}
+
 // coop-v04-firstthere test hook (DC_WORLDS_TEST_PRESENCE_LOST=P:MS, on the copy that hears it): player P's presences in the MS after its change
 // of zone are lost on the way (a plain datagram, latest wins): the copies its arrival meets judge who was first without them. On the
 // receiving side: a copy the host's process starts (its local seats) may not hold the job's switches. The change of zone is the first one
@@ -1334,6 +1377,69 @@ bool PresenceLost(int from, const Zone &zone) {
     return true;
 }
 
+// coop-apartbad test hook (DC_WORLDS_TEST_THERE_LATE=P:MS, on player 1's copy): player P's There word for a place new to it is taken MS after
+// it is heard, as one lost once and sent again on a bad link (12-09 nightly: 664 ms); its presences come as they are sent.
+struct ThereLate {
+    bool                                  set = false;
+    int                                   from = 0;
+    ThereWord                             w{};
+    Zone                                  was{};
+    bool                                  seen = false;
+    std::chrono::steady_clock::time_point at{};
+};
+
+ThereLate &ThereLateNow() {
+    COOP_LOCAL_FN(test) static ThereLate l{};
+
+    return l;
+}
+
+// Whether the word is held now (its own player's first word for a new place)
+bool ThereLateHold(int from, const ThereWord &w) {
+    static const char *const late = TestEnv("DC_WORLDS_TEST_THERE_LATE");
+    int                      who = 0, ms = 0;
+    ThereLate               &l = ThereLateNow();
+
+    if (late == nullptr || std::sscanf(late, "%d:%d", &who, &ms) != 2 || who != from || w.of != (std::uint32_t) from) {
+        return false;
+    }
+    const bool fresh = l.seen && !(l.was == ThereZone(w));
+
+    l.seen = true;
+    l.was = ThereZone(w);
+    if (!fresh || l.set) {
+        return false;
+    }
+    l = ThereLate{true, from, w, ThereZone(w), true, std::chrono::steady_clock::now() + std::chrono::milliseconds(ms)};
+    std::fprintf(stderr, "worlds: test: player %d's There word for its new place held %d ms (DC_WORLDS_TEST_THERE_LATE)\n", from, ms);
+    return true;
+}
+
+void ThereTake(int from, const ThereWord &w);
+
+// The held word, taken once its time comes (player 1's copy's tick)
+void ThereLateTick() {
+    ThereLate &l = ThereLateNow();
+
+    if (l.set && std::chrono::steady_clock::now() >= l.at) {
+        l.set = false;
+        ThereTake(l.from, l.w);
+    }
+}
+
+// (player 1's copy) a player's own There word taken: numbered in the order the words reach him
+void ThereTake(int from, const ThereWord &w) {
+    // coop-thereorder (no hitches; merge-no-wait): his own place is numbered before any word he takes, as he is there now. He numbered
+    // it only on his tick once a link was up (ThereTick: MyRole), so a joiner's word that came as the link began (every late join into
+    // his town) was numbered first: she was "there first", and a later merge there went by her state, his copy taking her whole state
+    // set in one tick (coop-bliphitch's 80 ms). Players 2-6 are numbered in the order their words reach him, one table every copy reads.
+    // DC_WORLDS_MUTATE=there_host_late (twin): numbered on his tick alone, as before.
+    if (!Mutated("there_host_late") && !ThereOwnHeld(Here())) {
+        ThereNumber(1, Here());
+    }
+    ThereNumber(from, ThereZone(w), w.again != 0);
+}
+
 // A There word heard: player 1's copy numbers a player's own; another copy takes his number.
 bool ThereReceive(int from, const void *data, int size) {
     ThereWord w;
@@ -1348,16 +1454,8 @@ bool ThereReceive(int from, const void *data, int size) {
     PresenceLossZone(w.n == 0 ? from : (int) w.of, ThereZone(w)); // (test hook DC_WORLDS_TEST_PRESENCE_LOST: the change of zone heard)
     if (w.n == 0) {
         // localtaint: the order of arrivals is player 1's copy's alone to give (transport, not the simulation); every copy reads his numbers
-        if (coop::OwnPlayer().host() && w.of == (std::uint32_t) from && (!Mutated("there_by_presence") || w.again != 0)) {
-            // coop-thereorder (no hitches; merge-no-wait): his own place is numbered before any word he takes, as he is there now. He numbered
-            // it only on his tick once a link was up (ThereTick: MyRole), so a joiner's word that came as the link began (every late join into
-            // his town) was numbered first: she was "there first", and a later merge there went by her state, his copy taking her whole state
-            // set in one tick (coop-bliphitch's 80 ms). Players 2-6 are numbered in the order their words reach him, one table every copy reads.
-            // DC_WORLDS_MUTATE=there_host_late (twin): numbered on his tick alone, as before.
-            if (!Mutated("there_host_late")) {
-                ThereNumber(1, Here());
-            }
-            ThereNumber(from, ThereZone(w), w.again != 0);
+        if (coop::OwnPlayer().host() && w.of == (std::uint32_t) from && (!Mutated("there_by_presence") || w.again != 0) && !ThereLateHold(from, w)) {
+            ThereTake(from, w);
         }
         return true;
     }
@@ -1383,8 +1481,13 @@ void ThereTick(const Zone &here) {
     if (self < 1 || self > coop::kMaxPlayers) {
         return;
     }
+    const bool held = ThereOwnHeld(here); // (coop-apartbad: numbered where it goes at its split's tick)
+
     if (coop::OwnPlayer().host()) {
-        ThereNumber(1, here);
+        ThereLateTick(); // (test hook DC_WORLDS_TEST_THERE_LATE)
+        if (!held) {
+            ThereNumber(1, here);
+        }
         for (const coop::PlayerNum to : coop::Joiners()) {
             for (int of = 0; of < coop::kMaxPlayers; of++) { // (by slot)
                 std::uint32_t    &told = g_there_told[to.slot()][of];
@@ -1402,7 +1505,7 @@ void ThereTick(const Zone &here) {
         }
         return;
     }
-    if (g_there_said.set && g_there_said.zone == here && NetplayCtlState(g_there_said.ticket) != 2) {
+    if (held || (g_there_said.set && g_there_said.zone == here && NetplayCtlState(g_there_said.ticket) != 2)) {
         return;
     }
     const ThereWord w{kMagic, WireSelf(), 0u, kThereTag, (std::uint32_t) self, 0u, here.mode, here.map, here.floor, here.half, 0u};
@@ -1585,6 +1688,7 @@ void ArrivePad(int *buttons);      // coop-firstvisit
 void ArriveReleaseRecorded(int event, bool zeroed); // coop-arrivegather (below)
 bool ArriveBoxHere();              // coop-firstvisit
 void ArriveHeard(int from, int town, int event, int step, int d);
+std::uint8_t OwnGroupBits();        // coop-apartbad (below)
 
 namespace {
 
@@ -2830,6 +2934,10 @@ void SplitTo(const Zone &to, int next_map, bool stays, int leaver) {
 
     a.town_notes = true; // coop-cavehold: a door's message waiting for its player's Cross ends with the pair
     a.again = !stays && !Mutated("split_leaver_first");
+    // coop-apartbad: the leaver numbered where it goes on this tick by player 1's copy in this lockstep (ThereSplit): no "again" word of its own
+    if (ThereSplit(leaver, to, OwnGroupBits()) && !stays) {
+        a.again = false;
+    }
     a.held = !Mutated("door_split_unheld");
     // coop-doorcam (Jep's rc1 playtest: P1 went into the mayor's house, P2 outside, "P2's camera spun toward the house"; her log
     // "after the split her eye moved at most 7.0 in a frame", her view 6.0 degrees a frame, none before): the town walk's swing
