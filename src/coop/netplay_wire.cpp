@@ -2499,6 +2499,9 @@ void ReceivePass(const CatchRef &own, PeerIx px, std::chrono::steady_clock::time
         // the leaver's LingerAnswers dropped, peer 66afec3d -> 1be6bab9 at tick 119, then the 5 s wait and a drop
         // instead of the split).
         const std::uint32_t linked = LinkPeer(px).last_peer_session;
+        if (!g_link.up && magic == kLeaveMagic && got == (int) sizeof(Busy) && SilentApartLeaveHeard(px, session, buffer)) {
+            continue; // coop-p3close: the host's close word, apart from his silence (SilentApartTick names him left)
+        }
         if (!g_link.up || !LinkPeer(px).peer_hello_got || session != linked) {
             // coop-replayload: a catch-up piece read and dropped says why (his merge's checkpoint lost 31 of its first 32).
             if (magic == kChunkMagic) {

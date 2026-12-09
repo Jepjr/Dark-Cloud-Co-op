@@ -89,6 +89,8 @@ bool SilentApartAllowed(PeerIx px, std::int64_t tick) {
 struct SilentApart {
     bool                                  on = false;
     bool                                  gone = false;
+    bool                                  left = false; // coop-p3close: the host's Leave heard since (SilentApartLeaveHeard)
+    std::uint32_t                         left_word = 0;
     coop::MaybePlayer                     host;
     std::chrono::steady_clock::time_point began{}, quiet_from{};
     LinkCheck                             check; // (the check-in's, as the host's of this copy: one rule, one time)
@@ -178,6 +180,20 @@ void SilentApartTick() {
     const PeerIx px = RootPeer(); // (a joiner's peer 0: the host)
     const long long quiet = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.quiet_from).count();
 
+    // coop-p3close: his Leave came after this copy went apart from his silence (a loaded PC's teardown kept it back past kHoldAfterMs):
+    // he closed his game, and this copy names him left in the close's own words, as a linked copy does (never a merge that waits for him)
+    if (g_silent.left && !g_link.up) {
+        const std::uint32_t word = g_silent.left_word;
+        const int           ended = word == kLeaveEnded ? 1 : word == kLeaveEnding ? 2 : 0;
+
+        std::fprintf(stderr, "netplay: the host's Leave heard %lld ms after this copy went apart from his silence: player 1 left, no merge [t %lld]\n",
+                     (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.began).count(), LogMs());
+        g_silent_relink = std::chrono::steady_clock::time_point{};
+        g_silent_relink_said = false;
+        g_silent = SilentApart{};
+        NetplayPeerQuitApart(px, coop::kHost, ended, ended == 1 ? "quit their game" : "closed their game");
+        return;
+    }
     if (g_link.up || LinkPeer(px).any_at > g_silent.began) {
         std::fprintf(stderr, "netplay: the host heard again %lld ms after this copy went apart from his silence%s [t %lld]\n",
                      (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.began).count(),
@@ -201,6 +217,32 @@ void SilentApartTick() {
     g_silent.gone = true;
     std::fprintf(stderr, "netplay: the host not heard since this copy went apart (%lld ms quiet), and the check-in says gone\n", quiet);
     coop::TransitionLeave(coop::LeaveWhy::Silent, coop::Side::Alone, CopyBit(g_silent.host), "SilentApartTick"); // (coop-v04-steps)
+}
+
+// coop-p3close (the 3-copy close row red 1 run in 3 on PC-02: player 1's exit joined netplay's threads and tore the game down before its Leave
+// went, ~900 ms quiet; his joiners went apart from his silence at 750 ms, and the Leave the control channel then delivered was dropped as a
+// word of a link that is down, its datagram only "heard again": both joiners waited for a merge with a closed game, "Waiting for Player 1"):
+// the host's Leave under the link this copy went apart from is his close's word, read as a linked copy reads it (drop-detect-probe: the
+// close notice wins over the silence). Every joiner alike (players 2-6: the joiner's silent apart). Not a split's Leave (its tick: the pair
+// plays on apart) nor a given-up catch-up's. DC_NETPLAY_MUTATE=silent_apart_leave_unread (twin): dropped, as before.
+bool SilentApartLeaveHeard(PeerIx px, std::uint32_t session, const void *data) {
+    if (!g_silent.on || g_silent.gone || px != RootPeer() || NetplayMutated("silent_apart_leave_unread")) {
+        return false;
+    }
+    Busy leave;
+
+    std::memcpy(&leave, data, sizeof leave);
+    const std::uint32_t word = leave.unused;
+
+    // (a joiner's peer 0 is the host: his Leave, under the link it went apart from)
+    if (session == 0 || session != LinkPeer(px).last_peer_session || (word & kCatchBit) != 0 || word == kLeaveGaveUp || word == kLeaveWentOn) {
+        std::fprintf(stderr, "netplay: a Leave heard apart from the host's silence, not his close's (session %08x, the link's %08x, player %u, word %08x)\n",
+                     (unsigned) session, (unsigned) LinkPeer(px).last_peer_session, (unsigned) leave.player, (unsigned) word);
+        return false;
+    }
+    g_silent.left = true;
+    g_silent.left_word = word;
+    return true;
 }
 
 // coop-v04-steps: the silent apart's notice step on its own copy apart (SilentApartTick): the silent host named gone.
