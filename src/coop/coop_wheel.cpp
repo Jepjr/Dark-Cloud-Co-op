@@ -1479,9 +1479,18 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
         const bool    has_pad = NetplayPlayerPad(p, pad) || couch;
         const bool    plays = couch || (Mutated("ring_partner_seats_only") ? NetplaySeatPlays(p) : NetplayJoinerPlays(p) && NetplayLinkUp());
         Wheel        &w = g_wheels[p.slot()];
+        // coop-ringanswer (the 12-09 desync, job 00639323972205189125-36060: after he joined her opening scene of B1 by her state, the
+        // copies parted on g_ring_held[1] alone, his 0040, hers 0000): on a floor a ring is stepped for a player with a body there. That
+        // was read as the body's CCharacter (g_bodies[slot].chara), this copy's own heap object, which the state set's apply keeps per
+        // copy (COOP_KEPT_BY "body buffers"): his copy still held the object it had loaded for her before the roles moved, hers (she is
+        // the game's player there) never had one, so his copy stepped her ring on her presses and hers did not. Now by shared state alone,
+        // as BodyPlays reads a body: the resident (the game's player, whose body is the game's globals) has none in g_bodies, and a record
+        // with no member loaded (loaded_chara, summed and carried) has none; alike on every copy, for players 2-6.
+        // DC_COOP_MUTATE=ring_body_object (twin): the copy's own object, as before.
+        const bool no_body = Mutated("ring_body_object") ? g_bodies[p.slot()].chara == nullptr : p == coop::Resident() || g_bodies[p.slot()].loaded_chara < 0;
 
         if (plays && has_pad && (couch || mode == GAME_MODE_DUNGEON || town_rings) && (p == coop::BesidePlayer() || !Mutated("wheel_two_only")) &&
-            !(mode == GAME_MODE_DUNGEON && g_bodies[p.slot()].chara == nullptr)) {
+            !(mode == GAME_MODE_DUNGEON && no_body)) {
             BodyScope body(p.slot());
 
             StepElementRing(p, pad);
