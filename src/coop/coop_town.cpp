@@ -6024,7 +6024,12 @@ int CoopTownHerRoomEvent(const void *program, int room_mode) {
 
     g_room_event.villager = -1;
     // coop-pt1111a: a room's item box in reach: opened as Toan's walk opens one (her Cross is spent on it)
-    if (room_mode == 0 && EdInteriorFlag != 0 && HerRoomBoxAt()) { // ED_IN_MODE_WALK
+    // coop-exittalk2 (Jep 12-09, the same rule as coop-exittalk's talks): a room's item box opens beside player 1's door opening together
+    // too (room mode 1, ED_IN_MODE_DOOR_OPEN, which reaches here only then: CoopTownTalkCross). A box runs no script: its flag, its item into
+    // the opener's bag, its lid and sound, and its message in the opener's own message slot (CoopSysMesSetIn), stepped and drawn whatever
+    // the room's mode (EdSystemMesStep runs every step). It asked for the walk, so a Cross there waited till his door was gone.
+    // DC_COOP_MUTATE=exitbox_held (twin): the walk alone, as before.
+    if ((room_mode == 0 || (room_mode == 1 && !Mutated("exitbox_held"))) && EdInteriorFlag != 0 && HerRoomBoxAt()) { // ED_IN_MODE_WALK
         return -1;
     }
     // (coop-talks2: a pickup, a script of the room's, only in its walk; a talk beside his talk or menu too)
