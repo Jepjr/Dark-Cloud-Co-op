@@ -188,6 +188,11 @@ void NetplayStopThreads() {
         return;
     }
     done = true;
+    // coop-leavefirst: this copy's closing words first, answered, while every thread still runs; then the teardown below.
+    // DC_NETPLAY_MUTATE=leave_after_teardown (twin): after it (the atexit's), as before.
+    if (!NetplayMutated("leave_after_teardown")) {
+        NetplayExitSay();
+    }
     g_exit_past = true;
     {
         g_exit_stop = true;

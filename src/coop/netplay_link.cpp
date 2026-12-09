@@ -26,6 +26,52 @@ void CloseGroupOver(const CatchRef &cx, PeerIx px, const char *why, bool forget)
     Close(cx, px, why, how);
 }
 
+// coop-leavefirst (the 3-copy close row red 1 run in 3 on PC-02, coop-p3close: player 1's exit joined netplay's threads, flushed the
+// partner log and pinned the GL driver, ~900 ms, before this said its Leave; his joiners went apart from his silence at 750 ms first):
+// a closing copy's words, its Leave and its worlds "closed its game", said first, as the game's loop ends (NetplayStopThreads, before
+// any thread is stopped), each answered on the control channel (the socket reader still runs: NetSocketReceive reads its queue), then
+// the teardown. Every seat alike (the host and players 2-6; a window closed, a test's stop, the run's end). Once; the atexit calls it too
+// (an exit that skips main). DC_NETPLAY_MUTATE=leave_after_teardown (twin, NetplayStopThreads): after the teardown, as before.
+void NetplayExitSay() {
+    COOP_LOCAL_FN(own) static bool done = false;
+
+    if (done) {
+        return;
+    }
+    done = true;
+    // coop-leaveheld test hook (DC_NETPLAY_TEST_SLOW_EXIT_MS=N): the exit holds its Leave back N ms, as a loaded PC's teardown did before
+    // coop-leavefirst (PC-02's landing: over 750 ms, so the other copies held this one, or went apart from it, before its Leave came).
+    if (const int slow = TestEnvInt("DC_NETPLAY_TEST_SLOW_EXIT_MS", 0); slow > 0) {
+        std::fprintf(stderr, "netplay: test: this copy's exit waits %d ms before its Leave\n", slow);
+        std::fflush(stderr);
+        std::this_thread::sleep_for(std::chrono::milliseconds(slow));
+    }
+    NetplayExitSaySends();
+    SayLeaving(RootPeer()); // (the exit's: no scope is open)
+    // coop-v04-answered: the Leave answered before the copy goes (it went 3 times blind): at most 1 s, 0.2 s at a test's --frames end
+    CtlFlush(dc::app::GameFrameBudgetSpent() ? 200 : 1000);
+    // coop-hostquit: the game closing, in a session (linked or apart): every other player told on the worlds channel too,
+    // resent till acknowledged (at most 1 s), so a copy apart hears it as a linked one hears the Leave above.
+    // (Not a test's end on its --frames budget: no player left there.)
+    // coop-v04-closeinwait: a game closed (or a test's stop) inside a wait of the link (the others' pads, a hold, a catch-up)
+    // said its Leave there and closed the link at once (QaStopInWait, SDL_EVENT_QUIT), so it reached here with the link down
+    // and its closing word went unsaid: its Leave went under the session that Close ended (Close takes a new one), so it is said.
+    // DC_NETPLAY_MUTATE=closing_word_after_close_unsaid (twin): only with the link up, as before.
+    const bool left_here = g_link.told_session != 0 && (g_link.told_session == g_link.session || g_link.told_session == g_link.closed_session) &&
+                           !NetplayMutated("closing_word_after_close_unsaid");
+
+    if (g_link.started && (g_link.up || left_here || CoopWorldsPairApart()) && !dc::app::GameFrameBudgetSpent()) {
+        // coop-v03pt2-g13c test hook (DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS=N): the worlds' word N ms after the Leave, as a loaded PC's
+        // came: the host has let this copy go and forgotten its address by then, so every word of it is a stranger's there
+        if (const int late = TestEnvInt("DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS", 0); late > 0) {
+            std::fprintf(stderr, "netplay: test: this copy's worlds leaving word waits %d ms after its Leave\n", late);
+            std::fflush(stderr);
+            std::this_thread::sleep_for(std::chrono::milliseconds(late));
+        }
+        CoopWorldsSayLeft(false, 2, 1000);
+    }
+}
+
 // coop-hostsilent (netfail R1): a link that ends because a copy went on apart through a silence (a joiner whose host was not heard past
 // kHoldAfterMs, SilentApartBegin; on the host, that joiner's Hellos from apart: HoldsTick): each copy apart in place, as at a drop (the session
 // Dropped, the worlds' DropApart, the merge bringing them back), but nobody is named gone: no "has left", no member, seat or player given up
@@ -2515,37 +2561,7 @@ bool Open(PeerIx px) {
         g_keepalive_thread = std::thread(Keepalive); // (coop-cand58: joined by NetplayStopThreads)
         std::atexit([] {
             NetplayStopThreads(); // coop-cand58: (done in main as RunGame returns; this for an exit that skips it)
-            // coop-leaveheld test hook (DC_NETPLAY_TEST_SLOW_EXIT_MS=N): the exit's teardown takes N ms more before the Leave goes,
-            // as a loaded PC's did (PC-02's landing: over 750 ms, so the other copy held this one before its Leave came).
-            if (const int slow = TestEnvInt("DC_NETPLAY_TEST_SLOW_EXIT_MS", 0); slow > 0) {
-                std::fprintf(stderr, "netplay: test: this copy's exit waits %d ms before its Leave\n", slow);
-                std::fflush(stderr);
-                std::this_thread::sleep_for(std::chrono::milliseconds(slow));
-            }
-            NetplayExitSaySends();
-            SayLeaving(RootPeer()); // (the exit's: no scope is open)
-            // coop-v04-answered: the Leave answered before the copy goes (it went 3 times blind): at most 1 s, 0.2 s at a test's --frames end
-            CtlFlush(dc::app::GameFrameBudgetSpent() ? 200 : 1000);
-            // coop-hostquit: the game closing, in a session (linked or apart): every other player told on the worlds channel too,
-            // resent till acknowledged (at most 1 s), so a copy apart hears it as a linked one hears the Leave above.
-            // (Not a test's end on its --frames budget: no player left there.)
-            // coop-v04-closeinwait: a game closed (or a test's stop) inside a wait of the link (the others' pads, a hold, a catch-up)
-            // said its Leave there and closed the link at once (QaStopInWait, SDL_EVENT_QUIT), so it reached here with the link down
-            // and its closing word went unsaid: its Leave went under the session that Close ended (Close takes a new one), so it is said.
-            // DC_NETPLAY_MUTATE=closing_word_after_close_unsaid (twin): only with the link up, as before.
-            const bool left_here = g_link.told_session != 0 && (g_link.told_session == g_link.session || g_link.told_session == g_link.closed_session) &&
-                                   !NetplayMutated("closing_word_after_close_unsaid");
-
-            if (g_link.started && (g_link.up || left_here || CoopWorldsPairApart()) && !dc::app::GameFrameBudgetSpent()) {
-                // coop-v03pt2-g13c test hook (DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS=N): the worlds' word N ms after the Leave, as a loaded PC's
-                // came: the host has let this copy go and forgotten its address by then, so every word of it is a stranger's there
-                if (const int late = TestEnvInt("DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS", 0); late > 0) {
-                    std::fprintf(stderr, "netplay: test: this copy's worlds leaving word waits %d ms after its Leave\n", late);
-                    std::fflush(stderr);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(late));
-                }
-                CoopWorldsSayLeft(false, 2, 1000);
-            }
+            NetplayExitSay();     // coop-leavefirst: said there already, first (this for an exit that skips main, or the twin)
             CatchReceiverStopAtExit(); // coop-quitcrash
         });
     }

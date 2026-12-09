@@ -1899,6 +1899,7 @@ void SilentApartBegin(const CatchRef &cx, PeerIx px, std::int64_t tick, long lon
 void SilentApartFromHold(const CatchRef &cx, PeerIx px, const char *why); // coop-silencehold: a held copy that played past its hold: the same close
 void SilentApartTick(); // coop-hostsilent: each tick of a copy apart from a silent host (its peer 0, the root peer)
 bool SilentApartLeaveHeard(PeerIx px, std::uint32_t session, const void *data); // coop-p3close: the host's Leave while apart from his silence (a Busy)
+void NetplayExitSay(); // coop-leavefirst: a closing copy's Leave and closing word, answered, before its teardown (once)
 bool SilentApartRelinkSession(PeerIx px, std::uint32_t session); // coop-hostsilent: px's catch-up pieces of the session it merges back under
 bool SilentApartRelinkSessionIs(PeerIx px, std::uint32_t session); // (coop-silentrejoin: the session alone, no twin)
 void StallNotice(coop::MaybePlayer player); // coop-hostsilent (R5): player not heard (none: no one is), this tick
