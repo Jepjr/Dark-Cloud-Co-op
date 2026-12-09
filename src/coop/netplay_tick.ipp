@@ -37,6 +37,7 @@ void NetplayFrameStart(PeerIx px) {
         if (there || late) {
             g_link.load_hold = false;
             held_since = {};
+            NetplayResyncLoadDone(); // coop-resyncspread
             std::fprintf(stderr, "netplay: resync load done: the lockstep goes on from tick %lld (player %d, %s)\n", (long long) g_link.tick, g_link.player.n(),
                          there ? "in the resync's place" : "the wait ran out");
         }
@@ -492,8 +493,17 @@ void NetplayTick() {
         ResyncCause("postponed: the host had no town or dungeon", "NetplayTick");
     }
 
-    if (tick == g_link.resync_tick && !Resync(RootPeer())) {
-        return;
+    // coop-resyncspread: once a frame till every copy holds the host's state; meanwhile no tick, and the mode holds (NetplayResyncHoldsFrame)
+    if (tick == g_link.resync_tick) {
+        const int went = Resync(RootPeer());
+
+        // (a test's unbounded clock: a held frame at the game's pace, not thousands a second; a frame's own pace does it in play)
+        if (went == 0 && ClockUnbounded()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        }
+        if (went <= 0) {
+            return;
+        }
     }
 
     // The state as this tick starts, before either copy's input for it (not on a resync tick, which

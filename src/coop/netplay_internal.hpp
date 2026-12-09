@@ -2302,7 +2302,7 @@ void ZoneModeEnded();
 void TakeState(const std::vector<unsigned char> &state, bool own = false, bool raw_put = false, coop::TakeWhy why = coop::TakeWhy::CatchUp);
 // mainred-4: a resync's raw blocks (the host's, as it took the state), put as the mode ends, before its own resets (NetplayModeEnded)
 bool PutResyncRaw(const std::vector<unsigned char> &state);
-bool Resync(PeerIx px);
+int Resync(PeerIx px); // coop-resyncspread: 1 taken, 0 the transfer goes on (the mode holds), -1 the link closed
 extern int g_test_epoch;
 extern int g_test_epoch_resyncs;
 extern std::int64_t g_test_press_since;

@@ -33,6 +33,8 @@ struct CoopPerfTimedPart {
     std::int64_t  began_us = -1;
 };
 void CoopPerfFlipEnd();
+// coop-resyncspread (tests, DC_COOP_TEST_LONGFRAMES): a frame shown (a game frame's flip, a loading card's tick): a long wait since the last said
+void CoopPerfFrameShown(const char *what);
 
 // Whether this tick ends without waiting for the next boundary because the game is behind the clock.
 // MGFlip used to wait for the boundary after the one a late tick missed, so each late tick (a slow

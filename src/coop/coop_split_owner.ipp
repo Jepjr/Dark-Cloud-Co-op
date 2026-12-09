@@ -1936,6 +1936,7 @@ bool SplitFirstLoadCardHeld() {
 // The game loop's one call at a frame's end, before it is shown (coop-splitcard; coop-pt4lobbyshape): view 0's window lobby opened on a
 // pane-mate's ask, stepped and drawn (coop::lobby::PlayingFrame, every copy: it returns at once off a split view 0), then the held area card.
 void SplitFrameEnd() {
+    NetplayResyncHeldFrameEnd(); // coop-resyncspread: a frame a resync's transfer held: its area card (no mode loop ran)
     coop::lobby::PlayingFrame();
     if (SplitFirstLoadCardHeld()) {
         // coop-undercards: the card was over (faded to black) and the panes laid out under it: held black, never the card shown again at

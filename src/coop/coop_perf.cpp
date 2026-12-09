@@ -321,7 +321,30 @@ bool CoopPerfCatchingUp() {
     return g_perf.owed > 0 || passed > 0;
 }
 
+// coop-resyncspread (tests: DC_COOP_TEST_LONGFRAMES=<ms>): the wait between two frames shown, a game frame's flip or a loading card's
+// tick (a load's yield to its card, CoopAreaCardWaited), past ms on its own line. A zone load's tick ("frame-time") spans the whole load
+// while its card was drawn tick by tick: this is the wait a player saw.
+void CoopPerfFrameShown(const char *what) {
+    static const int long_ms = TestEnvInt("DC_COOP_TEST_LONGFRAMES", 0);
+    COOP_LOCAL_FN(test) static Clock::time_point last{};
+    COOP_LOCAL_FN(test) static const char *last_what = "";
+
+    if (long_ms <= 0) {
+        return;
+    }
+    const Clock::time_point now = Clock::now();
+
+    if (last != Clock::time_point{}) {
+        if (const double ms = Ms(now - last); ms > long_ms) {
+            std::fprintf(stderr, "frame-gap: link tick %lld: %.1f ms from a %s to a %s\n", static_cast<long long>(NetplayLinkTick()), ms, last_what, what);
+        }
+    }
+    last = now;
+    last_what = what;
+}
+
 void CoopPerfFlipEnd() {
+    CoopPerfFrameShown("game frame");
     Clock::time_point now = Clock::now();
     std::int64_t      count = ClockTickCount();
     if (COOP_LOCAL_FN(own) static int every = 0; every++ % 60 == 0) {

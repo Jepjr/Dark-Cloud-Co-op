@@ -2130,6 +2130,9 @@ int OwnArrivalPhase() {
 }
 
 bool NetplayHoldsJoinFrame() {
+    if (NetplayResyncKeepsFrame()) { // coop-resyncspread: the resync's card kept up over the mode's end frame
+        return true;
+    }
     if (!TakesState(RootCatch()) || !g_link.up) {
         return false;
     }

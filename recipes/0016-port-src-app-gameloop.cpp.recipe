@@ -2,7 +2,7 @@
 target port/src/app/gameloop.cpp
 base port/src/app/gameloop.cpp
 from 3fb86052c81c0d3f4787ea22e2185ee63b0c22ff
-to 66801fb1d47df7b8c752b96b3c4a4a4ac15bec59
+to f9b05df5aea528c596d47c28f60d85ba378676db
 @@ -10,0 +11,1
 +#include <span>
 @@ -41,0 +43,1
@@ -296,37 +296,44 @@ to 66801fb1d47df7b8c752b96b3c4a4a4ac15bec59
 +        DebugStartBeforeModeInit(); // debug start: after a join's resync, the floor the host was on
 @@ -912,0 +1149,1
 +        CoopAreaCardLoaded(); // coop-areacard
-@@ -934,0 +1172,1
-+            NetplayFrameStart(); // coop-snapshot
-@@ -950,0 +1189,6
+@@ -934,0 +1172,3
++            // coop-snapshot; coop-resyncspread: true while a resync's state goes over: the mode does not step (the lockstep's tick waits for
++            // it) and the frame's end draws the area card on black (SplitFrameEnd), never the last frame held frozen while the game thread waited
++            const bool resync_held = NetplayFrameStart();
+@@ -950,1 +1190,7
+- d07d03d396a05784
++            result = resync_held ? 0 : ModeLoop(skip_title); // coop-resyncspread
 +            // coop: netplay: DC_TICK_RAND_LOG=1 logs the random generator after each tick's mode loop, so two runs of the
 +            // same play drawn differently (render size, interpolation) can be shown to step the simulation alike: the
 +            // drawing must never feed its rand (tools/coop-qa/netplay/drawrand.ps1).
 +            if (TickRandLog()) {
 +                std::fprintf(stderr, "tickrand %lld %d %08x\n", (long long) g_frames, (int) mode, PortRandState());
 +            }
-@@ -973,1 +1217,2
+@@ -952,1 +1198,1
+- edacfe5444545e21
++            if (result == 0 && !resync_held && LocalizeLanguagePending() && !MenuOptionOpen() &&
+@@ -973,1 +1219,2
 - 98703d1b14d596d3
 +            // coop-quittitle: or a netplay session's Quit Game applied on this copy (its link closed by the take).
 +            if (result == 0 && (battlemenu::TakeBattleMenuTitleRequest() || NetplayTakeQuitToTitle())) {
-@@ -979,2 +1224,3
+@@ -979,2 +1226,3
 - b3c1176418a9f45d
 - ec91fe12d90416e5
 +            DebugStartTraceWhere(); // debug start: DC_DEBUG_START_TRACE's place lines for the tests
 +            // coop-wave1a: this copy's own player's first-person view (local input), not the world's one-player modes
 +            InputSetLookOnLeftStick(CoopOwnFirstPerson(mode == GAME_MODE_DUNGEON, mode == GAME_MODE_EDIT && viewMode != 0 && EdInteriorFlag == 0));
-@@ -982,1 +1228,4
+@@ -982,1 +1230,4
 - 494abb5e356ff84b
 +            // Jep (co-op), coop-fishdesync: while linked the game's pad keeps its vibration on, every copy alike (each player's own
 +            // option, config word 7, made the game's pad differ: a copy of it is in co-op records the checksum reads); this copy's
 +            // option is applied where its controller is sent to (CoopRumbleSend). DC_NETPLAY_MUTATE=pad_record_own (twin): as before.
 +            GamePad.VibrationEnable(NetplayOwnsPads() && !NetplayMutated("pad_record_own") ? 1 : ConfigWords()[kConfigVibrationOff] == 0);
-@@ -983,0 +1233,2
+@@ -983,0 +1235,2
 +            // coop-splitcard, coop-pt4lobbyshape: a split view's own end of frame (its held area card, view 0's window lobby)
 +            SplitFrameEnd();
-@@ -985,0 +1237,1
+@@ -985,0 +1239,1
 +            CoopWorldsAfterFrame(); // coop-worlds: the tests' screen checks after a split
-@@ -992,0 +1245,15
+@@ -992,0 +1247,15
 +            // debug start: pad 1's L3+R3, from the lockstep's pads when linked, so both copies open the picker
 +            // on the same tick and its choice takes both there.
 +            if (GameDebugStartRequested()) {
@@ -342,7 +349,7 @@ to 66801fb1d47df7b8c752b96b3c4a4a4ac15bec59
 +                std::fill(std::begin(g_where_last), std::end(g_where_last), -2); // debug start: the place again after it
 +                break;
 +            }
-@@ -993,0 +1261,1
+@@ -993,0 +1263,1
 +        NetplayModeEnded(); // coop: netplay
-@@ -997,0 +1266,1
+@@ -997,0 +1268,1
 +        CoopWorldsCheckTownLeave(old_main_mode, NextMapNo); // coop-worlds: a town exit that did not split

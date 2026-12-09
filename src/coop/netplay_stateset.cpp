@@ -7,6 +7,7 @@
 #include "coop/snapshot.hpp"
 #include "data/data_read.hpp" // coop-splitoverlay: DataReadPackRecordsTake / Put
 #include "render/gs_state.hpp" // coop-v03pt2-chests2: MGPortCutInterpolation
+#include "nowload.hpp"         // coop-resyncspread: the held frame's card
 
 namespace netplay_internal {
 
@@ -1207,21 +1208,56 @@ template <class F> void ForCopyPeers(F fn) {
 } // namespace
 namespace netplay_internal {
 
-bool Resync(PeerIx px) {
-    std::int64_t tick = g_link.resync_tick;
-    auto         start = std::chrono::steady_clock::now();
-    auto         sent = start - std::chrono::seconds(1);
-    COOP_LOCAL_FN(own) static PieceSender pieces_of[kNetSocketPeers]; // (16 KB each: not on the stack) coop-six wave 3: a sender per joiner
-    std::vector<unsigned char> own_state; // resync-pack: the sender's state as taken, while its packed bytes go
-    PieceSender       &pieces = pieces_of[0];
+} // namespace netplay_internal
+namespace {
+// coop-resyncspread (no hitches; memory resync-menus: a seamless resync): a resync's transfer, once a frame. It ran in one frame, a
+// loop sleeping on the game thread until every copy held the host's state: a frozen frame of a round trip and more (215 ms on a link
+// of 100 ms each way, seconds on the lag profile). Now ResyncBegin takes and sends, ResyncPoll does one pass of the old loop a frame,
+// and while it waits the lockstep's tick waits and the game's mode does not step (NetplayResyncHoldsFrame): the frame is the area card on
+// black (NetplayResyncHeldFrameEnd), which the resync's load then keeps up. DC_NETPLAY_MUTATE=resync_one_frame (twin): the loop in one
+// frame, as before.
+struct ResyncGoing {
+    bool                                  on = false;
+    bool                                  sends = false;
+    std::chrono::steady_clock::time_point start{}, sent{};
+    std::vector<unsigned char>            own_state; // resync-pack: the sender's state as taken, while its packed bytes go
+    int                                   held_frames = 0; // the frames the game's mode held for it (its card's fade in)
+    bool                                  card_shown = false; // a held frame drew the card: the resync's load keeps it up (nowload.cpp)
+    bool                                  frame_held = false; // this frame runs no mode loop (asked at its start)
+    bool                                  card_frame = false; // this frame's end drew the card (shown)
+    bool                                  keep_next = false;  // the state taken after a card: the next frame keeps it on the window
+    std::int64_t                          tick = -1;           // its tick and link (a link that closed mid-way leaves none going)
+    std::uint32_t                         session = 0;
+};
+ResyncGoing g_resync_go;
+COOP_LOCAL(g_resync_go, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
+PieceSender g_resync_pieces[kNetSocketPeers]; // (16 KB each: not on the stack) coop-six wave 3: a sender per joiner
+COOP_LOCAL(g_resync_pieces, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
+} // namespace
+namespace netplay_internal {
 
-    for (PieceSender &each : pieces_of) {
+namespace {
+void ResyncBegin() {
+    std::int64_t tick = g_link.resync_tick;
+    std::vector<unsigned char> &own_state = g_resync_go.own_state;
+
+    own_state.clear();
+    g_resync_go.on = true;
+    g_resync_go.tick = tick;
+    g_resync_go.session = g_link.session;
+    g_resync_go.start = std::chrono::steady_clock::now();
+    g_resync_go.sent = g_resync_go.start - std::chrono::seconds(1);
+    g_resync_go.held_frames = 0;
+    g_resync_go.card_shown = false;
+    for (PieceSender &each : g_resync_pieces) {
         each = PieceSender{};
     }
 
     // coop-six wave 4 (the host-less group, H2): the group's leader sends its state (4c: the lockstep's decisions are its group's leader's),
     // its pieces through the host's relay. DC_NETPLAY_MUTATE=hostless_resync_by_host (twin): player 1's alone, as before.
     const bool sends = NetplayMutated("hostless_resync_by_host") ? g_link.player.host() : Leads();
+
+    g_resync_go.sends = sends;
 
     if (sends) {
         g_link.resync_state = TakeState();
@@ -1251,11 +1287,17 @@ bool Resync(PeerIx px) {
         // one whole, as before (SendPieces refuses it past kChunks pieces: the resync does not complete)
         g_link.resync_out_parts =
             NetplayMutated("resync_one_part") ? 1u : (std::uint32_t) std::max<std::size_t>(1, (g_link.resync_state.size() + kResyncPartBytes - 1) / kResyncPartBytes);
-        ForCopyPeers([](PeerIx px) { ResyncPartOut(px, pieces_of[px.k()], 0); });
+        ForCopyPeers([](PeerIx px) { ResyncPartOut(px, g_resync_pieces[px.k()], 0); });
     }
 
     std::fprintf(stderr, "netplay: resyncing at tick %lld (host in mode %d, map %d, local map %d, town %s)\n", (long long) tick, (int) mode,
                  (int) MapNo, (int) LocalMapNo, main_select_param);
+}
+
+// One pass of the transfer (the old loop's, a frame): 1 every copy holds the whole state, 0 not yet, -1 the link closed.
+int ResyncPoll(PeerIx px) {
+    const std::int64_t tick = g_link.resync_tick;
+    const bool         sends = g_resync_go.sends;
 
     for (;;) {
         Receive(RootCatch(), px);
@@ -1275,43 +1317,62 @@ bool Resync(PeerIx px) {
         }
         if (held) {
             if (last) {
-                break;
+                return 1;
             }
             if (sends) {
                 const std::uint32_t next = g_link.resync_out_part + 1;
 
-                ForCopyPeers([next](PeerIx px) { ResyncPartOut(px, pieces_of[px.k()], next); });
+                ForCopyPeers([next](PeerIx px) { ResyncPartOut(px, g_resync_pieces[px.k()], next); });
                 continue;
             }
         }
 
         auto now = std::chrono::steady_clock::now();
 
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count() > kResyncWaitMs) {
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - g_resync_go.start).count() > kResyncWaitMs) {
+            g_resync_go.on = false;
             Close(RootCatch(), px, "the resync did not complete");
-            return false;
+            return -1;
         }
         if (QaStopInWait()) { // coop-stophang
+            g_resync_go.on = false;
             Close(RootCatch(), px, "this copy is stopping (the test's stop file)");
-            return false;
+            return -1;
         }
 
         // The host sends the pieces the joiner lacks, paced (SendPieces); both keep the link's inputs going every
         // 30 ms meanwhile.
         if (sends) {
-            ForCopyPeers([tick](PeerIx px) { SendPieces(px, pieces_of[px.k()], g_link.resync_part, LinkPeer(px).resync_held, (std::uint32_t) tick); });
+            ForCopyPeers([tick](PeerIx px) { SendPieces(px, g_resync_pieces[px.k()], g_link.resync_part, LinkPeer(px).resync_held, (std::uint32_t) tick); });
         }
 
-        if (now - sent > std::chrono::milliseconds(30)) {
-            sent = now;
+        if (now - g_resync_go.sent > std::chrono::milliseconds(30)) {
+            g_resync_go.sent = now;
             Send(RootCatch(), px);
         }
+        return 0;
+    }
+}
 
-        std::this_thread::sleep_for(std::chrono::microseconds(500));
+// Every copy holds the state: each takes it alike and leaves for the host's place. False when the link closed.
+bool ResyncEnd(PeerIx px) {
+    const std::int64_t          tick = g_link.resync_tick;
+    const bool                  sends = g_resync_go.sends;
+    PieceSender                &pieces = g_resync_pieces[0];
+    std::vector<unsigned char> &own_state = g_resync_go.own_state;
+
+    g_resync_go.on = false;
+    if (g_resync_go.card_shown && !NetplayMutated("resync_one_frame")) {
+        g_resync_go.keep_next = true;
+        dc::game::now_loading_keep_resync_card();
+    }
+    if (g_resync_go.held_frames > 0) {
+        std::fprintf(stderr, "netplay: the resync's transfer held this copy's mode %d frames, its card up (%s)\n", g_resync_go.held_frames,
+                     g_resync_go.card_shown ? "drawn" : "none");
     }
 
     // coop-mergetime: how long the state took to go over, and how (net-resync-time reads it).
-    long long took = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    long long took = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_resync_go.start).count();
     std::uint32_t pieces_count = (std::uint32_t) ((g_link.resync_state.size() + kChunkBytes - 1) / kChunkBytes);
 
     g_link.resynced_clock = std::chrono::steady_clock::now();
@@ -1383,6 +1444,25 @@ bool Resync(PeerIx px) {
     std::fprintf(stderr, "netplay: resynced at tick %lld (%zu bytes of the host's state), leaving for map %lld\n", (long long) tick,
                  g_link.resync_state.size(), (long long) g_link.resync_target);
     return true;
+}
+} // namespace
+
+// The resync tick, before its inputs (NetplayTick), once a frame till every copy holds the host's state: 1 taken (both leave for the
+// host's place at this frame's end), 0 not yet (this copy's mode holds: NetplayResyncHoldsFrame), -1 the link closed.
+int Resync(PeerIx px) {
+    if (!g_resync_go.on || g_resync_go.tick != g_link.resync_tick || g_resync_go.session != g_link.session) {
+        ResyncBegin();
+    }
+    int went = ResyncPoll(px);
+
+    while (went == 0 && NetplayMutated("resync_one_frame")) { // (the twin: the wait in this frame, on the game thread, as before)
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        went = ResyncPoll(px);
+    }
+    if (went <= 0) {
+        return went;
+    }
+    return ResyncEnd(px) ? 1 : -1;
 }
 
 // Test hook (DC_COOP_MENUPRESS=P:BUTTON:T,..., the menu-triangle tests): player P's agreed pad (1 to 6) holds
@@ -2505,4 +2585,46 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
         CtlSend(px, &refused, sizeof refused);
         cx.s.refused_told = true;
     }
+}
+
+// coop-resyncspread: while a resync's state goes over (Resync waits, NetplayTick returns with no tick), this copy's mode does not step.
+// The game loop asks at each frame's start (NetplayFrameStart's answer, port/src/app/gameloop.cpp): a held frame runs no mode loop and
+// its end (SplitFrameEnd) draws the area card instead (NetplayResyncHeldFrameEnd).
+bool NetplayResyncHoldsFrame() {
+    g_resync_go.frame_held = g_resync_go.on && g_link.up && g_link.resync_tick >= 0 && g_resync_go.tick == g_link.resync_tick &&
+                             g_resync_go.session == g_link.session;
+    return g_resync_go.frame_held;
+}
+
+// A held frame's end: the area card this copy's last load showed, on black, fading in as the resync's load's card does (64 a tick).
+// Once the state is taken, the mode's end frame keeps it on the window (NetplayResyncKeepsFrame) and the resync's load's card starts
+// at full (now_loading_keep_resync_card): one card from the held frames to the load's end, never black between nor a fade in again.
+void NetplayResyncHeldFrameEnd() {
+    if (!g_resync_go.frame_held) {
+        return;
+    }
+    g_resync_go.frame_held = false;
+    g_resync_go.card_frame = true;
+    g_resync_go.card_shown = dc::game::now_loading_draw_resync_card(std::min(128, 64 * (g_resync_go.held_frames + 1))) || g_resync_go.card_shown;
+    g_resync_go.held_frames++;
+}
+
+// The presentation's ask (NetplayHoldsJoinFrame): true for the frame after the last held one (the mode's end frame, nothing drawn), so
+// the card stays up; the held frames themselves are shown.
+bool NetplayResyncKeepsFrame() {
+    if (g_resync_go.card_frame) {
+        g_resync_go.card_frame = false;
+        return false;
+    }
+    if (g_resync_go.keep_next) {
+        g_resync_go.keep_next = false;
+        return true;
+    }
+    return false;
+}
+
+// The resync's load is done (its first frame in the place): nothing kept any longer.
+void NetplayResyncLoadDone() {
+    g_resync_go.keep_next = false;
+    g_resync_go.card_frame = false;
 }

@@ -2,11 +2,22 @@
 target port/include/game/nowload.hpp
 base port/include/game/nowload.hpp
 from f564cfee5323b34acfa108db537c643c57b26420
-to 8119a16cd9190c91e7de2f18c13f50e5c229ff7a
-@@ -41,0 +42,6
+to 4bcaea1d1e9d11b0a4aa6ebb24fc1609840a930e
+@@ -41,0 +42,17
 +/**
 + * coop-splitcard: draws the last load's area card at full over the frame now open (the frame cleared to the loading screen's
 + * black first), while a split screen's first load still waits for a pane after this copy's own load ended.
 + */
 +void now_loading_draw_held_card();
++
++/**
++ * coop-resyncspread: a resync's held frame (its state still going over, the mode not stepping): the loading screen's black over the
++ * frame now open, and this area's card at alpha (0 to 128) on it. False when there is no card to hold (the logos).
++ */
++bool now_loading_draw_resync_card(int alpha);
++
++/**
++ * coop-resyncspread: the resync just taken held frames on its card: the next resync load's card starts at full, not from black.
++ */
++void now_loading_keep_resync_card();
 +

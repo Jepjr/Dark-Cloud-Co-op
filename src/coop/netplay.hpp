@@ -38,7 +38,12 @@ void NetplayTick();
 // coop-snapshot: the main loop's frame start, before the mode's frame (stage 1's round trip takes and puts back the
 // state here, where no game frame is on the stack).
 void NetplayFrameStart(PeerIx px);
-inline void NetplayFrameStart() { NetplayFrameStart(PeerIx::Zero()); } // (the game's hook: a call's root, peer 0)
+// (the game's hook: a call's root, peer 0) coop-resyncspread: true while a resync's state goes over, the frame's mode loop not run
+bool NetplayResyncHoldsFrame();
+inline bool NetplayFrameStart() {
+    NetplayFrameStart(PeerIx::Zero());
+    return NetplayResyncHoldsFrame();
+}
 
 // Whether the link is up, and if so the pad the game's port (0) reads this tick. (coop-onepath S3: port k > 0 is player k + 1's lane,
 // NetplayJoinerPad's: the old "port 1" readers until their slices move to it.)
@@ -291,6 +296,14 @@ bool NetplayHoldsJoinFrame();
 // taken, and if so the map both copies now leave for (NextMapNo's numbering); the game's main loop
 // asks after each tick's pads and leaves its mode (port/src/gameloop.cpp).
 bool NetplayTakeRestart(int &next_map);
+
+// coop-resyncspread: a resync's state still going over: this copy's mode does not step this frame (asked once at the frame's start,
+// NetplayFrameStart's answer); the held frame's end draws the area card (NetplayResyncHeldFrameEnd, from SplitFrameEnd); the frame after
+// the last held one keeps it on the window (NetplayResyncKeepsFrame, NetplayHoldsJoinFrame's); the resync's load's first frame ends it.
+bool NetplayResyncHoldsFrame();
+void NetplayResyncHeldFrameEnd();
+bool NetplayResyncKeepsFrame();
+void NetplayResyncLoadDone();
 
 // coop-mergetime: milliseconds since this copy last held a resync's state, -1 before any (the area card's log line,
 // port/src/nowload.cpp).

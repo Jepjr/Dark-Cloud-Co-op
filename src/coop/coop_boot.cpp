@@ -213,6 +213,7 @@ void CoopAreaCardLoaded() {
 }
 
 void CoopAreaCardWaited(double ms) {
+    CoopPerfFrameShown("loading card's tick"); // coop-resyncspread (tests): the frame gaps a load's card leaves
     CoopPerfLogLoad(true); // coop-six wave 4: any loading screen's spin (a floor's load inside its mode too)
     if (g_card.load_at >= 0 && g_card.loaded_at < 0) {
         g_card.waited += ms;
