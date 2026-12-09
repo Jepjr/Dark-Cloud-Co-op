@@ -12384,6 +12384,57 @@ static bool HisEventBesideHerTalk() {
 // R3 S7b item 4 (Jep 11-28): another talker's room event (or talk from one) runs, one not this copy's own player's: its pictures out of sight
 // here. It read player 2's record and hid on player 1's copy alone, so player 3's copy drew player 2's event and player 3's event was hidden
 // on no copy. DC_COOP_MUTATE=room_hide_pair_copies (twin): player 2's alone, on player 1's copy alone, as before.
+// coop-openertext (Jep's 12-09 v0.4 playtest, split screen: player 1 opened the mayor's cupboard and "A spiky bug's coming out!" showed on
+// player 2's pane too, which looked elsewhere in the room): a room event the game's walker (player 1) started with no talker's event live
+// (LiveTalker 0) ran on every copy and had no owner here: the rule below hid players 2-6's own room events alone, so every other copy drew
+// player 1's windows, sprites and fade. Not split screen's (each pane is its copy's own frame; separate PCs drew it too). The town outdoors
+// already makes it player 1's own (CoopTownTownEventStarts). Now one rule for every player: a room event at one of the room's points that
+// anyone may start (RoomEventAnyones: no story, no scene) is its starter's own, player 1's too, drawn out of sight on every other copy.
+// Story scenes stay the party's. DC_COOP_MUTATE=walker_room_event_shown (twin): player 1's drawn on every copy, as before.
+static bool WalkerOwnRoomEvent() {
+    if (EdInteriorFlag == 0 || g_indoor.mode != 4 || LiveTalker() != 0 || EdInInfo == nullptr || EdEventData == nullptr || !Linked() || CoopWorldsPairApart()) { // ED_IN_MODE_EVENT
+        return false;
+    }
+    const int event = EdEventInfo.event_no;
+
+    if (event <= 0 || !RoomPointEvent(event)) {
+        return false;
+    }
+    // (asked once a drawn frame: the answer kept for its event, its room's script and its room, so the walkers' asks keep theirs)
+    COOP_LOCAL_FN(cache) static const void *program = nullptr;
+    COOP_LOCAL_FN(cache) static std::string room;
+    COOP_LOCAL_FN(cache) static int         asked = -1;
+    COOP_LOCAL_FN(cache) static bool        anyones = false;
+
+    if (program != EdEventData || asked != event || room != EdInInfo->name) {
+        program = EdEventData;
+        asked = event;
+        room = EdInInfo->name;
+        anyones = RoomEventAnyones(EdEventData, EdInInfo->name, event);
+    }
+    return anyones;
+}
+
+// coop-openertext: once a drawn frame (the fade's draw), player 1's own room event's frames drawn out of sight and in sight on this copy, said
+// as it ends (the row's line).
+static void WalkerOwnRoomEventCount(bool hidden) {
+    COOP_LOCAL_FN(log) static int event = 0;
+    COOP_LOCAL_FN(log) static int frames_hidden = 0;
+    COOP_LOCAL_FN(log) static int frames_shown = 0;
+    const int now = WalkerOwnRoomEvent() ? EdEventInfo.event_no : 0;
+
+    if (event != 0 && now != event) {
+        std::fprintf(stderr, "coop-town: player 1's own room event %d over at link tick %lld: drawn %d frames out of sight, %d in sight on %s copy\n", event,
+                     (long long) NetplayLinkTick(), frames_hidden, frames_shown, coop::LinkPlayer().host() ? "its opener's" : "another player's");
+        std::fflush(stderr);
+        frames_hidden = frames_shown = 0;
+    }
+    event = now;
+    if (now != 0) {
+        (hidden ? frames_hidden : frames_shown)++;
+    }
+}
+
 static bool OthersRoomEventOn() {
     const int local = coop::LinkPlayer().n();
 
@@ -12395,7 +12446,7 @@ static bool OthersRoomEventOn() {
             return true;
         }
     }
-    return false;
+    return WalkerOwnRoomEvent() && !coop::LinkPlayer().host() && !Mutated("walker_room_event_shown");
 }
 
 static bool RoomEventHide(int copy = 0) { // (copy 0: any linked copy, the caller's rule names which)
@@ -12455,7 +12506,8 @@ bool CoopTownRoomFadeHiddenBegin() {
     // coop-leaveblack: and after the split till it has cleared, as an event's fade below: the stayer's one-frame fade in starts from the fade's
     // full black, so its first frame was black. DC_COOP_MUTATE=door_fade_end_shown (twin): shown from the split on, as before.
     g_door_fade_clears = g_door_fade_clears && colour[3] > 0.0f;
-    const bool opens = CoopWorldsDoorOpens(coop::kHost) && coop::LinkPlayer().joiner(); // (player 1's: the others' is drawn on their own copy, RoomDoorFadeDraw)
+    // localtaint: a draw: it picks only the target this copy's fade is drawn into; after it, only draw caches and coop-openertext's frame counts are written
+    const bool opens =CoopWorldsDoorOpens(coop::kHost) && coop::LinkPlayer().joiner(); // (player 1's: the others' is drawn on their own copy, RoomDoorFadeDraw)
     if (opens || g_door_fade_clears) {
         if (g_talk_hidden == gfx::kNullTexture) {
             g_talk_hidden = gfx::CreateRenderTarget(640, 480, true);
@@ -12476,7 +12528,10 @@ bool CoopTownRoomFadeHiddenBegin() {
         return RoomEventHide(BesideTalkCopy());
     }
     hers = OthersRoomEventOn() || (hers && colour[3] > 0.0f);
-    return hers && RoomEventHide();
+    const bool hidden = hers && RoomEventHide();
+
+    WalkerOwnRoomEventCount(hidden); // coop-openertext
+    return hidden;
 }
 
 void CoopTownRoomEventHiddenEnd(bool hidden, bool frame_end) {
