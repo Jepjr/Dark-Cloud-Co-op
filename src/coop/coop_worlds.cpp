@@ -1036,6 +1036,10 @@ COOP_LOCAL(g_leaving_building, "apart: this copy split going out of a building a
 // coop-floorsnap: the floor whose "go dungeon" ran last (selectMapNo * 256 + floor), -1000 none (CoopWorldsFloorStarted).
 int g_floor_started_key = -1000;
 int g_floor_started_prev = -1; // coop-floorunlock: and its prev_floor then
+// coop-v04-scenejoin test hook (DC_COOP_TEST_ARRIVAL_STICK=floor): the link tick this copy's floor last started its play (-1: none yet).
+long long g_floor_started_tick = -1;
+COOP_SHARED(g_floor_started_tick);
+bool OwnArrivalHeld(); // coop-v04-scenejoin (below)
 
 // coop-localfix: this copy's floor has had a tick of play since it started (its opening scene over).
 bool g_floor_played = true;
@@ -2311,7 +2315,12 @@ void SendPresence() {
     // coop-dungeonjoin: on a floor, where this copy's player stands and who it is (a merge by her state puts player 1's
     // member where his copy has him: CoopWorldsFloorBecomePartner).
     // (coop-cutscenejoin: not in its own arrival, still on its way down: the other then uses the floor's entrance.)
-    if (here.mode == GAME_MODE_DUNGEON && here.floor >= 0 && UserStatus != nullptr && CharaFrame != nullptr && !CoopWorldsPickJoining()) {
+    // coop-v04-scenejoin (Jep's v0.4 playtest 12-09: "p2 cant move after joining P1 on a dungeon floor"): nor an arrival held behind the
+    // other's opening scene of the floor (floor start held, its play not started here). Her walk-in stopped there short of its end, in the
+    // stairwell's doorway; that place went as her stand, the merge stood her body in it, and the door closed round her: she slid along
+    // the doorway and never got out. DC_WORLDS_MUTATE=stand_mid_arrival (twin): the held arrival's place sent, as before.
+    if (here.mode == GAME_MODE_DUNGEON && here.floor >= 0 && UserStatus != nullptr && CharaFrame != nullptr && !CoopWorldsPickJoining() &&
+        !(OwnArrivalHeld() && !Mutated("stand_mid_arrival"))) {
         sceVu0FVECTOR rotation;
 
         CharaFrame->GetRotation(rotation);
@@ -10742,6 +10751,23 @@ bool CoopWorldsMayLink() {
 
     // (coop-apartstats: a word of the other's characters heard before an offer or its acceptance: MeetWordsTick)
     if (((MergeReady() && g_state.sent_ready) || star_pick) && MeetAgreed(MeetPeer(), here)) {
+        // coop-floorrejoindesync (test): DC_WORLDS_TEST_MERGE_LATE=N@K: this copy's Kth merge and each after it start N of its frames after
+        // they first could, so its link goes by whichever of the host's Hellos came last by then (Jep's v0.4 run: his own link's, after his
+        // star join's). (Its merges before the Kth as they come: a late floor join puts the row's knock inside her replay.)
+        static const char *const late_spec = TestEnv("DC_WORLDS_TEST_MERGE_LATE");
+        static const int         late = late_spec != nullptr ? std::atoi(late_spec) : 0;
+        static const int         late_from_merge = late_spec != nullptr && std::strchr(late_spec, '@') != nullptr ? std::atoi(std::strchr(late_spec, '@') + 1) : 1;
+        COOP_LOCAL_FN(test) static int late_frames = 0;
+        COOP_LOCAL_FN(test) static int late_merges = 0;
+
+        if (late > 0 && late_merges + 1 >= late_from_merge && late_frames < late) {
+            if (late_frames++ == 0) {
+                std::fprintf(stderr, "worlds: test: this copy's merge %d starts %d frames late (DC_WORLDS_TEST_MERGE_LATE)\n", late_merges + 1, late);
+            }
+            return false;
+        }
+        late_frames = 0;
+        late_merges++;
         char where[96];
         char line[160];
 
@@ -21214,6 +21240,15 @@ bool CoopWorldsArrivingApart() {
     return On() && g_state.apart && g_floor_arrival.arriving;
 }
 
+// coop-v04-scenejoin: this copy's own arrival onto the floor it is on is under way, apart (it arrives where the other plays, and its floor's
+// play has not started here: its walk-in, or held behind the other's opening scene of it).
+namespace {
+bool OwnArrivalHeld() {
+    return On() && g_state.apart && g_floor_arrival.arriving && mode == GAME_MODE_DUNGEON && UserStatus != nullptr &&
+           g_floor_started_key != selectMapNo * 256 + UserStatus->cur_floor;
+}
+} // namespace
+
 void PickJoinMerged() {
     if (g_pick_join_key != -1000 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr) {
         g_floor_started_key = selectMapNo * 256 + UserStatus->cur_floor;
@@ -21562,7 +21597,12 @@ static void SceneHandoverTick() {
     coop::TransitionHandOver(coop::HandWhy::Scene, "SceneHandoverTick");
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: her scene no longer hers)
     // (where the scene left her: his place beside her when it is hers now)
-    if (coop::SpawnOccupied(toan, at)) {
+    // coop-v04-scenejoin (the mirror of Jep's 12-09 report: he followed her into B1's lesson): with his place not heard at the merge (his
+    // own arrival held behind her scene sends none) and no entrance kept yet, his place was a guess beside her where the merge found her,
+    // mid-scene at her walk-in's end. The lesson walks her on some 39 units before the floor starts and the stair wall closes behind her:
+    // he became the game's player inside it and slid along it, never out. Beside where the scene left her now.
+    // DC_WORLDS_MUTATE=scene_end_guess_kept (twin): the merge's guess kept, as before.
+    if (coop::SpawnOccupied(toan, at) || (h.guessed != 0 && !Mutated("scene_end_guess_kept"))) {
         float spot[3];
 
         coop::SpawnSecondSpot(at, rotation[1], toan, spot);
@@ -21645,6 +21685,7 @@ bool CoopWorldsFloorBecomePartner() {
         h.toan[1] = toan[1];
         h.toan[2] = toan[2];
         h.yaw = yaw;
+        h.guessed = !known && !entrance ? 1 : 0; // coop-v04-scenejoin (SceneHandoverTick)
         g_merge_state_in = true; // her copy's merge state is in (his member the player at her scene's end)
         coop::TransitionHandOver(coop::HandWhy::FloorMergeScene, "CoopWorldsFloorBecomePartner (her scene)");
         std::fprintf(stderr,
@@ -22094,6 +22135,10 @@ void CoopWorldsTestSlotOnLastBlob() {
     slotsync::SendHeldToCatch();
 }
 
+long long CoopWorldsFloorStartedTick() {
+    return g_floor_started_tick;
+}
+
 void CoopWorldsFloorStarted() {
     g_pick_join_key = -1000; // coop-cutscenejoin: started (Here)
     if (UserStatus != nullptr && CharaFrame != nullptr) {
@@ -22116,6 +22161,7 @@ void CoopWorldsFloorStarted() {
         g_floor_started_key = selectMapNo * 256 + UserStatus->cur_floor;
         g_floor_started_prev = UserStatus->prev_floor; // coop-floorunlock
     }
+    g_floor_started_tick = NetplayLinkTick(); // (DC_COOP_TEST_ARRIVAL_STICK=floor)
 }
 
 // coop-toanfix (Jep 11-30: nobody sees Toan unless they play him): a floor's event makes the game's player another character for good

@@ -102,6 +102,9 @@ void StandInWeaponStep();
 int  StarterCopies(int chara);
 void NewFloorCheck();
 bool Load(int chara);
+// coop-pairdesync: the slot whose body loads afresh this step as its seat comes into the lockstep (every copy on one tick), else -1
+// (coop_core_joiner.ipp's StepSeatBodies, its g_seat_enters).
+int SeatEnteringSlot();
 // coop-joinvisuals: a floor's state set taken from the other copy: the partner's textures out of the table before the port's
 // registry is made again, and her model loaded again after it where the state set stands her (netplay.cpp's apply).
 void PartnerSnapshotTexturesOut();

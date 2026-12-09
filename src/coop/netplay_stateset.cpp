@@ -5,6 +5,7 @@
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 #include "coop/snapshot.hpp"
+#include "data/data_read.hpp" // coop-splitoverlay: DataReadPackRecordsTake / Put
 #include "render/gs_state.hpp" // coop-v03pt2-chests2: MGPortCutInterpolation
 
 namespace netplay_internal {
@@ -1474,6 +1475,93 @@ void SnapQuestsApply() {
     std::fprintf(stderr, "catchup: the state set carries the quests' progress (%u bytes)\n", size);
 }
 
+// coop-splitoverlay (Jep's 12-09 split playtest: joining his B1 lesson mid-scene, her pane showed its text over the cave with no
+// backdrop and no Gate Key picture): the port reads a pack's members (GetPackFile) only where its own records say a pack was loaded
+// (data_read.cpp's loaded_capacities, DataReadPackCapacity), and those records are each process's, outside the state set. The
+// lesson's script read e29img.pak into the read buffer (_LOAD_CHR_FILE) before she joined; the set brought the pack's bytes and the
+// script's pointers to it, but her copy had no record of a pack there, so each later _LOAD_TEXTURE found none of the lesson's
+// pictures and each _DRAW_SPRITE failed ("illegal function call ext 504"). The sender's records of the packs in the set's memory
+// (SnapshotStateHolds) now go with it, in place of this copy's records of that memory. Filled from this copy's own each time the
+// list is made, as the quests'; its size first. DC_NETPLAY_MUTATE=pack_records_not_carried (twin): not put back, as before.
+unsigned char g_snap_pack_records[512 * 1024];
+COOP_CARRIED(g_snap_pack_records, "pack records", "the pack records of the packs in the set as it is taken (SnapPackRecordsFill), put back by SnapPackRecordsApply");
+
+void SnapPackRecordsFill() {
+    std::vector<unsigned char> records;
+    dc::data::DataReadPackRecordsTake(SnapshotStateHolds, records);
+    std::uint64_t size = records.size() + 8 <= sizeof g_snap_pack_records ? (std::uint64_t) records.size() : 0u;
+
+    if (size == 0) {
+        std::fprintf(stderr, "catchup: the pack records (%zu bytes) are more than the set's room for them (%zu): not carried\n", records.size(),
+                     sizeof g_snap_pack_records - 8);
+    }
+    std::memcpy(g_snap_pack_records, &size, 8);
+    std::memcpy(g_snap_pack_records + 8, records.data(), (std::size_t) size);
+    std::memset(g_snap_pack_records + 8 + size, 0, sizeof g_snap_pack_records - 8 - (std::size_t) size);
+}
+
+void SnapPackRecordsApply() {
+    std::uint64_t size = 0;
+
+    std::memcpy(&size, g_snap_pack_records, 8);
+    if (size == 0 || size + 8 > sizeof g_snap_pack_records) {
+        return;
+    }
+    if (NetplayMutated("pack_records_not_carried")) {
+        std::fprintf(stderr, "catchup: test: the state set's pack records not put back (pack_records_not_carried)\n");
+        return;
+    }
+    const int taken = dc::data::DataReadPackRecordsPut(g_snap_pack_records + 8, (std::size_t) size, SnapshotStateHolds);
+
+    std::fprintf(stderr, "catchup: the state set carries %d pack records (%llu bytes)\n", taken, (unsigned long long) size);
+}
+
+// coop-splitoverlay: the folder each event script reads its files from (editloop3's and edit_in's CurrentDir, set by the script's
+// _SET_CURRENT_DIR as it starts) is a std::string, which the set's bytes leave out. Joined into the B1 lesson mid-scene, her copy's was
+// empty, so the lesson's later _LOAD_CHR_FILE read "e29img2.pak" where his read "gedit/s99/chara/e29img2.pak": no pack, and its pages
+// (e29_7 on) failed as above. Each folder now goes with the set: its length (4 bytes) then its text. DC_NETPLAY_MUTATE=script_dirs_not_carried
+// (twin): not put back, as before.
+namespace dc::game {
+std::string &EdEventCurrentDir(); // port/src/game/editloop3.cpp (recipe)
+std::string &EdInCurrentDir();    // port/src/game/edit_in.cpp (recipe)
+} // namespace dc::game
+
+unsigned char g_snap_script_dirs[1024];
+COOP_CARRIED(g_snap_script_dirs, "script folders", "the event scripts' folders as the set is taken (SnapScriptDirsFill), put back by SnapScriptDirsApply");
+
+std::string *ScriptDir(int which) {
+    return which == 0 ? &dc::game::EdEventCurrentDir() : &dc::game::EdInCurrentDir();
+}
+
+void SnapScriptDirsFill() {
+    std::memset(g_snap_script_dirs, 0, sizeof g_snap_script_dirs);
+    for (int which = 0, at = 0; which < 2; which++) {
+        const std::string &dir = *ScriptDir(which);
+        const std::uint32_t size = dir.size() + 4 <= sizeof g_snap_script_dirs / 2 ? (std::uint32_t) dir.size() : 0u;
+
+        std::memcpy(g_snap_script_dirs + at, &size, 4);
+        std::memcpy(g_snap_script_dirs + at + 4, dir.data(), size);
+        at += (int) sizeof g_snap_script_dirs / 2;
+    }
+}
+
+void SnapScriptDirsApply() {
+    if (NetplayMutated("script_dirs_not_carried")) {
+        std::fprintf(stderr, "catchup: test: the state set's script folders not put back (script_dirs_not_carried)\n");
+        return;
+    }
+    for (int which = 0, at = 0; which < 2; which++) {
+        std::uint32_t size = 0;
+
+        std::memcpy(&size, g_snap_script_dirs + at, 4);
+        if (size + 4 <= sizeof g_snap_script_dirs / 2) {
+            ScriptDir(which)->assign(reinterpret_cast<const char *>(g_snap_script_dirs + at + 4), size);
+        }
+        at += (int) sizeof g_snap_script_dirs / 2;
+    }
+    std::fprintf(stderr, "catchup: the state set carries the event scripts' folders: \"%s\" \"%s\"\n", ScriptDir(0)->c_str(), ScriptDir(1)->c_str());
+}
+
 // coop-pt1111e: the dialog framework's sessions (the open one and each talker's slot) and their windows with the state set, as data
 // (dialog::WriteSessions, DialogNpcWriteWindows): the sessions' size and bytes, then the windows' size and bytes. Filled from this
 // copy's own each time the list is made, as the quests'. DC_NETPLAY_MUTATE=dialog_session_not_carried (twin): not read back after
@@ -1680,6 +1768,30 @@ COOP_STATE("clock word", .order = 215, .extra_id = kExtraClockWord, .extra = Coo
            .take = [](TakeFor) { CoopTownClockWordTake(g_take_ticks >= 0 ? g_take_ticks != 0 : RootCatch().so.on); },
            .put_after = [](bool applied) { CoopTownClockWordApply(applied); });
 
+// coop-splitoverlay: the event scripts' folders (SnapScriptDirsFill).
+COOP_STATE("script folders", .order = 217, .extra_id = kExtraScriptDirs,
+           .extra = [](std::size_t *size) -> unsigned char * {
+               SnapScriptDirsFill();
+               *size = sizeof g_snap_script_dirs;
+               return g_snap_script_dirs;
+           },
+           .put_after = [](bool applied) {
+               if (applied) {
+                   SnapScriptDirsApply();
+               }
+           });
+// coop-splitoverlay: the pack records of the packs in the set (SnapPackRecordsFill).
+COOP_STATE("pack records", .order = 216, .extra_id = kExtraPackRecords,
+           .extra = [](std::size_t *size) -> unsigned char * {
+               SnapPackRecordsFill();
+               *size = sizeof g_snap_pack_records;
+               return g_snap_pack_records;
+           },
+           .put_after = [](bool applied) {
+               if (applied) {
+                   SnapPackRecordsApply();
+               }
+           });
 // Each copy's own across an apply (the set carries their globals; these put this copy's back).
 COOP_STATE("use prompt", .order = 300, .cls = coop::state::Class::Local, .why = "this copy's own prompt (coop-clownchest)",
            .before_apply = coop::UsePromptApplyBefore, .keep_after = coop::UsePromptApplyAfter);

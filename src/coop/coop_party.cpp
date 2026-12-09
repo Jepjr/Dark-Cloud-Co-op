@@ -1982,11 +1982,17 @@ bool Load(int chara) {
         partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
     } else if ((was_loaded >= 0 || !Mutated("group_word_unloaded")) && was_floor == selectMapNo * 256 + UserStatus->cur_floor &&
-               (NetplayGroupPastTwo() || (NetplayHostTakesGroupState() && !Mutated("group_replay_placed"))) && !Mutated("group_reload_placed")) {
+               (NetplayGroupPastTwo() || (SeatEnteringSlot() == CurSlot() && !Mutated("seat_entry_link_placed")) ||
+                (NetplayHostTakesGroupState() && !Mutated("group_replay_placed"))) &&
+               !Mutated("group_reload_placed")) {
         // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
         // player's rejoin) keeps its place, the group's state set's, on every copy. Placed beside player 1 again, each copy put it where its own
         // spot search found room: players 2 and 3 stacked on one spot on the group's copies, player 2 elsewhere on player 3's (459 against 483).
         // A pair keeps the floor rule as before. DC_COOP_MUTATE=group_reload_placed (twin): placed beside player 1, as before.
+        // (coop-floorrejoindesync, Jep's v0.4 playtest 12-09 01:42: and a body loaded afresh as its seat comes into the lockstep, a pair's too: every
+        // copy loads it on that tick, but "past two" is each copy's own link word (the host serving the star join says yes, the joiner just out of
+        // its replay no): after every catch-up of player 2's his copy kept her where the set had her and hers put her beside him, OUT OF SYNC at
+        // the next check, and so round again. DC_COOP_MUTATE=seat_entry_link_placed (twin): by the link's word alone, as before.)
         // (coop-zonegroups: and player 1's copy replaying the ticks of the group whose state it took, its own set still him alone: player 3's body,
         // loaded there since coop-zg-door, was placed beside player 2 on his copy alone, OUT OF SYNC. DC_COOP_MUTATE=group_replay_placed (twin))
         // coop-forestback: loaded before or not: the floor kept in its record is the one its place is on (a record with no place on it says none), and the

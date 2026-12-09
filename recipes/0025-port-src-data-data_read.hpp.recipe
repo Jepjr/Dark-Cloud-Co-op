@@ -2,7 +2,7 @@
 target port/src/data/data_read.hpp
 base port/src/data/data_read.hpp
 from 384cc5b321eb75ec44e6d528c68f0640e202ecd5
-to 653cc111ab15d58ff0c4a47090223dca0ee879ad
+to 5141144fa453d020702743b71ac2b2bd0c0b079c
 @@ -6,0 +7,2
 +#include <functional> // Jep (co-op), coop-floorstart
 +#include <iosfwd> // Jep (co-op), coop-townbaked
@@ -66,4 +66,17 @@ to 653cc111ab15d58ff0c4a47090223dca0ee879ad
 +
 +/** Jep (co-op), coop-wepmenu: every DataReadLoadFile so far, and how many of them copied a prefetched file. */
 +void DataReadLoadCounts(std::uint64_t *loads, std::uint64_t *from_prefetch);
++
+@@ -170,0 +230,12
++/**
++ * Jep (co-op), coop-splitoverlay: the pack records (DataReadPackCapacity's, DataReadSourceRange's) of the packs whose bytes held(at)
++ * says another copy will get with them (the state set's carried memory), as bytes: what GetPackFile needs to read those packs there.
++ */
++void DataReadPackRecordsTake(const std::function<bool(const void *)> &held, std::vector<unsigned char> &out);
++
++/**
++ * Jep (co-op), coop-splitoverlay: another copy's pack records (DataReadPackRecordsTake's bytes) put in place of this copy's records
++ * of the memory held(at) says was replaced by its bytes. Returns the records taken, or -1 when the bytes do not read.
++ */
++int DataReadPackRecordsPut(const unsigned char *data, std::size_t size, const std::function<bool(const void *)> &held);
 +

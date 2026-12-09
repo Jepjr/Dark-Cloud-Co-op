@@ -795,6 +795,7 @@ bool ArrivalWalkPartner() {
         g_scene_handover.toan[1] = CurBody().pos[1];
         g_scene_handover.toan[2] = CurBody().pos[2];
         g_scene_handover.yaw = SampleYaw(s);
+        g_scene_handover.guessed = 0; // (his own walk's place: not a guess)
     }
     CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
     CurBody().chara->frame->SetPosition(CurBody().pos);

@@ -605,6 +605,7 @@ void CoopWorldsFloorLayoutAgain();
 // begins on a floor that is not built yet (w-floor-pick run 1: the host's floor 2 started with the link already up).
 void CoopWorldsFloorBuilding(); // coop-twinfix: her Toan hidden from a floor's build, apart
 void CoopWorldsFloorStarted();
+long long CoopWorldsFloorStartedTick(); // coop-v04-scenejoin test hook: the link tick the floor's play last started (-1 none)
 // coop-toanfix: a floor's event makes the game's player chara (_SET_MAIN_CHR2): its own member comes back at the first tick of play after it.
 void CoopWorldsSceneTookPlayer(int chara);
 // coop-fx51c (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup's change, as this copy's catch-up begins (netplay.cpp).
@@ -716,6 +717,7 @@ struct SceneHandover {
     int   member; // player 1's: the game's player at its end
     float toan[3];
     float yaw;
+    int   guessed; // coop-v04-scenejoin: toan a guess beside her where the merge found her (his place not heard, no entrance kept)
 };
 extern SceneHandover g_scene_handover;
 } // namespace coop

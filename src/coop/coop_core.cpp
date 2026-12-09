@@ -1387,40 +1387,56 @@ namespace {
 // coop-v04-doorstuck test hook (DC_COOP_TEST_ARRIVAL_STICK=1): from 30 link ticks after the test joiner's arrival walk ended (where
 // ArrivalStand stood it), its stick is held 60 ticks each way of four (the floor's +x, +z, -x, -z), every copy alike; each way's line says
 // how far its body went, the last the most of the four (a body stood where the game's walk cannot take it anywhere goes nowhere).
-void ArrivalStickForTest(float angle, float &lx, float &ly) {
-    static const bool on = TestEnvOn("DC_COOP_TEST_ARRIVAL_STICK");
-
-    if (!on || coop::BodyPlayerNo() != coop::TestJoiner()) {
-        return;
-    }
-    const long long stood = coop::ArrivalStoodTick(coop::BodyPlayerNo());
-    const long long steps = stood < 0 ? -1 : NetplayLinkTick() - stood - 30;
+// coop-v04-scenejoin: =floor, from 30 link ticks after the floor's play started instead (a join into his floor's opening scene has no
+// arrival walk of hers); =floor:1, the game's player's stick (player 1, his pad port 0: ArrivalStickGamePadForTest). Each way's line also
+// gives the walker's step state as its step reads it (ActorStepSay; from coop-floorjoinstuck's row hook).
+// One run of the four ways (shared by the body's hook and the game pad's): steps ticks into it, pos the walker's place, its step state by
+// step_slot; false outside the run, else the way's floor direction in (mx, mz).
+bool StickWayForTest(long long steps, const float *pos, int step_slot, float &mx, float &mz) {
     COOP_LOCAL_FN(test) static float from[2] = {0.0f, 0.0f};
     COOP_LOCAL_FN(test) static float most = 0.0f;
 
     if (steps < 0 || steps > 240) {
-        return;
+        return false;
     }
     const int way = (int) (steps / 60);
 
     if (steps % 60 == 0) {
         if (way > 0) {
-            const float went = std::hypot(CurBody().pos[0] - from[0], CurBody().pos[2] - from[1]);
+            const float went = std::hypot(pos[0] - from[0], pos[2] - from[1]);
 
             most = std::max(most, went);
-            std::fprintf(stderr, "coop: test: the stick's player after its arrival, way %d: from (%.1f %.1f) to (%.1f %.1f %.1f), went %.1f\n", way - 1,
-                         from[0], from[1], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], went);
+            std::fprintf(stderr, "coop: test: the stick's player after its arrival, way %d: from (%.1f %.1f) to (%.1f %.1f %.1f), went %.1f; step %s\n", way - 1,
+                         from[0], from[1], pos[0], pos[1], pos[2], went, coop::ActorStepSay(step_slot).c_str());
         }
         if (way == 4) {
             std::fprintf(stderr, "coop: test: the stick's player after its arrival went at most %.1f of the four ways\n", most);
-            return;
+            return false;
         }
-        from[0] = CurBody().pos[0];
-        from[1] = CurBody().pos[2];
+        from[0] = pos[0];
+        from[1] = pos[2];
     }
     static const float kWays[4][2] = {{1.0f, 0.0f}, {0.0f, 1.0f}, {-1.0f, 0.0f}, {0.0f, -1.0f}};
-    const float        mx = kWays[way][0], mz = kWays[way][1];
 
+    mx = kWays[way][0];
+    mz = kWays[way][1];
+    return true;
+}
+
+void ArrivalStickForTest(float angle, float &lx, float &ly) {
+    static const bool  on = TestEnvOn("DC_COOP_TEST_ARRIVAL_STICK");
+    static const char *spec = TestEnvOr("DC_COOP_TEST_ARRIVAL_STICK", "");
+    static const bool  floor = on && std::strcmp(spec, "floor") == 0;
+
+    if (!on || std::strcmp(spec, "floor:1") == 0 || coop::BodyPlayerNo() != coop::TestJoiner()) {
+        return;
+    }
+    const long long stood = floor ? CoopWorldsFloorStartedTick() : coop::ArrivalStoodTick(coop::BodyPlayerNo());
+    float           mx = 0.0f, mz = 0.0f;
+
+    if (!StickWayForTest(stood < 0 ? -1 : NetplayLinkTick() - stood - 30, CurBody().pos, coop::BodyPlayerNo().slot(), mx, mz)) {
+        return;
+    }
     lx = mx * cosf(angle) - mz * sinf(angle);
     ly = mx * sinf(angle) + mz * cosf(angle);
 }
@@ -1468,5 +1484,30 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
 
 #include "coop/coop_core_walk.ipp" // (the test walker and the test hooks' places)
 #include "coop/coop_core_joiner.ipp" // (the joiners' bodies and seats)
+}
+// coop-v04-scenejoin test hook (DC_COOP_TEST_ARRIVAL_STICK=floor:1, from coop-floorjoinstuck's row): the four ways for the game's player
+// (player 1 together, its pad port 0, MenuFilterPort) from 30 link ticks after the floor's start, once a tick: his stick pushed full, each
+// way a screen direction (right, up, left, down), its line his place as the step left it.
+void ArrivalStickGamePadForTest(int &lx, int &ly) {
+    static const bool resident = std::strcmp(TestEnvOr("DC_COOP_TEST_ARRIVAL_STICK", ""), "floor:1") == 0;
+    COOP_LOCAL_FN(test) static long long tick = -1;
+    COOP_LOCAL_FN(test) static float     mx = 0.0f, mz = 0.0f;
+    COOP_LOCAL_FN(test) static bool      held = false;
+
+    if (!resident || mode != GAME_MODE_DUNGEON || CoopWorldsFloorStartedTick() < 0) {
+        return;
+    }
+    if (tick != NetplayLinkTick()) {
+        tick = NetplayLinkTick();
+        held = StickWayForTest(tick - CoopWorldsFloorStartedTick() - 30, CharaMain.pos, 0, mx, mz);
+    }
+    if (held) {
+        lx = (int) (128.0f + 127.0f * mx);
+        ly = (int) (128.0f - 127.0f * mz);
+    }
+}
+
+int SeatEnteringSlot() {
+    return g_seat_enters;
 }
 } // namespace coop

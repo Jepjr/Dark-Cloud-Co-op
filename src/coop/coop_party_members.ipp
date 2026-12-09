@@ -147,6 +147,12 @@ static void BodySnapshotApplied(bool pair_slot) {
     // The state set's fields are the pair's (the lockstep reads them): only the model, its arenas and what they hold are this
     // copy's own. The load's placing, motion and counters go back to the state set's.
     const Partner kept = CurBody();
+    // coop-floorrejoindesync (Jep's v0.4 playtest 12-09 01:42, split: OUT OF SYNC at the lockstep's first checksum after player 2 came
+    // back onto player 1's floor, every check after it): the load writes the player's own record too. His copy, the sender, still held
+    // her body on that floor, so his join set her arrival stand (arrive_floor) for a load his copy never makes; this reload, on her copy
+    // alone, spent it (-100), his kept it (0): g_own[1] apart for good. The own record goes back to the set's as the body's does.
+    // DC_COOP_MUTATE=snapshot_own_spent (twin): the load's own record kept, as before.
+    const PlayerOwn kept_own = CurOwn();
     sceVu0FVECTOR facing = {0.0f, 0.0f, 0.0f, 0.0f};
 
     if (CurBody().chara != nullptr && CurBody().chara->frame != nullptr) {
@@ -179,6 +185,13 @@ static void BodySnapshotApplied(bool pair_slot) {
     now.ex_model = fresh.ex_model;
     now.ex_arena = fresh.ex_arena;
     now.ex_chara = fresh.ex_chara; // (the chest motions went with the old model)
+    if (!Mutated("snapshot_own_spent")) {
+        if (CurOwn().arrive_floor != kept_own.arrive_floor || CurOwn().revive != kept_own.revive) {
+            std::fprintf(stderr, "coop: P%d's own record goes back to the state set's after its reload (arrive_floor %d, was %d)\n", CurSlot() + 1,
+                         CurOwn().arrive_floor, kept_own.arrive_floor);
+        }
+        CurOwn() = kept_own;
+    }
     ArrivalSnapshotApplied();
 
     // coop-p1follows (w-town-apart -P1Follows, OUT OF SYNC at the merge's first checksum): the body goes on from the sender's

@@ -717,6 +717,19 @@ BT_ACT_STATUS &ActorAct(int index) {
     return StepField(index, BtActStatus, &ActorStep::act);
 }
 
+// coop-v04-scenejoin test line (from coop-floorjoinstuck's row hook): player index's step state as its step reads it.
+std::string ActorStepSay(int index) {
+    const BT_ACT_STATUS &a = ActorAct(index);
+    char                 line[320];
+
+    std::snprintf(line, sizeof line, "can_act %d locked %d guard %d slow %d action %d/%d busy %d jump %d gauge %.0f run %.3f by_speed %d mask %d velo (%.2f %.2f %.2f)",
+                  (int) a.can_act, a.movement_locked, a.guard_mode, a.slow_walking, a.action_on, a.action_no, a.action_busy, a.jumping, a.action_gauge,
+                  (float) StepField(index, run_speed, &ActorStep::run), (int) StepField(index, BtBySpeedFlag, &ActorStep::by_speed),
+                  (int) StepField(index, DunStepMaskCount, &ActorStep::mask_count), StepField(index, velo__2, &ActorStep::velo)[0],
+                  StepField(index, velo__2, &ActorStep::velo)[1], StepField(index, velo__2, &ActorStep::velo)[2]);
+    return line;
+}
+
 int &ActorPoisonClock(int index) {
     return StepField(index, poison_counter, &ActorStep::poison);
 }

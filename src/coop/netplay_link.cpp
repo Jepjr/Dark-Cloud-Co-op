@@ -951,6 +951,11 @@ bool Begin(PeerIx px, const NetplayHello &mine, bool lone = false) {
 
     g_link.cut_word = g_link.player.host() ? (cut_said != 0 ? arriver : coop::MaybePlayer{}) : coop::PlayerFromWire(LinkPeer(px).peer_hello.cut_walk);
     g_link.my_hello.cut_walk = g_link.player.host() ? (std::uint8_t) g_link.cut_word.n() : 0;
+    if (!g_link.player.host()) { // coop-floorrejoindesync: which of the host's Hellos this link goes by (his link's own, a meeting's, a star join's)
+        std::fprintf(stderr, "netplay: this copy links on the host's Hello: start mode %d%s, link stayer %d, cut walk %d, entrance walk %d\n",
+                     (int) LinkPeer(px).peer_hello.start_mode, LinkPeer(px).peer_hello.start_mode == kStarBack ? " (a star join's return)" : "",
+                     (int) LinkPeer(px).peer_hello.link_stayer, (int) LinkPeer(px).peer_hello.cut_walk, (int) LinkPeer(px).peer_hello.entrance_walk);
+    }
     if (mine.arrival_cut != 0 || LinkPeer(px).peer_hello.arrival_cut != 0 || g_link.cut_word.has()) {
         std::fprintf(stderr, "netplay: cut arrival: this copy (player %d) says %d, player %d's Hello %d, the host's word %d\n", g_link.player.n(),
                      (int) mine.arrival_cut, peer_player.n(), (int) LinkPeer(px).peer_hello.arrival_cut, g_link.cut_word.n());

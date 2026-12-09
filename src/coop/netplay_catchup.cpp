@@ -2033,7 +2033,6 @@ bool NetplayPeerLinking() {
                                  : "netplay: the other copy counts as linking: its link traffic of session %08x%s\n",
                      (unsigned) peer.peer_linking_session, stale ? " (the last link's)" : "");
     }
-
     return !stale;
 }
 

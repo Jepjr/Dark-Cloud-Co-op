@@ -1039,8 +1039,24 @@ void Send(const CatchRef &cx, PeerIx px, std::int64_t newest, Packet *kept) {
         *kept = packet;
     }
 
+    // coop-floorrejoindesync (Jep's v0.4 playtest 12-09: P2 back on his floor, OUT OF SYNC again at each catch-up): player 2 coming back by
+    // a meeting or a star join (out of the lockstep in a pair too: peer0_out is a group's past the pair) links on that join's own Hello
+    // (MeetHello, the star's), never on the host's link Hello: that one is the link it began with, its words spent (24d146a3's cut arrival
+    // and stayer, not kStarBack). Her copy linked on it whenever it came before the star's, played her arrival walk again from the stairs
+    // on her copy alone (g_arrival_walk, her body, g_step at the next check). DC_NETPLAY_MUTATE=pair_back_link_hello (twin): said, as before.
+    const bool pair_back = g_link.player.host() && px.k() == 0 && g_link.peers[0].player.joiner() && !RosterNowOrNext().has(g_link.peers[0].player) &&
+                           ((NetplayMeeting() & CopyBit(g_link.peers[0].player)) != 0 || g_sjs[0].on || g_sjs[0].want);
+    const bool pair_back_said = pair_back && NetplayMutated("pair_back_link_hello");
+    COOP_LOCAL_FN(log) static bool pair_back_logged = false;
+
+    if (pair_back && !LinkPeer(px).peer_ticking && !peer0_out && !elsewhere && !pair_back_logged) {
+        std::fprintf(stderr, "netplay: peer 0's player comes back by a %s: this link's own Hello %s [link tick %lld]\n",
+                     g_sjs[0].on ? "star join" : "meeting", pair_back_said ? "said to it (the twin)" : "not said to it", (long long) g_link.tick);
+    }
+    pair_back_logged = pair_back && !LinkPeer(px).peer_ticking;
+
     // Until the other copy is past its handshake, it may still wait for this copy's Hello.
-    if (!LinkPeer(px).peer_ticking && !peer0_out && !elsewhere) {
+    if (!LinkPeer(px).peer_ticking && !peer0_out && !elsewhere && (!pair_back || pair_back_said)) {
         LinkSend(px, &g_link.my_hello, sizeof g_link.my_hello);
     }
 

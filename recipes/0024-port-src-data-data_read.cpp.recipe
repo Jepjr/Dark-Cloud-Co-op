@@ -2,7 +2,7 @@
 target port/src/data/data_read.cpp
 base port/src/data/data_read.cpp
 from 019ce30bd3f1935b98da815c4d0733bc30e87e1d
-to 92b279fe20e11e892c984d6b259bfdbf39b40d2a
+to 619c4b7c6d79b89cd3303890d65dc173f01307f9
 @@ -12,0 +13,1
 +#include <future> // Jep (co-op), coop-wepmenu
 @@ -33,0 +35,2
@@ -211,7 +211,145 @@ to 92b279fe20e11e892c984d6b259bfdbf39b40d2a
 +    return metadata_bytes.load(std::memory_order_relaxed);
 +}
 +
-@@ -828,0 +1026,25
+@@ -758,0 +956,137
++// Jep (co-op), coop-splitoverlay: see data_read.hpp. A record: its key, capacity and owner (addresses: the copies share one layout),
++// its source (path, member, the members' offsets and sizes, offset and size), and whether it is a copy (with its arena's base and end).
++namespace {
++
++void PutWord(std::vector<unsigned char> &out, std::uint64_t value) {
++    const std::size_t at = out.size();
++    out.resize(at + sizeof value);
++    std::memcpy(out.data() + at, &value, sizeof value);
++}
++
++void PutText(std::vector<unsigned char> &out, const std::string &text) {
++    PutWord(out, text.size());
++    out.insert(out.end(), text.begin(), text.end());
++}
++
++void PutWords(std::vector<unsigned char> &out, const std::vector<std::uint64_t> &words) {
++    PutWord(out, words.size());
++    for (std::uint64_t word : words) {
++        PutWord(out, word);
++    }
++}
++
++struct RecordReader {
++    const unsigned char *at;
++    const unsigned char *end;
++    bool                 ok = true;
++
++    std::uint64_t Word() {
++        std::uint64_t value = 0;
++        if (ok && static_cast<std::size_t>(end - at) >= sizeof value) {
++            std::memcpy(&value, at, sizeof value);
++            at += sizeof value;
++        } else {
++            ok = false;
++        }
++        return value;
++    }
++    std::string Text() {
++        const std::uint64_t size = Word();
++        if (!ok || size > static_cast<std::size_t>(end - at)) {
++            ok = false;
++            return {};
++        }
++        std::string text(reinterpret_cast<const char *>(at), static_cast<std::size_t>(size));
++        at += size;
++        return text;
++    }
++    std::vector<std::uint64_t> Words() {
++        const std::uint64_t count = Word();
++        if (!ok || count > static_cast<std::size_t>(end - at) / sizeof(std::uint64_t)) {
++            ok = false;
++            return {};
++        }
++        std::vector<std::uint64_t> words(static_cast<std::size_t>(count));
++        for (std::uint64_t &word : words) {
++            word = Word();
++        }
++        return words;
++    }
++};
++
++} // namespace
++
++void DataReadPackRecordsTake(const std::function<bool(const void *)> &held, std::vector<unsigned char> &out) {
++    out.clear();
++    std::uint64_t count = 0;
++    PutWord(out, 0);
++    for (const auto &[key, range] : loaded_capacities) {
++        if (!held(key)) {
++            continue;
++        }
++        PutWord(out, reinterpret_cast<std::uintptr_t>(key));
++        PutWord(out, range.capacity);
++        PutWord(out, reinterpret_cast<std::uintptr_t>(range.owner));
++        PutText(out, range.logical_path);
++        PutText(out, range.member);
++        PutWords(out, range.member_offsets);
++        PutWords(out, range.member_source_offsets);
++        PutWords(out, range.member_sizes);
++        PutWord(out, range.source_offset);
++        PutWord(out, range.source_size);
++        PutWord(out, range.copied ? 1 : 0);
++        PutWord(out, reinterpret_cast<std::uintptr_t>(range.arena_base));
++        PutWord(out, range.arena_end);
++        count++;
++    }
++    std::memcpy(out.data(), &count, sizeof count);
++}
++
++int DataReadPackRecordsPut(const unsigned char *data, std::size_t size, const std::function<bool(const void *)> &held) {
++    RecordReader              read{data, data + size};
++    const std::uint64_t       count = read.Word();
++    std::vector<std::pair<const void *, PackCapacity>> records;
++    for (std::uint64_t i = 0; read.ok && i < count; i++) {
++        const void  *key = reinterpret_cast<const void *>(static_cast<std::uintptr_t>(read.Word()));
++        PackCapacity range;
++        range.capacity = static_cast<std::size_t>(read.Word());
++        range.owner = reinterpret_cast<const void *>(static_cast<std::uintptr_t>(read.Word()));
++        range.logical_path = read.Text();
++        range.member = read.Text();
++        range.member_offsets = read.Words();
++        range.member_source_offsets = read.Words();
++        range.member_sizes = read.Words();
++        range.source_offset = static_cast<std::size_t>(read.Word());
++        range.source_size = static_cast<std::size_t>(read.Word());
++        range.copied = read.Word() != 0;
++        range.arena_base = reinterpret_cast<const void *>(static_cast<std::uintptr_t>(read.Word()));
++        range.arena_end = static_cast<std::size_t>(read.Word());
++        records.emplace_back(key, std::move(range));
++    }
++    if (!read.ok) {
++        return -1;
++    }
++    // This copy's records of the memory the other's bytes replaced describe what is no longer there.
+=160 d59eeb0ed82d5c16
++        if (held(at->first)) {
+=162 a7a2c3f435a1e0bc
+=163 321ec77c7ea53e19
++        } else {
++            ++at;
++        }
++    }
++    int taken = 0;
++    for (auto &[key, range] : records) {
++        if (key == nullptr || !held(key)) {
++            continue;
++        }
+=638 fff05f2d03297c8a
++            copied_capacities_by_owner[range.owner].insert(key);
+~709 eaf0c40d2c766854|            |
++        }
++        loaded_capacities[key] = std::move(range);
++        taken++;
++    }
++    return taken;
++}
++
+@@ -828,0 +1163,25
 +bool DataNtscRelease() {
 +    static const bool ntsc = [] {
 ~790 34f8db7acce2a7b9|        |

@@ -23,6 +23,8 @@
 
 #include "collision.hpp"
 #include "dataread.hpp"
+#include "dun/gameloop.hpp" // coop-splitoverlay: BtEventMode, BtEventInfo
+#include "main.hpp"          // coop-splitoverlay: mode
 #include "data/data_read.hpp"
 #include "edit.hpp"
 #include "editground.hpp"
@@ -39,6 +41,7 @@
 #include "coop/coop_camera.hpp" // coop-latefall: ArrivalChrFile
 #include "coop/coop_core.hpp"   // coop-sceneactors: kModelQuads
 #include "coop/netplay_socket.hpp"
+#include "coop/netplay.hpp" // coop-splitoverlay: NetplayLinkTick
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
@@ -586,6 +589,74 @@ bool CoopWorldsScenePicturesReceive(const void *data, int size, int other) {
     return false;
 }
 
+// coop-splitoverlay (tests, DC_WORLDS_TEST_OVERLAYLOG=1): a scene's 2D overlay as this copy's game holds it, every 30th tick of a
+// dungeon scene: the screen filter, the event item's model, each enabled event sprite (its texture's name and key, and whether the
+// texture table holds that name in its block at that key), the sprite table's nodes (what _DRAW_SPRITE queued: the lesson's
+// pictures), and the textures of the event blocks 45-49.
+namespace {
+void OverlayLog(bool apart) {
+    static const bool on = TestEnv("DC_WORLDS_TEST_OVERLAYLOG") != nullptr;
+
+    if (!on || mode != GAME_MODE_DUNGEON || BtEventMode == 0) {
+        return;
+    }
+    // (Together, at each link tick a multiple of 30, so the copies' lines name the same ticks; apart, where the link tick stands, every
+    // 30th tick of this copy's.)
+    COOP_LOCAL_FN(log) static unsigned      ticks = 0;
+    COOP_LOCAL_FN(log) static std::int64_t  logged = -1;
+    const std::int64_t                      link = NetplayLinkTick();
+
+    if (apart ? ticks++ % 30 != 0 : (link % 30 != 0 || link == logged)) {
+        return;
+    }
+    logged = link;
+    char        line[1400];
+    int         at = std::snprintf(line, sizeof line, "overlay: link tick %lld apart %d script %d filter %d (%d %d %d %d) item %d sprites",
+                                   (long long) NetplayLinkTick(), apart ? 1 : 0, (int) BtEventInfo.running_script_no, (int) EdEventInfo.screen_filter,
+                                   (int) EdEventInfo.screen_filter_color[0], (int) EdEventInfo.screen_filter_color[1],
+                                   (int) EdEventInfo.screen_filter_color[2], (int) EdEventInfo.screen_filter_color[3],
+                                   EdEventInfo.item_frame[0] != nullptr ? 1 : 0);
+    for (int i = 0; i < 16 && at < (int) sizeof line - 80; i++) {
+        const ED_SPRITE *sprite = EdEventSpriteAt(i);
+
+        if (sprite == nullptr || sprite->enabled == 0 || sprite->layer == 0) {
+            continue;
+        }
+        const unsigned key = (unsigned) (sprite->texture.tex0 & 0x3fff);
+        bool           held = false;
+
+        for (const CTexture &t : TexManager.textures) {
+            if (t.name[0] != 0 && t.block == sprite->texture.block && std::strncmp(t.name, sprite->texture.name, sizeof t.name) == 0 &&
+                (unsigned) (t.tex0 & 0x3fff) == key) {
+                held = true;
+                break;
+            }
+        }
+        at += std::snprintf(line + at, sizeof line - at, " %d:%.15s@%d/%u/%s/a%d", i, sprite->texture.name, (int) sprite->texture.block, key,
+                            held ? "held" : "missing", (int) sprite->alpha);
+    }
+    CSpriteTable *table = EdEventSpriteTable(0);
+    int           nodes = 0;
+
+    for (int layer = 0; table->pool != nullptr && layer < table->list_count; layer++) {
+        for (SPRITE_TABLE *node = table->heads[layer]; node != nullptr && node != table->tails[layer] && nodes < 64; node = node->next) {
+            nodes++;
+        }
+    }
+    char blocks[600];
+    int  b_at = 0;
+
+    blocks[0] = 0;
+    for (const CTexture &t : TexManager.textures) {
+        if (t.name[0] != 0 && t.block >= kFirstBlock && t.block < kFirstBlock + kBlocks && b_at < (int) sizeof blocks - 40) {
+            b_at += std::snprintf(blocks + b_at, sizeof blocks - b_at, " %.15s@%d", t.name, (int) t.block);
+        }
+    }
+    std::fprintf(stderr, "%s; table %d; blocks%s\n", line, nodes, blocks);
+    std::fflush(stderr);
+}
+} // namespace
+
 void CoopWorldsScenePicturesTick(bool apart, int map, int floor) {
     const bool showing = apart && CoopWorldsSceneView(nullptr, nullptr, nullptr) && !NoPictures();
 
@@ -604,6 +675,7 @@ void CoopWorldsScenePicturesTick(bool apart, int map, int floor) {
         g_heard.sprites_set = false;
     }
     ActorsTick(apart, map, floor); // coop-sceneactors
+    OverlayLog(apart);
 }
 
 void CoopWorldsSceneSpritesDraw() {

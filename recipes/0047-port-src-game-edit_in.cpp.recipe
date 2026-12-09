@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to 7c7c6d6a124869f16086dbe3a02e466a4fd794cd
+to 01b09d074f37ca62ec0a128e6b841d36c6a6d4d3
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -807,9 +807,15 @@ to 7c7c6d6a124869f16086dbe3a02e466a4fd794cd
 +
 +namespace {
 +
-@@ -2181,0 +2854,5
+@@ -2181,0 +2854,11
 +// coop-wave3 test hook (coop_camera.cpp's camera scramble): the room's own follow camera.
 +CCameraFollow *CoopRoomCamera() {
 +    return &EdIn_MainCamera;
++}
++
++// Jep (co-op), coop-splitoverlay: the folder a room's event script reads its files from (_SET_CURRENT_DIR), a string the state set's
++// bytes cannot carry: co-op puts the sender's here after an apply (netplay_stateset.cpp's "script folders").
++std::string &EdInCurrentDir() {
++    return CurrentDir;
 +}
 +

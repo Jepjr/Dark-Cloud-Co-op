@@ -2,7 +2,7 @@
 target port/src/game/editloop3.cpp
 base port/src/game/editloop3.cpp
 from f0d923fc37435cf55550ee702eb6b9d93e5168a4
-to 1b6c33759bdfde7ec4f7772547d2bf9dad6fe04a
+to b781729d2b6ab50e875d36bbad0f6add2b1e0b9e
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -10,0 +12,1
@@ -500,7 +500,7 @@ to 1b6c33759bdfde7ec4f7772547d2bf9dad6fe04a
 - 01d759cc518e7036
 - 0bf0a088a649c22d
 +                TalkEndFollowOn(camera); // coop-talkcam
-@@ -9779,0 +10073,77
+@@ -9779,0 +10073,83
 +
 +// coop-tutimages: the event's sprites and sprite tables, for the other copy's view of this copy's scene (port/src/coop/coop_worlds.cpp).
 +ED_SPRITE *EdEventSpriteAt(int index) {
@@ -576,5 +576,11 @@ to 1b6c33759bdfde7ec4f7772547d2bf9dad6fe04a
 +    ED_EVENT_RANGE(EdEventExBuffer);
 +    ED_EVENT_RANGE(EdVillagerBuffer);
 +#undef ED_EVENT_RANGE
++}
++
++// Jep (co-op), coop-splitoverlay: the folder an event script reads its files from (_SET_CURRENT_DIR), a string the state set's
++// bytes cannot carry: co-op puts the sender's here after an apply (netplay_stateset.cpp's "script folders").
++std::string &EdEventCurrentDir() {
++    return CurrentDir;
 +}
 +

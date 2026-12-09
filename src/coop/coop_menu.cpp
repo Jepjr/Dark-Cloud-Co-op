@@ -513,6 +513,8 @@ void MenuTick() {
     DebugLog();
 }
 
+void ArrivalStickGamePadForTest(int &lx, int &ly); // coop-v04-scenejoin test hook (coop_core.cpp)
+
 void MenuFilterPort(int port, PAD_STATUS *status) {
     if (port == 0) {
         status->button |= CoopWorldsTestPadButtons(); // coop-bagapart: her presses apart (a test hook; 0 otherwise)
@@ -530,6 +532,9 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     }
     if (port == 0 && mode == kDungeonMode) {
         CoopWorldsEntrancePad(&status->button); // coop-gatepopup2: the floor menu's pick of a floor that needs both
+    }
+    if (port == 0 && mode == kDungeonMode) {
+        ArrivalStickGamePadForTest(status->left_x, status->left_y); // coop-v04-scenejoin test hook (DC_COOP_TEST_ARRIVAL_STICK=floor:1)
     }
     // coop-gatepopup: the asker or the asked of a gate's question stands meanwhile (its keys are read from the agreed pads).
     // Test hook (DC_WORLDS_TEST_QUESTION_STICK=1, both copies): his stick held down while a door's call is open (x-door-gate hold).

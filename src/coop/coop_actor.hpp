@@ -38,6 +38,7 @@ namespace dc::game { struct BT_ACT_STATUS; struct BOMB_INFO; class CFrame; }
 // unswapped (the self-test's twin).
 
 #include <cstdint>
+#include <string>
 
 #include "coop/coop_bits.hpp" // coop-v04-flagbits: COOP_BITS_APART
 
@@ -113,6 +114,8 @@ void ActorStepsResetForSession();
 dc::game::BT_ACT_STATUS &ActorAct(int index);
 // root1 step 7a: player index's poison clock (BtStatusErrStep's poison_counter: a bite at 180), wherever it lies, as ActorAct.
 int &ActorPoisonClock(int index);
+// coop-v04-scenejoin test line: player index's step state as its step reads it (can_act, locks, guard, slow walk, action, run).
+std::string ActorStepSay(int index);
 
 // root1 step 9: retail's quick-use for a body (DunPlayerStep's item area). BodySlotModels: inside its swap, before its step, its slots'
 // items from its own pack and a model slot of its own for a hand item (drink, throw). ActorItemDrop: its throw or drink let go (a menu
