@@ -1674,7 +1674,14 @@ void PublishFinishedPaneFrames(Session &s) {
             PublishPaneFrame(s, held.frame, held.w, held.h);
         }
     }
+    // coop-v04present test hook: DC_SPLIT_TEST_GPU_LATE_MS=N, a pane frame's readback counted unfinished till N ms after it was queued,
+    // as on a slower GPU (Jep's PC: a readback still on the GPU when an area load opens its frame; PC-02's finish at once). Kazarov's take
+    // asks the frame first and the fence after, so inside a frame the take is still asked (its refusal), as there.
+    static const std::int64_t gpu_late_ns = static_cast<std::int64_t>(EnvInt("DC_SPLIT_TEST_GPU_LATE_MS", 0)) * 1'000'000;
     while (!g_pane_frames.empty() || !g_span_reads.empty()) {
+        if (gpu_late_ns > 0 && !gfx::InFrame() && !g_pane_frames.empty() && NowNs() - g_pane_frames.front().queued_ns < gpu_late_ns) {
+            return;
+        }
         const auto         take_start = Clock::now();
         const std::int64_t take_ns = NowNs();
         std::uint32_t      w = 0, h = 0;
@@ -1764,7 +1771,20 @@ int SplitViewService() {
             }
         }
     }
-    if (!SplitMutated("sync_readback")) {
+    // coop-v04present (Jep's v0.4 playtest 12-09: "gfx: TakeFrameReadback inside a frame", 1325 times on player 1's copy and 504 on
+    // player 2's, at area loads): a load draws its own frames from the game thread, and this hook came in while one was open; Kazarov
+    // refuses the take there (the same flag as RenderList's, below) and it was asked again each call till the frame closed. The publish
+    // waits for the game's frame to close, as the render below does, so no take is refused; the frames stay queued till then.
+    // DC_SPLIT_MUTATE=publish_in_frame (twin): taken inside the frame, as before.
+    {
+        COOP_LOCAL_FN(log) static bool waiting = false; // (a test's line: each wait's start, its frames queued)
+        const bool                     now = gfx::InFrame() && (!g_pane_frames.empty() || !g_span_reads.empty());
+        if (now && !waiting) {
+            SplitLog("split: the pane frames' publish waits for the game's frame to close (%zu queued)\n", g_pane_frames.size() + g_span_reads.size());
+        }
+        waiting = now;
+    }
+    if (!SplitMutated("sync_readback") && (!gfx::InFrame() || SplitMutated("publish_in_frame"))) {
         PublishFinishedPaneFrames(s); // (coop-sixperf: the frames queued by earlier calls, once the GPU has them)
         if (!g_pane_frames.empty() || std::any_of(std::begin(g_held), std::end(g_held), [](const HeldFrame &h) { return h.on; })) {
             sleep_us = 100; // (a readback on the GPU or a frame held for the window: look again in 0.1 ms, not the idle 0.25)
