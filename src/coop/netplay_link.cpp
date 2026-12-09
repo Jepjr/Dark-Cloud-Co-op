@@ -1761,7 +1761,59 @@ namespace {
 
 bool StillHelloAlike(const NetplayHello &mine, const NetplayHello &peer); // coop-splitcard (below)
 
+// coop-laghitch (a star of 3 on a 100 ms link: players 2 and 3 waited 60-166 ms for each other's buttons every 4-9 ticks till tick 74): a link
+// started from its first joiner's round trip, but a joiner's buttons reach the other joiners through the host, both legs: 200 ms there, 12 ticks
+// and more against the pair's 8. So a star's start (joiners star-linked before tick 0) starts from the two slowest joiners' trips, each the Hellos'
+// (one unknown yet: the slowest known), and the host's Hello says it again to every joiner, which each takes before its tick 0 (StartSetWait); the
+// host's own pads come down to their one leg by AdaptDelay. DC_NETPLAY_MUTATE=star_start_one_leg (twin): the first joiner's trip, as before.
+void StarStartDelay() {
+    if (g_link.tick != 0 || !g_link.adaptive || RootCatch().c.active || NetplayMutated("star_start_one_leg")) {
+        return;
+    }
+    const Roster roster = RosterAt(g_link.tick);
+    double       slowest = -1.0, next = -1.0;
+    int    unknown = 0;
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int k = PeerOfPlayer(p);
+
+        if (k < 0 || !roster.has(p)) {
+            continue;
+        }
+        const double trip = PeerRttMs(g_link.peers[k]);
+
+        unknown += trip < 0.0 ? 1 : 0;
+        next = std::max(next, std::min(slowest, trip));
+        slowest = std::max(slowest, trip);
+    }
+    if (slowest < 0.0) {
+        return;
+    }
+    const double path = slowest + (next >= 0.0 ? next : slowest);
+    const int    delay = StartTripDelay(path);
+
+    if (delay <= g_link.delay) {
+        return;
+    }
+    std::fprintf(stderr, "netplay: star: the link starts at input delay %d ticks (was %d): a joiner's buttons go through this copy, %.0f ms there and back%s\n",
+                 delay, g_link.delay, path, unknown > 0 ? " (a trip not known yet: the slowest's)" : "");
+    g_link.delay = g_link.begun_delay = g_link.first_delay = g_link.script_delay = delay;
+    g_link.newest = delay - 1;
+    g_link.my_hello.delay = g_link.star_hello.delay = delay;
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int k = PeerOfPlayer(p);
+
+        if (k >= 0 && roster.has(p)) {
+            for (int i = 0; i < 5; i++) { // (peer 0: the link's own Hello; the others their star link's)
+                k == 0 ? LinkSend(PeerIx::Of(k), &g_link.my_hello, sizeof g_link.my_hello) : LinkSend(PeerIx::Of(k), &g_link.star_hello, sizeof g_link.star_hello);
+            }
+        }
+    }
+}
+
 bool BeginStar(const NetplayHello &mine, bool still_only) {
+    bool linked_star = false;
+
     // (coop-playerno-a3: every joiner but the link's own peer, by its player; it counted from player 3, so player 2 behind a first link of
     // player 3 joined only by the queue later)
     for (const coop::PlayerNum p : coop::Joiners()) {
@@ -1802,6 +1854,7 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
         // coop-v04-steps (slice 4): its link's return (its session, the player back from a quit, its pane: coop-quitgone, coop-v03pt2-g1)
         LinkReturnStar(px, p.n(), 0, true, true, "BeginStar");
         MembersAddNow(p);
+        linked_star = true;
         // (the Hello the host linked with, for this joiner: the host's state as at any link, no stayer, no entrance or cut walk)
         g_link.star_hello = g_link.my_hello;
         g_link.star_hello.link_source = 1;
@@ -1831,6 +1884,9 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
             g_link.resync_tick = g_link.delay + 30;
             std::fprintf(stderr, "netplay: star: %s\n", why);
         }
+    }
+    if (linked_star) {
+        StarStartDelay();
     }
     return true;
 }

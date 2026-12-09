@@ -275,6 +275,14 @@ const Slot &PadSlot(coop::PlayerNum player, std::int64_t tick) {
     return player == coop::kHost ? g_link.peers[0].remote[tick % kRing] : g_link.relayed[player.slot()][tick % kRing];
 }
 
+// coop-laghitch (a star of 3 on a 100 ms link: players 2 and 3 waited 60-75 ms every 4-5 ticks for each other's buttons till tick 74): a peer's round
+// trip, its tick packets' average; before their first sample (the copies' start quiet held it till tick 47) the Hellos' (Peer::hello_rtt_ms, the least
+// of their last few). Without it the host's word of the other joiners' trip (Packet::relay_rtt_ms) was 0 and each joiner's own trip unknown, so the
+// joiners' buttons went out at the pair's delay, 8 ticks, for a path through the host of 12 and more. DC_NETPLAY_MUTATE=rtt_unknown_till_sample (twin).
+double PeerRttMs(const Peer &peer) {
+    return peer.rtt_avg_ms >= 0.0 || NetplayMutated("rtt_unknown_till_sample") ? peer.rtt_avg_ms : peer.hello_rtt_ms;
+}
+
 // coop-six wave 3 (T11): the host: the slowest round trip of the joiners in the lockstep but peer `but` (-1: every one); -1: none measured.
 double StarSlowestRtt(int but) {
     double slowest = -1.0;
@@ -286,7 +294,7 @@ double StarSlowestRtt(int but) {
         const int k = PeerOfPlayer(p);
 
         if (k >= 0 && k != but && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
-            slowest = std::max(slowest, g_link.peers[k].rtt_avg_ms);
+            slowest = std::max(slowest, PeerRttMs(g_link.peers[k]));
         }
     }
     return slowest;

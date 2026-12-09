@@ -334,7 +334,7 @@ namespace {
 // lockstep. Nobody else in it: no trip at all. (An empty set is a pair's catch-up, no lockstep: its one peer's.)
 // DC_NETPLAY_MUTATE=delay_counts_gone (twin): peer 0's always, as before.
 double PadsRoundTrip(PeerIx px) {
-    const double own = LinkPeer(px).rtt_avg_ms;
+    const double own = PeerRttMs(LinkPeer(px));
 
     if (!g_link.player.host()) {
         return own < 0.0 ? own : own + g_link.relay_rtt_ms;

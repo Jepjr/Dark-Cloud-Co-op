@@ -2124,6 +2124,7 @@ bool StarCopies();
 std::uint8_t PairCopies(); // B seat runs, G4: the host's and the pair partner's copy bits (netplay_members.cpp)
 bool StarHostWaits();
 const Slot &PadSlot(coop::PlayerNum player, std::int64_t tick);
+double PeerRttMs(const Peer &peer); // coop-laghitch: its tick packets' average round trip, the Hellos' before their first sample
 double StarSlowestRtt(int but);
 
 void HoldFilter(Packet &packet); // coop-dropfreeze (below, with LinkedCheckIn)
