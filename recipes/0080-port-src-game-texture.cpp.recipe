@@ -2,7 +2,7 @@
 target port/src/game/texture.cpp
 base port/src/game/texture.cpp
 from 282d41fa74098da9fe3afc9aff089b813796e0f3
-to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
+to d06c1ce280e9191092508098f54c65966398db50
 @@ -7,0 +8,1
 +#include <chrono>
 @@ -27,0 +29,3
@@ -88,7 +88,7 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +    }
 +}
 +
-@@ -159,0 +236,51
+@@ -159,0 +236,57
 +// Jep (co-op), coop-floorjoin2: whether each registry slot's staged pixels are in the swizzled layout, as Enter was told
 +// (CTexture::swizzled keeps retail's meaning instead); the snapshot's state set carries it (build/snapshot-allow.txt)
 +// for the rebuild.
@@ -135,42 +135,48 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +    short    bpp;
 +    u_int   *image[4]; // coop-texptr: this copy's own pointers before the apply
 +    u_int   *clut;
++    // coop-applyspread: what its picture was made from, to keep it when the set's is the same (PortTextureRebuildAfterApply)
++    uint8_t  made;
++    uint8_t  swizzled;
++    bool     hashed;   // a picture decoded from carried pixels: hash below
++    uint64_t hash;     // its pixels' and palette's bytes, as the decode reads them
 +};
-+SlotBefore g_slots_before[kTextureCount];
++SlotBefore        g_slots_before[kTextureCount];
++PortTextureSource g_sources_before[kTextureCount]; // coop-applyspread: each slot's record before the apply
 +
 +} // namespace
 +
-@@ -446,0 +574,4
+@@ -446,0 +580,4
 +    g_port_texture_source[tex - manager.textures].made = kTextureMadeOther; // Jep (co-op), coop-floorjoin2: set again below
 +    if (std::getenv("DC_COOP_TEXDUP") != nullptr) { // Jep (co-op), coop-texdup
 +        std::fprintf(stderr, "coop-texdup: enter slot %d block %d %s\n", (int) (tex - manager.textures), block, name);
 +    }
-@@ -525,0 +657,1
+@@ -525,0 +663,1
 +            g_port_texture_swizzled[tex - manager.textures] = static_cast<uint8_t>(indexed && swizzled != 0); // Jep (co-op), coop-floorjoin2
-@@ -567,0 +700,5
+@@ -567,0 +706,5
 +            if (baked) { // Jep (co-op), coop-floorjoin2: the load again, for the rebuild after a snapshot
 +                RecordBakedSource(static_cast<int>(tex - manager.textures), kTextureMadeBaked, name, *document, entry_index,
 +                                  static_cast<unsigned>(width), static_cast<unsigned>(height), bpp, clut,
 +                                  clut == nullptr ? 0 : static_cast<std::size_t>(clut_bytes));
 +            }
-@@ -586,0 +724,1
+@@ -586,0 +730,1
 +        g_port_texture_source[tex - manager.textures].made = kTextureMadePlaceholder; // Jep (co-op), coop-floorjoin2
-@@ -621,1 +759,1
+@@ -621,1 +765,1
 - 6ae5429383293b30
 +    manager.texture_max = kTextureCount - 1; // Jep (co-op), coop-texslots: retail 195, the table's last slot
-@@ -639,0 +778,1
+@@ -639,0 +784,1
 +    std::memset(g_port_texture_source, 0, sizeof g_port_texture_source); // Jep (co-op), coop-floorjoin2
-@@ -733,0 +873,1
+@@ -733,0 +879,1
 +    TextureSlotTaken(*this, index, name); // Jep (co-op), coop-texslots: never past the table
-@@ -782,0 +923,1
+@@ -782,0 +929,1
 +    g_port_texture_source[tex - manager.textures].made = kTextureMadeOther; // Jep (co-op), coop-floorjoin2: from its pixels
-@@ -794,0 +936,5
+@@ -794,0 +942,5
 +    // Jep (co-op), coop-floorjoin2: the pixels on record, as a staged texture's are, so a rebuild after a snapshot can make it again.
 +    tex->image[0] = reinterpret_cast<u_int *>(image);
 +    tex->clut = reinterpret_cast<u_int *>(clut);
 +    tex->swizzled = 0;
 +    g_port_texture_swizzled[tex - manager.textures] = 0;
-@@ -841,0 +988,422
+@@ -841,0 +994,548
 +    // Jep (co-op), coop-floorjoin2: the load again, for the rebuild after a snapshot.
 +    RecordBakedSource(static_cast<int>(tex - textures), kTextureMadeBakedZ, name, *document, std::nullopt, 640, 0, -1, nullptr, 0);
 +}
@@ -202,6 +208,55 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +
 +} // namespace
 +
++namespace {
++
++// Jep (co-op), coop-applyspread: the bytes a slot's decode reads (PortDecodeTexture: its levels by depth, its palette), hashed. Two
++// slots alike in name, size, depth, keys, swizzle and these bytes decode to one picture.
++uint64_t HashBytes(const u_char *bytes, std::size_t size, uint64_t hash) {
++    std::size_t i = 0;
++    for (; i + 8 <= size; i += 8) {
++        uint64_t word;
++        std::memcpy(&word, bytes + i, 8);
++        hash = (hash ^ word) * 0x100000001B3ull;
++        hash ^= hash >> 29;
++    }
++    for (; i < size; i++) {
++        hash = (hash ^ bytes[i]) * 0x100000001B3ull;
++    }
++    return hash;
++}
++
++uint64_t SlotPixelsHash(const CTexture &tex) {
++    static constexpr int kTexelBits[5] = {4, 8, 16, 24, 32};
++    if (tex.bpp < 0 || tex.bpp > 4 || tex.width <= 0 || tex.height <= 0 || tex.image[0] == nullptr) {
++        return 0;
++    }
++    uint64_t  hash = 0xCBF29CE484222325ull;
++    const int levels = tex.image[1] != nullptr ? 3 : 1;
++    for (int level = 0; level < levels && tex.image[level] != nullptr; level++) {
++        const std::size_t w = std::max(1, tex.width >> level), h = std::max(1, tex.height >> level);
++        hash = HashBytes(reinterpret_cast<const u_char *>(tex.image[level]), (w * h * kTexelBits[tex.bpp] + 7) / 8, hash);
++    }
++    if (tex.bpp < 2 && tex.clut != nullptr) {
++        hash = HashBytes(reinterpret_cast<const u_char *>(tex.clut), tex.bpp == 0 ? 16 * 4 : 256 * 4, hash ^ 0x9E3779B97F4A7C15ull);
++    }
++    return hash;
++}
++
++bool SourceSame(const PortTextureSource &a, const PortTextureSource &b) {
++    return a.made == b.made && a.entry_index == b.entry_index && a.width == b.width && a.height == b.height && a.bpp == b.bpp &&
++           a.clut_bytes == b.clut_bytes && std::strncmp(a.document, b.document, sizeof a.document) == 0 &&
++           (a.clut_bytes <= 0 || std::memcmp(a.clut, b.clut, static_cast<std::size_t>(a.clut_bytes)) == 0);
++}
++
++// A block slot decoded from pixels the state set carries (the rebuild's own "staged" by its pixels)
++bool DecodedFromCarried(const CTexture &tex, int slot) {
++    return g_port_texture_source[slot].made == kTextureMadeOther && tex.block >= 0 && tex.block < 72 && tex.image[0] != nullptr &&
++           SnapshotStateHolds(tex.image[0]) && (tex.clut == nullptr || SnapshotStateHolds(tex.clut));
++}
++
++} // namespace
++
 +// Jep (co-op), coop-floorjoin2 (texture.hpp): the registry re-keyed to the table after a snapshot apply.
 +void PortTextureRebuildBefore() {
 +    for (int i = 0; i < kTextureCount; i++) {
@@ -218,6 +273,12 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +            before.image[level] = tex.image[level];
 +        }
 +        before.clut = tex.clut;
++        // coop-applyspread: what its picture was made from
++        g_sources_before[i] = g_port_texture_source[i];
++        before.made = g_port_texture_source[i].made;
++        before.swizzled = g_port_texture_swizzled[i];
++        before.hashed = tex.name[0] != 0 && DecodedFromCarried(tex, i);
++        before.hash = before.hashed ? SlotPixelsHash(tex) : 0;
 +    }
 +}
 +
@@ -345,6 +406,77 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +        if (!done) {
 +            std::fprintf(stderr, "coop-test: plate plant: no sheet to plant at\n");
 +        }
++    }
++    // 0. Jep (co-op), coop-applyspread (no hitches: the apply's tick was 70-85 ms, this rebuild 40-75 ms of it, every staged slot decoded and
++    //    uploaded again): a slot whose picture this copy holds already keeps its entry, as a moved one does: its own entry before the apply
++    //    of the same name, size, depth and keys (still live), made the same way from the same record (a baked document's, a placeholder's) or
++    //    decoded from the same bytes (pixels the set carried, by their hash). Two copies in one place hold most of the same pictures: only
++    //    the ones that differ are made again. Draw-only (the registry is no state set's, no tick reads it). DC_NETPLAY_MUTATE=rebuild_every_slot
++    //    (twin): every slot made again, as before.
++    static const bool every_slot = NetplayMutated("rebuild_every_slot") || NetplayMutated("apply_one_tick"); // (apply_one_tick: the whole apply in its tick, as before)
++    int               keep_here = 0, keep_moved = 0, keep_differs = 0, keep_none = 0, keep_stuck = 0; // (the line below)
++    int               why_said = 0;
++    int               why[7] = {}; // (why a named one differs: decoded: no hash before, hash, swizzle; baked: entry, document, depth or palette, else)
++    for (int i = 0; i < kTextureCount && !every_slot; i++) {
++        const CTexture &tex = manager.textures[i];
++        if (tex.name[0] == 0 || !staged(tex) || (i == 0 && std::strcmp(tex.name, "work") == 0)) {
++            continue;
++        }
++        const sceGsTex0         &tex0 = *reinterpret_cast<const sceGsTex0 *>(&tex.tex0);
++        const PortTextureSource &source = g_port_texture_source[i];
++        const bool               decoded = source.made == kTextureMadeOther;
++        const uint64_t           hash = decoded ? SlotPixelsHash(tex) : 0;
++        int                      named = 0, found = -1;
++        for (int j = 0; j < kTextureCount && found < 0; j++) {
++            const SlotBefore &before = g_slots_before[j];
++            if (before.tbp == 0 || std::strncmp(before.name, tex.name, sizeof before.name) != 0 || before.width != tex.width ||
++                before.height != tex.height || before.bpp != tex.bpp || before.made != source.made || !PortKeyLive(before.tbp) ||
++                (before.cbp != 0 && !PortKeyLive(before.cbp))) {
++                continue;
++            }
++            named++;
++            const bool same = decoded ? before.hashed && before.hash == hash && before.swizzled == g_port_texture_swizzled[i]
++                                      : SourceSame(g_sources_before[j], source);
++            found = same ? j : -1;
++            if (!same) { // (the line below: why)
++                const PortTextureSource &was = g_sources_before[j];
++                why[decoded ? (!before.hashed ? 0 : before.hash != hash ? 1 : 2)
++                            : was.entry_index != source.entry_index ? 3
++                            : std::strncmp(was.document, source.document, sizeof was.document) != 0 ? 4
++                            : was.clut_bytes != source.clut_bytes || was.bpp != source.bpp ? 5 : 6]++;
++                if (std::getenv("DC_COOP_TEXLOG") != nullptr || why_said++ < 3) { // (the first three said)
++                    std::fprintf(stderr, "texture: slot %d \"%s\" differs from this copy's slot %d: made %d, hashed %d, entries %d/%d, documents \"%.80s\" / \"%.80s\"\n", i,
++                                 tex.name, j, (int) source.made, before.hashed ? 1 : 0, (int) was.entry_index, (int) source.entry_index, was.document, source.document);
++                }
++            }
++        }
++        if (found < 0) {
++            (named > 0 ? keep_differs : keep_none)++;
++            continue;
++        }
++        SlotBefore &before = g_slots_before[found];
++        if (before.tbp != tex0.TBP0 || before.cbp != tex0.CBP) {
++            // (this copy holds the picture at other keys (it loaded the place itself): moved to the table's, as step 1 moves a boot sheet)
++            const bool can = in_order ? PortMoveKeys(before.tbp, tex0.TBP0, before.cbp, tex0.CBP) : PortCanMoveKeys(before.tbp, tex0.TBP0, before.cbp, tex0.CBP);
++            if (!can) {
++                keep_stuck++;
++                continue;
++            }
++            if (!in_order) {
++                key_moves.push_back({before.tbp, tex0.TBP0, before.cbp, tex0.CBP});
++            }
++            keep_moved++;
++        } else {
++            keep_here++;
++        }
++        moved[i] = true;      // (kept: step 2 releases none of its keys, step 3 makes it not again)
++        moved_from[i] = found; // (coop-texptr below: its pointers the set did not carry are this copy's own again)
++        before.name[0] = 0;   // taken
++        report.kept++;
++    }
++    if (!every_slot) {
++        std::fprintf(stderr, "texture: after the state set: %d pictures kept at their keys, %d moved to the table's, %d differ, %d not held here, %d could not move (differ: decoded %d no hash before, %d bytes, %d swizzle; baked %d entry, %d document, %d depth or palette, %d else)\n",
++                     keep_here, keep_moved, keep_differs, keep_none, keep_stuck, why[0], why[1], why[2], why[3], why[4], why[5], why[6]);
 +    }
 +    // 1. Textures whose pixels are not the manager's (the title's and the menus' sheets, loaded at boot alike on both
 +    //    copies): this copy's own entry of the same name, size and depth moves to the key the table holds now.
@@ -593,33 +725,33 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +        }
 +    }
 +    return report;
-@@ -847,0 +1416,3
+@@ -847,0 +1548,3
 +    if (extend == 0 || block >= 0) { // (what the loop below enters)
 +        PortPrefetchBakedImage(buffer, sizeof(IMG_head)); // Jep (co-op), coop-townload: its baked pictures read and decoded on reader threads
 +    }
-@@ -915,1 +1486,1
+@@ -915,1 +1618,1
 - a651cb46efbc7041
 +    if (!TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -924,1 +1495,1
+@@ -924,1 +1627,1
 - c4a1f432f37842e1
 +    if (!TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -946,1 +1517,1
+@@ -946,1 +1649,1
 - a651cb46efbc7041
 +    if (!TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -961,1 +1532,1
+@@ -961,1 +1664,1
 - b8457ad22b34988d
 +    if (block >= 0 && !TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -969,0 +1541,1
+@@ -969,0 +1673,1
 +    static const bool texdup = std::getenv("DC_COOP_TEXDUP") != nullptr; // Jep (co-op), coop-texdup
-@@ -971,0 +1544,3
+@@ -971,0 +1676,3
 +            if (texdup && texture.name[0] != 0) {
 +                std::fprintf(stderr, "coop-texdup: delete block %d frees slot %d %s\n", block, (int) (&texture - textures), texture.name);
 +            }
-@@ -973,0 +1549,1
+@@ -973,0 +1681,1
 +            g_port_texture_source[&texture - textures].made = kTextureMadeOther; // Jep (co-op), coop-floorjoin2
-@@ -1109,0 +1686,1
+@@ -1109,0 +1818,1
 +    PrefetchTableImages(block, table); // Jep (co-op), coop-townload
-@@ -1118,0 +1696,13
+@@ -1118,0 +1828,13
 +    // Jep (co-op), coop-perftimers (tests, DC_COOP_TEST_LONGFRAMES): a table's load past 3 ms said, with its first entry's name (a
 +    // screen's first open, timed by numbers). The switch is read each time: no static here, the game's state set holds them.
 +    struct TableTimer {
@@ -633,7 +765,7 @@ to 2860f556efb8496b6c0c1c3bbb3caa270827f7d0
 +        }
 +    } timed{table != nullptr ? table[0].name : nullptr};
 +    PrefetchTableImages(block, table); // Jep (co-op), coop-townload
-@@ -1134,0 +1725,18
+@@ -1134,0 +1857,18
 +// Jep (co-op), coop-texslots (texture.hpp): the table's slots named now, and the most named at once since the last reset.
 +int PortTextureSlotsUsed() {
 +    return SlotsNamed(TexManager);

@@ -928,6 +928,7 @@ void CatchTakeSnapPart(const CatchRef &cx, std::uint32_t mark, std::size_t part,
         }
         cx.s.in.clear();
         cx.s.in.reserve(std::min<std::size_t>(parts, 16) * kSnapPartBytes); // coop-small1: one buffer for its parts, not one a part
+        cx.s.unpack.reset(); // coop-applyspread: an earlier set's unpack is not this one's
         cx.s.in_parts = 0;
         cx.s.in_total = parts;
         cx.s.in_tick = snap_tick;
@@ -953,6 +954,7 @@ void CatchTakeSnapPart(const CatchRef &cx, std::uint32_t mark, std::size_t part,
         cx.s.diff_due = true;
     } else if (cx.s.in_parts == cx.s.in_total) {
         cx.s.apply_due = true;
+        SnapUnpackStart(cx); // coop-applyspread: unpacked off the game thread while the frames before the apply run
     }
 }
 

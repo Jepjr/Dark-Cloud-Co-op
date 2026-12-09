@@ -551,6 +551,9 @@ locals:*coop_camera.cpp*
 !ps2:*::g_slots_peak
 !ps2:*::g_slots_peak_since_reset
 !ps2:g_slots_before
+# coop-applyspread: each slot's record as this copy had it before the apply (the rebuild keeps a picture this copy holds already); in the set,
+# the apply wrote the sender's over it and no picture matched
+!ps2:g_sources_before
 # title/op_a.cpp
 !ps2:*DrawCloud(*)::ambient
 !ps2:*DrawCloud(*)::sc

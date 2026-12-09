@@ -2061,7 +2061,8 @@ bool StarApplyWaits(const CatchRef &cx) {
 // DC_NETPLAY_MUTATE=apply_next_tick (twin): the wait, as before.
 bool NetplayStateSetDue() {
     static const bool twin = NetplayMutated("apply_next_tick");
-    const bool        due = TakesState(RootCatch()) && RootCatch().s.apply_due && RootCatch().so.on && RootCatch().c.active && !twin && !StarApplyWaits(RootCatch()); // (SnapFrameStart's apply condition)
+    const bool        due = TakesState(RootCatch()) && RootCatch().s.apply_due && RootCatch().so.on && RootCatch().c.active && !twin && !StarApplyWaits(RootCatch()) &&
+                      !SnapUnpackPending(RootCatch()); // (SnapFrameStart's apply condition)
 
     if (COOP_LOCAL_FN(log) static std::int64_t said = -1; due && said != (std::int64_t) g_link.session * 1000003 + RootCatch().s.in_tick) {
         said = (std::int64_t) g_link.session * 1000003 + RootCatch().s.in_tick;

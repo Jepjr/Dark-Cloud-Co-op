@@ -2,8 +2,8 @@
 target port/include/game/texture.hpp
 base port/include/game/texture.hpp
 from e67ccdac5b12d70ae86baad075287ad98c2ef160
-to 6d05a7489ee14383cca0164f6b82edcb0db57277
-@@ -109,0 +110,55
+to 90fbff292308cea742024cebf703b4fdc46fd9cc
+@@ -109,0 +110,56
 +// Jep (co-op), coop-pt1108f (Jep's 11-09 playtest): retail's 72 blocks, then six only player 2's menu engine uses (74 to 79). Her menu sat in 44 to 49, and a town
 +// script's _LOAD_TEXTURE family deletes and loads 45 to 49, so an event on her walk took her menu's pictures. 73 is never a block: the Z sheet's mark.
 +// coop-eventslots (Jep's 11-11 item 1): 80 to 127, eight a player (six players), each player's own event's and fishing's blocks
@@ -50,6 +50,7 @@ to 6d05a7489ee14383cca0164f6b82edcb0db57277
 +    int targets = 0;
 +    int moved = 0;
 +    int skipped = 0;
++    int kept = 0; // Jep (co-op), coop-applyspread: slots whose picture is the one this copy drew already (no decode, no upload)
 +};
 +// Jep (co-op), coop-texslots: the texture table's slots named now, the most named at once since the last reset (reset: start again
 +// from now), and the slot count a full table stops at (kTextureCount, or DC_COOP_TEST_TEXSLOTS_LIMIT in a test). (Defined in game/texture.cpp.)
@@ -59,7 +60,7 @@ to 6d05a7489ee14383cca0164f6b82edcb0db57277
 +void                     PortTextureRebuildBefore();
 +PortTextureRebuildReport PortTextureRebuildAfterApply();
 +
-@@ -122,2 +177,2
+@@ -122,2 +178,2
 - 5e0852c3da337b51
 - eb44b6f6376f9489
 +    CTextureBlock     blocks[kTextureBlockCount];    /**< Managed texture blocks. */

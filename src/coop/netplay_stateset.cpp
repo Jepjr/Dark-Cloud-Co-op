@@ -1961,10 +1961,51 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
 // (PortTextureRebuildAfterApply). DC_NETPLAY_MUTATE=stale_texture_keys (x-floor-join -Case late's second twin): the
 // registry as it was. coop-localfix (Jep's 2026-10-26: "Xiao is still invisible on P2s screen but visible on P1s"): the
 // sender's partner textures out of the table before the registry is made again, and her town model loaded again after it.
+// coop-applyspread (no hitches: the apply's tick was 70-85 ms on the copy taking a set, 13-24 ms of it the unpack): the whole set, its parts all
+// in, unpacked on a thread of its own (a pure function of the bytes: every copy's apply alike) while the frames before the apply run; the apply
+// waits for it (SnapUnpackPending), a frame or two, and takes its bytes. DC_NETPLAY_MUTATE=unpack_on_tick (twin): unpacked in the apply's tick.
+void netplay_internal::SnapUnpackStart(const CatchRef &cx) {
+    if (NetplayMutated("unpack_on_tick") || NetplayMutated("apply_one_tick")) { // (apply_one_tick: the whole apply in its tick, as before: this unpack and every texture made again)
+        return;
+    }
+    auto job = std::make_shared<SnapJob>();
+
+    job->kind = 3;
+    job->began = std::chrono::steady_clock::now();
+    job->bytes.swap(cx.s.in); // (the packed set: the job's alone now; a new set's first part clears cx.s.in again)
+    cx.s.unpack = job;
+    g_snap_threads++; // coop-cand58: NetplayStopThreads waits for it
+    std::thread([job] {
+        std::vector<unsigned char> out;
+
+        job->diff_ok = SnapshotUnpack(job->bytes, out);
+        job->bytes.swap(out);
+        job->work_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - job->began).count();
+        job->done.store(true);
+        g_snap_threads--;
+    }).detach();
+}
+
+bool netplay_internal::SnapUnpackPending(const CatchRef &cx) {
+    return cx.s.unpack && !cx.s.unpack->done.load();
+}
+
 void StateSetAfterApply(const CatchRef &cx, PeerIx px, coop::TakeWhy take) {
+    // coop-applyspread: the after step's parts, timed (the apply's one tick: which of its parts are the hitch)
+    auto        part_at = std::chrono::steady_clock::now();
+    std::string parts;
+    const auto  part = [&](const char *name) {
+        const auto now = std::chrono::steady_clock::now();
+        char       one[64];
+
+        std::snprintf(one, sizeof one, "%s%s %.1f", parts.empty() ? "" : ", ", name, std::chrono::duration<double, std::milli>(now - part_at).count());
+        parts += one;
+        part_at = now;
+    };
     coop::StepsSeen(coop::StepKind::TakeState, "a state set applied"); // coop-v04-steps (the check's (b))
     // coop-v04-roles, a step now: the set names the game's player (its group resident, story and scene roles, apart); its members said (tests)
     coop::TransitionTakeState(take, coop::TakePart::Taken, "StateSetAfterApply");
+    part("taken steps");
     // coop-v03pt2-chests2 (G3's item-13 probe, 11-30: a 633-unit, 146-degree camera sweep across every pane frame of the tick after the
     // fixture's apply): the apply puts the world, its camera and mglib's last tick view (g_tick_view, a state-set global) where the sender had
     // them, so the renderer's distance test (CheckCameraCut) compares the new camera with itself, and the next tick's list was blended from the
@@ -1978,21 +2019,26 @@ void StateSetAfterApply(const CatchRef &cx, PeerIx px, coop::TakeWhy take) {
     } else if (mode == GAME_MODE_DUNGEON) {
         coop::PartnerSnapshotTexturesOut(); // coop-joinvisuals: the floor's, likewise
     }
+    part("textures out");
     // repin (Chronicle 9418a550's Enhanced cloth): what this copy's cloths settled before is keyed by addresses the state set
     // has just filled with the sender's cloths; each settles again (draw-only: cloth feeds no tick, no checksum).
     ClothForgetSettled();
+    part("cloth");
 
     if (!NetplayMutated("stale_texture_keys")) {
         // (coop-provenance: the rebuild decodes only pixels the state set carried, by its own rule: texture.cpp's carried;
         // DC_NETPLAY_MUTATE=carried_near, the class check's fix-off, puts its old 1 GB guess back, said here)
         const PortTextureRebuildReport r = PortTextureRebuildAfterApply();
 
+        if (NetplayMutated("rebuild_every_slot")) { // (coop-applyspread's twin: texture.cpp makes every slot again, as before)
+            std::fprintf(stderr, "catchup: test: every texture made again after the apply, none kept as drawn (rebuild_every_slot)\n");
+        }
         if (NetplayMutated("carried_near")) {
             std::fprintf(stderr, "catchup: test: the texture rebuild took pixels within 1 GB of the manager as carried (carried_near)\n");
         }
 
-        std::fprintf(stderr, "catchup: textures re-keyed after the apply: %d images (%d palettes), %d placeholders, %d moved, %d skipped\n",
-                     r.images, r.palettes, r.targets, r.moved, r.skipped);
+        std::fprintf(stderr, "catchup: textures re-keyed after the apply: %d images (%d palettes), %d placeholders, %d moved, %d skipped, %d kept as drawn\n",
+                     r.images, r.palettes, r.targets, r.moved, r.skipped, r.kept);
         coop::lobbymodels::DropStateGhosts(); // coop-ingamelobby: the sender's in-game lobby's textures are not this copy's
         // coop-joinatla (diagnostic, DC_COOP_TEXLOG=1): every texture slot the table holds now, and where its pixels are.
         if (TestEnv("DC_COOP_TEXLOG") != nullptr) {
@@ -2010,9 +2056,11 @@ void StateSetAfterApply(const CatchRef &cx, PeerIx px, coop::TakeWhy take) {
             }
         }
     }
+    part("texture rebuild");
     coop::SeatOpeningsStateSetApplied(); // coop-six6reds
     dc::render::Draw3DStateSetApplied(); // coop-pond: each draw record checked once against its model's bytes (a town's dug ground)
     coop::DrawBlocksSnapshotApplied(); // coop-keydoor: the mod's own draw blocks load again from this copy's files
+    part("seats, draws, blocks");
     if (mode == GAME_MODE_EDIT) {
         CoopTownSnapshotApplied();
         // coop-loadbase (tests, DC_COOP_TEST_VILLAGER_SEED=<n>): the town's villager tables shuffled again from rand state n (the game's
@@ -2032,9 +2080,14 @@ void StateSetAfterApply(const CatchRef &cx, PeerIx px, coop::TakeWhy take) {
     } else if (mode == GAME_MODE_DUNGEON) {
         coop::PartnerSnapshotApplied();
     }
+    part("town or partner");
     coop::AudioSnapshotApplied(); // coop-pt1109c: the set's music on this copy's sound driver
+    part("audio");
     CoopWorldsGeoramaAfterStateSet(mode == GAME_MODE_EDIT); // coop-staleaudit: the town's and the board's Georama copies take the save just given (the town stood in: the set's own, coop-joinparts)
+    part("georama");
     coop::TransitionTakeState(take, coop::TakePart::Saved, "StateSetAfterApply"); // coop-settings: its own options kept
+    part("saved steps");
+    std::fprintf(stderr, "catchup: the after step's parts (ms): %s\n", parts.c_str());
 }
 
 // coop-snapshot stage 4, at the main loop's frame start (no game frame on the stack): the host takes its state set on a
@@ -2325,7 +2378,7 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
         cx.s.said_at = std::chrono::steady_clock::now();
     }
 
-    if (TakesState(cx) && cx.s.apply_due && cx.so.on && cx.c.active && !StarApplyWaits(cx)) {
+    if (TakesState(cx) && cx.s.apply_due && cx.so.on && cx.c.active && !StarApplyWaits(cx) && !SnapUnpackPending(cx)) {
         std::string why;
         std::size_t regions = 0, bytes = 0;
         auto        start = std::chrono::steady_clock::now();
@@ -2342,9 +2395,20 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
             cx.c.entrance_shown = g_own_black_key == OwnFloorKey() ? 0 : coop::ArrivalOwnShown(); // (none shown: from its start)
             std::fprintf(stderr, "catchup: this copy's own arrival showed %d record ticks before the state set landed\n", cx.c.entrance_shown);
         }
-        // coop-localfix2: the state set came packed (SnapshotPack); unpacked here, or refused as broken.
+        // coop-localfix2: the state set came packed (SnapshotPack); unpacked here, or refused as broken. coop-applyspread: unpacked off
+        // the game thread already (SnapUnpackStart) when its parts came whole; here only a set rebuilt from pages (or the twin's).
         std::vector<unsigned char> unpacked;
-        const bool                 whole = SnapshotUnpack(cx.s.in, unpacked);
+        bool                       whole = false;
+
+        if (const std::shared_ptr<SnapJob> job = std::move(cx.s.unpack); job) {
+            cx.s.unpack.reset();
+            whole = job->diff_ok;
+            unpacked.swap(job->bytes);
+            std::fprintf(stderr, "catchup: the state set was unpacked off the game thread (%.1f ms there, done %.0f ms before the apply)\n", job->work_ms,
+                         std::chrono::duration<double, std::milli>(start - job->began).count() - job->work_ms);
+        } else {
+            whole = SnapshotUnpack(cx.s.in, unpacked);
+        }
         const auto                 unpacked_at = std::chrono::steady_clock::now(); // (coop-p2tick: the apply's steps, said below)
 
         if (!whole) {

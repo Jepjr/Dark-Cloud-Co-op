@@ -1562,7 +1562,7 @@ struct PageNeed {
 // tick; the packing, the page list and the pages' diff run on a thread of their own (SnapJob), and the game thread picks up
 // what they made at a later frame (SnapJobPoll).
 struct SnapJob {
-    int                                         kind = 0; // 1 the take's pack and page list, 2 the pages the taker needs
+    int                                         kind = 0; // 1 the take's pack and page list, 2 the pages the taker needs, 3 the taker's unpack
     std::atomic<bool>                           done{false};
     std::chrono::steady_clock::time_point       began{}; // the take's start (kind 1) or the job's (kind 2)
     double                                      tick_ms = 0.0; // what the game thread spent (kind 1: the copy)
@@ -1608,6 +1608,7 @@ struct Snap {
     std::int64_t               in_tick = -1;
     std::uint32_t              in_deltas = 0; // coop-soakapart2: the host's word of the recorded changes its set holds
     bool                       apply_due = false;
+    std::shared_ptr<SnapJob>   unpack; // coop-applyspread: the whole set's unpack under way off the game thread (kind 3; bytes: unpacked when done)
     bool                       applied = false;
     bool                       said_refused = false;
     bool                       refused_told = false; // coop-v04-answered: ... and told the sender (once: the channel answers)
@@ -2432,6 +2433,8 @@ bool PageDiffLink(PeerIx px);
 void PageWhole(const CatchRef &cx);
 
 void SnapJobPoll(const CatchRef &cx);
+void SnapUnpackStart(const CatchRef &cx);  // coop-applyspread: the whole set's unpack on a thread of its own
+bool SnapUnpackPending(const CatchRef &cx); // ... still under way: the apply waits for it
 void SnapJobStart(const CatchRef &cx, const std::shared_ptr<SnapJob> &job);
 bool PageStep(const CatchRef &cx);
 bool CatchHostTick(PeerIx px);
