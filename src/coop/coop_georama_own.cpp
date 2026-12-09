@@ -695,13 +695,6 @@ void Begin() {
     Log("opens");
 }
 
-// coop-georamabar (Jep, 2026-10-27: as she closed her Georama, player 1 saw its help bar flash at the bottom of his
-// screen): her editor's step sets the game's help bar (EdEditMainHelpMes, two frames' count) every tick, and the bar
-// lives one more frame after her last step, until the town's frame counts it out. Player 1's copy hid it only while
-// she still built, so it drew that frame. Her bar is left out of his frames for this many frames after her close.
-int g_help_left = 0;
-COOP_LOCAL(g_help_left, "this copy's help bar's frames (presentation)");
-
 void End(const char *why) {
     if (g_own.menu == 2) {
         std::printf("coop-georama: player %d's parts menu shut with her Georama\n", GeoramaStepPlayer());
@@ -709,7 +702,6 @@ void End(const char *why) {
 
     g_own.menu = 0;
     g_own.on = false;
-    g_help_left = 2;
     Log(why);
 
 }
@@ -742,6 +734,20 @@ int CoopGeoramaStepPort() {
     return g_own.swapped && !Mutated("georama_steer_port1") ? 1 : 0;
 }
 
+int CoopGeoramaEditorMode(int player) {
+    if (player >= 2 && player <= coop::kMaxPlayers) {
+        OwnFor own(player);
+
+        return !g_own.on || g_own.menu != 0 || g_own.paused ? -9 : g_own.swapped ? (int) EditMenuStatus.mode : (int) g_own.editor.menu_status.mode;
+    }
+    for (const Own &rec : g_owns) {
+        if (rec.swapped) {
+            return (int) g_town_editor.menu_status.mode; // (another's swapped in: his aside)
+        }
+    }
+    return (int) EditMenuStatus.mode;
+}
+
 bool CoopP2GeoramaCameraAngle(float *angle) {
     OwnFor own(LocalRecord()); // (coop-six5 N5: this copy's own player's editor)
     if (!g_own.on || Mutated("georama_steer_port1")) {
@@ -755,15 +761,6 @@ bool CoopP2GeoramaCameraAngle(float *angle) {
 
     std::memcpy(reinterpret_cast<unsigned char *>(&camera) + kCameraFrom, g_own.editor.camera + kCameraFrom, sizeof(CCameraFollow) - kCameraFrom);
     *angle = camera.GetAngle();
-    return true;
-}
-
-bool CoopP2HelpLeftFrame() {
-    if (g_own.on || g_help_left <= 0) {
-        return false;
-    }
-
-    g_help_left--;
     return true;
 }
 
@@ -2368,6 +2365,14 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
 
     GamePad = g_own.pad;
     SwapIn(); // her editor in the globals (player 1's kept aside)
+    // coop-georamabar (Jep's 12-09 playtest, split screen: player 1's help bar showed player 2's mode, her move bar while he was in
+    // the main menu, her main bar while he moved a part): the editor's step sets the help bar (EditMode: EdEditMainHelpMes, the
+    // build and move bars), which lives in the message set, not in the editor. Stepped with the live slot in (player 1's), each
+    // builder's step wrote player 1's bar, and the last step of the tick (players 2-6 step after the town's own) decided the bar
+    // every screen drew. Its builder's own slot is live for its step, so its bar and its messages are its own (drawn on its own
+    // screen alone, CoopSysMesOthersDraw), as its talk's and its fishing's are. DC_COOP_MUTATE=georama_bar_live (twin): the
+    // live slot's, as before.
+    const int sys_token = Mutated("georama_bar_live") ? 0 : CoopSysMesPlayerIn(GeoramaStepPlayer());
 
 
     SetPortOne(GamePad, pad, g_own.before);
@@ -2622,6 +2627,7 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
 
     Unreserve();
     SwapOut(); // player 1's editor back
+    CoopSysMesPlayerOut(sys_token);
     g_own.pad = GamePad;
     GamePad = town_pad;
     GameMode = town_mode;
@@ -2867,7 +2873,6 @@ void CoopP2GeoramaResetForSession() {
     for (int &made : g_parts_made) { // (coop-r2: the openings count from 0 again)
         made = -1;
     }
-    g_help_left = 0;
     p1_ticks = 0;
     p1_done = false;
 }

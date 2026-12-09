@@ -47,9 +47,9 @@ int  CoopGeoramaStepPort();
 // coop-six5 (N5): the player whose own Georama editor steps now (players 2-6), 0 none.
 int  CoopGeoramaStepPlayer();
 bool CoopP2GeoramaCameraAngle(float *angle);
-// coop-georamabar: each town frame (one call a frame) whether it is one of the frames just after her Georama closed, while
-// the help bar her editor set may still be up.
-bool CoopP2HelpLeftFrame();
+// coop-georamabar (a test's): player's (1 up) own Georama editor's menu mode (EditMenuStatus.mode: -1 the main Georama, a part placed
+// or moved else), -9 while its own Georama is not open in its main view (shut, its parts menu, its pause). Player 1's: his own editor.
+int CoopGeoramaEditorMode(int player);
 // Whether her parts menu is open or opening (the town's own menus wait meanwhile), and the mode her copy draws
 // the frame in while her Georama is open (-1 when it is shut).
 bool CoopP2MenuOpen();

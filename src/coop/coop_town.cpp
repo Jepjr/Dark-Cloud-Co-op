@@ -17835,33 +17835,46 @@ void CoopGeoramaDrawWalker() {
     }
 }
 
-bool CoopTownHidesBuildHelp() {
-    // The Georama's help bar (its system message: "build", the part's request) is the builder's: on player 2's copy
-    // while player 1 builds, on player 1's while she builds at her own (Jep's playtest, 2026-10-21: both saw it).
-    int  local = coop::LinkPlayer().n();
-    // coop-georamabar: and on player 1's copy the frames just after she closed hers, while her bar is still up (it drew
-    // for one frame: Jep, 2026-10-27). DC_COOP_MUTATE=georama_bar_left: those frames show it again (t-georama-bar's twin).
-    bool left = CoopP2HelpLeftFrame() && local == 1 && !InGeorama(g_frame_town_mode) && !Mutated("georama_bar_left");
-    // Both building: each keeps the bar (its text is whoever's step set it last).
-    // coop-sixlintdown (Jep 11-24, same rules for everyone): the bar is the builder's on every copy alike: hidden on a copy whose own
-    // player is not building while another player builds (player 1's build is the game's own Georama, players 2-6's their records).
-    // Players 1 and 2 alone before: players 3-6's copies showed player 1's bar, and every copy showed players 3-6's. The couch's one
-    // screen hides none. DC_COOP_MUTATE=help_bar_two_only (twin): the pair's rule, as before.
-    bool hide = false;
+// coop-georamabar (DC_COOP_TEST_GEO_BAR, test_town's bar row): each frame this copy draws a Georama help bar (its top one: the live
+// slot's if shown, else its own player's slot's), whether it is its own player's mode's (the main bar, 100/101, for the main
+// Georama; the build and move bars, 120/130, for a part in hand or moving), counted while that mode stood since the frame before.
+static void GeoramaBarForTest(int local, bool live_shown) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_GEO_BAR");
+    COOP_LOCAL_FN(test) static int  was_mode = -9, frames = 0, own = 0, other = 0;
 
-    if (Mutated("help_bar_two_only")) {
-        // (the twin's old pair rule: the pair partner and player 1)
-        hide = (local == TownBesidePlayer() && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode) && !CoopP2Building()) ||
-               (local == 1 && (CoopP2Building() || left) && !InGeorama(g_frame_town_mode));
-    } else if (local >= 1) {
-        const bool own = local == 1 ? InGeorama(g_frame_town_mode) : CoopGeoramaWalkerBuilds(local);
-        bool       others = local != 1 && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode);
-
-        for (int p = 2; p <= kMaxPlayers; p++) {
-            others = others || (p != local && CoopGeoramaWalkerBuilds(p));
-        }
-        hide = !own && (others || left);
+    if (!on || local < 1) {
+        return;
     }
+    const int live = CoopSysMesHelpNo(1);
+    const int bar = live_shown && live > 0 ? live : local >= 2 ? CoopSysMesHelpNo(local) : -1;
+    const int mode = local == 1 ? (InGeorama(g_frame_town_mode) && g_frame_town_mode == ED_MODE_GEORAMA ? CoopGeoramaEditorMode(1) : -9)
+                                : CoopGeoramaEditorMode(local); // (-9: not in its main Georama view)
+    const bool steady = mode == was_mode;
+
+    was_mode = mode;
+    if (!steady || (bar != 100 && bar != 101 && bar != 120 && bar != 130)) {
+        return;
+    }
+    const bool main_bar = bar == 100 || bar == 101;
+    const bool mine = mode != -9 && main_bar == (mode == -1); // (-1: EDIT_MENU_MODE_CLOSED, the main Georama)
+
+    frames++;
+    (mine ? own : other)++;
+    if (frames % 60 == 1 || (!mine && other == 1)) {
+        std::fprintf(stderr, "coop-georama: test: p%d's screen drew a Georama help bar %d frames: %d its own player's mode's, %d not (now bar %d, mode %d), link tick %lld\n",
+                     local, frames, own, other, bar, mode, (long long) NetplayLinkTick());
+    }
+}
+
+bool CoopTownHidesBuildHelp() {
+    // The Georama's help bar (its system message: "build", the part's request) is its builder's. coop-georamabar (Jep's 12-09 playtest):
+    // every builder's step sets it in its own message slot (coop_georama_own: players 2-6's are drawn from their slots on their own copy
+    // alone, CoopSysMesOthersDraw), so the live slot's bar is the game's player's own (player 1's): drawn on his copy, left out on every
+    // other copy while he builds. Before, players 2-6's steps wrote the live slot too: the bar was the last builder's on every screen,
+    // and this rule hid it by who built (a copy whose own player built drew whoever's it was; player 1's hid hers the frames after her
+    // close, coop-georamabar 10-27; the pair's rule before coop-sixlintdown); those rules and their twins went with it.
+    const int  local = coop::LinkPlayer().n();
+    bool       hide = local >= 2 && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode);
 
     static const bool debug = CoopDebug();
     COOP_LOCAL_FN(log) static bool       was = false;
@@ -17870,12 +17883,10 @@ bool CoopTownHidesBuildHelp() {
         was = hide;
         std::printf("coop-debug: p%d town %s the Georama's help bar\n", local, hide ? "hides" : "shows");
     }
-    if (debug && left) {
-        std::printf("coop-debug: p1 town hides her help bar a frame after her Georama closed\n");
-    }
 
     // coop-fishhud: and player 1's fishing help bar (the game's live slot) on every other player's copy (coop_eventslots.cpp).
     hide = CoopFishingHidesLiveHelp() || hide;
+    GeoramaBarForTest(local, !hide);
 
     return hide;
 }

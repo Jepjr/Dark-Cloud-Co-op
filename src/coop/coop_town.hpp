@@ -56,6 +56,7 @@ void                  CoopEventSlotsSessionReset();
 int                   CoopSysMesPlayerIn(int player);
 void                  CoopSysMesPlayerOut(int token);
 bool                  CoopSysMesHolds(int player);
+int                   CoopSysMesHelpNo(int player); // coop-georamabar (a test's): player's (1 up) help bar in its own slot, -1 none
 bool                  CoopEventSlotsAnyParked();
 void                  CoopEventSlotsApplied();
 void                  CoopEventFishingBodyAgain(int k, dc::game::CCharacter *body, dc::game::CTexAnimeData *anime, int anime_count);

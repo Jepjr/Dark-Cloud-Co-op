@@ -1169,6 +1169,26 @@ void CoopSysMesOthersDraw() {
     }
 }
 
+// coop-georamabar (a test's: coop_town GeoramaBarForTest): player's (1 up) help bar number in its own slot (player 1's: the live one), -1 none.
+int CoopSysMesHelpNo(int player) {
+    SysRanges();
+    if (player < 1 || player > coop::kMaxPlayers || (player >= 2 && !g_sys_made[player - 1])) {
+        return -1;
+    }
+    const int token = player >= 2 ? SysIn(player) : 0;
+    int       no = -1;
+
+    if (player == 1 || token != 0) {
+        for (int i = 0; i < g_sys_range_count; i++) {
+            if (std::strcmp(g_sys_ranges[i].name, "HelpMesNo") == 0) {
+                no = *static_cast<const int *>(g_sys_ranges[i].at);
+            }
+        }
+    }
+    SysOut(token);
+    return no;
+}
+
 // Player's (1 up) own message waits for their Cross (their walk stands, as retail's walker by his own).
 bool CoopSysMesHolds(int player) {
     if (player <= 1) {

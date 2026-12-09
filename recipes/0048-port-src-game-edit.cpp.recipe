@@ -2,7 +2,7 @@
 target port/src/game/edit.cpp
 base port/src/game/edit.cpp
 from 22e40f76b6d48fb07b67a9cdce1260000364bccc
-to d532844295516070c23a7632b262e6ca38fe64fe
+to a83ab927d67a37238a14892275c1b0f9fe0dff34
 @@ -58,0 +59,16
 +#include "coop/coop_fullmenu.hpp" // coop-menubuffers: the script menus' work area
 +#include "coop/coop_faces.hpp"    // coop-faces
@@ -75,7 +75,7 @@ to d532844295516070c23a7632b262e6ca38fe64fe
 +            CoopTownApartMenuEnd();
 @@ -2079,0 +2126,1
 +    CoopBagSizeRaised(new_count); // coop-bags: retail's one writer of the bag size: every bag takes it at once (coop_inventory.cpp)
-@@ -2226,0 +2274,16
+@@ -2226,0 +2274,20
 +// coop-eventslots: the town's help and edit-system message state as ranges, for each player's own slot (coop_eventslots.cpp).
 +void EdSysMesStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context) {
 +    add(&SystemMesNo, sizeof SystemMesNo, "ed SystemMesNo", context);
@@ -89,10 +89,14 @@ to d532844295516070c23a7632b262e6ca38fe64fe
 +    add(&SystemMesWait, sizeof SystemMesWait, "ed SystemMesWait", context);
 +    add(&SystemMesInputKey, sizeof SystemMesInputKey, "ed SystemMesInputKey", context);
 +    add(&HelpMesCount, sizeof HelpMesCount, "HelpMesCount", context);
++    // coop-georamabar: the build and move bars' turns (EdEditBuildHelpMes, EdEditMoveHelpMes), each builder's own: shared, one builder's
++    // step in the move mode with no part in hand took the build bar's turn from another's part in hand.
++    add(&build_help_delay, sizeof build_help_delay, "build_help_delay", context);
++    add(&move_help_delay, sizeof move_help_delay, "move_help_delay", context);
 +    add(static_cast<void *>(&EditSystemMes), sizeof EditSystemMes, "EditSystemMes", context);
 +}
 +
-@@ -2230,0 +2294,1
+@@ -2230,0 +2298,1
 +    CoopSysMesOthersStep(); // coop-eventslots: every other player's own messages, from their slots
-@@ -2259,0 +2324,1
+@@ -2259,0 +2328,1
 +    CoopSysMesOthersDraw(); // coop-eventslots: every other player's own messages, on their own screen

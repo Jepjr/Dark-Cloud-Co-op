@@ -46,7 +46,7 @@
 "0045-port-src-game-dungeonmap.cpp.recipe","port/src/game/dungeonmap.cpp","port/src/game/dungeonmap.cpp","15","154","4","10"
 "0046-port-src-game-ebattle.cpp.recipe","port/src/game/ebattle.cpp","port/src/game/ebattle.cpp","92","490","384","698"
 "0047-port-src-game-edit_in.cpp.recipe","port/src/game/edit_in.cpp","port/src/game/edit_in.cpp","71","635","79","31"
-"0048-port-src-game-edit.cpp.recipe","port/src/game/edit.cpp","port/src/game/edit.cpp","20","68","1","4"
+"0048-port-src-game-edit.cpp.recipe","port/src/game/edit.cpp","port/src/game/edit.cpp","20","72","1","4"
 "0049-port-src-game-editground.cpp.recipe","port/src/game/editground.cpp","port/src/game/editground.cpp","1","1","0","35"
 "0050-port-src-game-editloop.cpp.recipe","port/src/game/editloop.cpp","port/src/game/editloop.cpp","127","1119","60","81"
 "0051-port-src-game-editloop3.cpp.recipe","port/src/game/editloop3.cpp","port/src/game/editloop3.cpp","81","406","32","62"
