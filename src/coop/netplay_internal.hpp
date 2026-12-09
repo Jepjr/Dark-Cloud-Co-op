@@ -1171,6 +1171,13 @@ void                RelayNewestFold();  // coop-relaythread: the reader's relaye
 void                RelayPlanPublish(); // coop-relaythread: the relay plan the socket reader relays tick packets by (netplay_wire.cpp)
 void       MembersCommandApply(const CatchRef &cx, PeerIx px, coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
 Peer &LinkPeer(PeerIx px);
+// coop-giveupleave (landing v04t16's lone hubload row, PC-02 12-09: the host gave up player 3's join as it went apart, player 3's copy took the
+// give-up for player 1's Leave and the split window closed with player 1's game still playing): the other copy's own word that its player is gone
+// (its game closed, its Quit Game, its run's end). A given-up catch-up and a player gone on (kLeaveGaveUp, kLeaveWentOn) ride the Leave's
+// datagram and set peer_left too: that link is over, its player is not. DC_NETPLAY_MUTATE=gave_up_as_leave (twin): any Leave word, as before.
+inline bool PeerSaidLeave(const Peer &peer) {
+    return peer.peer_left && (!peer.peer_gave_up || NetplayMutated("gave_up_as_leave"));
+}
 } // namespace netplay_internal
 namespace {
 static_assert(kNetSocketPeers == coop::kMaxPlayers - 1, "a peer per other player");
@@ -1926,6 +1933,7 @@ extern bool g_test_take_held;
 int TakeHeldTestTick();
 bool CatchServeHeldTest(std::int64_t tick); // coop-joinsums (tests: DC_NETPLAY_TEST_TAKE_AT_MERGE)
 int LateJoinTestTick();
+bool StartWithoutTest(coop::PlayerNum p); // coop-giveupleave (tests: DC_NETPLAY_TEST_START_WITHOUT)
 int LoneRestTestTicks(); // coop-sixdesync (tests: DC_NETPLAY_TEST_LONE_REST)
 bool LoneRestTestHolds(const CatchRef &cx);
 void JoinsForget(); // coop-joinagain

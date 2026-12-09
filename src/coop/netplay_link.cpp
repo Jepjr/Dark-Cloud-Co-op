@@ -424,7 +424,7 @@ static void AloneNotice(const coop::Transition &t) {
     for (const coop::PlayerNum p : coop::Players()) {
         if ((t.players & CopyBit(p)) != 0) {
             SetPlayerNotice((int) LinkPeer(px).peer_hello.player, PeerName(px, LinkPeer(px).peer_hello) + " has left", kRowLeftGame);
-            SplitPlayerGone(p.slot() + 1, g_alone.why, LinkPeer(px).peer_left, !g_link.player.host()); // coop-splitscreen (the split's numbers; coop-panedropback: a joiner's own word of its host)
+            SplitPlayerGone(p.slot() + 1, g_alone.why, PeerSaidLeave(LinkPeer(px)), !g_link.player.host()); // coop-splitscreen (the split's numbers; coop-panedropback: a joiner's own word of its host)
         }
     }
 }
@@ -1829,6 +1829,11 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
             std::fprintf(stderr, "netplay: still start: fallback: player %d's window %s: it joins by the state set\n", p.n(),
                          peer.start_mode != kJoinStill ? "is not standing still at this copy's tick 0 (slow, or no window of this PC's)"
                                                        : "stands still but its digest differs");
+            continue;
+        }
+        // coop-giveupleave test hook (DC_NETPLAY_TEST_START_WITHOUT=P, the host): player P joins by the state set, as a slow window's fallback
+        // above (landing v04t16's loaded PC-02: players 3 and 4 caught up past the row's first door)
+        if (StartWithoutTest(p)) {
             continue;
         }
         [[maybe_unused]] const PeerIx px = PeerIx::Of(k);

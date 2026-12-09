@@ -77,6 +77,18 @@ bool PadsHoldTest(PeerIx px) {
     return !done;
 }
 
+// coop-giveupleave test hook (DC_NETPLAY_TEST_START_WITHOUT=P, the host): player P is left out of the start (BeginStar) and joins by the
+// state set, as a slow window's fallback does.
+bool StartWithoutTest(coop::PlayerNum p) {
+    static const int without = TestEnvInt("DC_NETPLAY_TEST_START_WITHOUT", 0); // (as written: a player 1-6; its slot is one less)
+
+    if (without != p.slot() + 1) {
+        return false;
+    }
+    std::fprintf(stderr, "netplay: test: player %d is left out of the start: it joins by the state set\n", TestEnvInt("DC_NETPLAY_TEST_START_WITHOUT", 0));
+    return true;
+}
+
 int LateJoinTestTick() {
     static const int at = TestEnvInt("DC_NETPLAY_TEST_LATE_JOIN", 0);
 

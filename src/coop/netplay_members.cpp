@@ -96,12 +96,15 @@ void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from, std::uint
     }
 }
 
+static void TestSixFromStart(); // (tests: below, with the anchor it sets)
+
 // A link's start: its own set, from tick 0, nothing due (Begin).
 void MembersBegin(std::uint8_t copies) {
     g_members.past.clear();
     g_members.now = copies;
     g_members.since = 0;
     g_members.how = 0;
+    TestSixFromStart();
 }
 void MembersForgetDue() {
     g_members.due.clear();
@@ -109,6 +112,7 @@ void MembersForgetDue() {
 // A linked star's start alike (StillStartHere: every window standing alike in from tick 0)
 void MembersAddNow(coop::PlayerNum player) {
     g_members.now |= CopyBit(player);
+    TestSixFromStart();
 }
 
 // R1 step 2: a star joiner's state set: the group's schedule at S, as the host's recording starts (StarJoinRecordCopies' first entries:
@@ -185,6 +189,21 @@ std::vector<MembersEntry> MembersEntries() {
 
 std::int64_t g_test_six_from = -1; // (tests: the link tick all six copies first played in one lockstep, every copy alike; NetplayTestSixFrom)
 COOP_LOCAL(g_test_six_from, "a test's line (NetplayTestSixFrom)");
+// (coop-sixrows, Jep 12-01: "six" is all the run's copies, DC_NETPLAY_TEST_PLAYERS of them, six by default: the 3+3 family's rows at
+// fewer copies anchor on their own whole set)
+static std::uint8_t TestAllCopies() {
+    static const int all_players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 6), 2, 6);
+
+    return (std::uint8_t) ((1u << all_players) - 1u);
+}
+// coop-giveupleave (tests): every copy in the link's start set (Begin's, or the host's star start adding each at tick 0, MembersAddNow) is all of
+// them from tick 0 too: only a later change (CopiesSet) said so, and a hubload row whose four copies all linked at the start never pressed.
+static void TestSixFromStart() {
+    if (g_members.now == TestAllCopies() && g_members.since == 0 && g_test_six_from < 0) {
+        g_test_six_from = 0;
+        std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick 0 (the start's set)\n");
+    }
+}
 // R3 lane C (Jep 11-28, tests): the link tick of the host's test command saying DC_NETPLAY_TEST_JOIN_AFTER_SPLIT's player's state set went
 // (every copy of the group and the joiner's replay apply it on one tick), -1 none: the gate warp's "setof+K" (NetplayTestStateSetFrom). Shared: a
 // later joiner's state set carries it, as it carries the warp once made.
@@ -215,12 +234,7 @@ void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
         }
     }
     g_test_copies_back[0] = std::popcount(copies);
-    // (coop-sixrows, Jep 12-01: "six" is all the run's copies, DC_NETPLAY_TEST_PLAYERS of them, six by default: the 3+3 family's rows at
-    // fewer copies anchor on their own whole set)
-    static const int  all_players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 6), 2, 6);
-    static const auto all_copies = (std::uint8_t) ((1u << all_players) - 1u);
-
-    if (copies == all_copies && g_test_six_from < 0) {
+    if (copies == TestAllCopies() && g_test_six_from < 0) {
         g_test_six_from = since;
         std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick %lld\n", (long long) since);
     }
