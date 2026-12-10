@@ -12,9 +12,11 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #if defined(_WIN32)
 #  define WIN32_LEAN_AND_MEAN
+#  include <fcntl.h>
 #  include <io.h>
 #  include <windows.h>
 #else
@@ -38,7 +40,38 @@ struct LogQueue {
     std::uint64_t           dropped = 0;  // lines dropped on a full queue, not yet said
     bool                    direct = false; // CoopLogSync: every line at once, on its caller's thread
     std::thread::id         writer;
+    // coop-lobbyflake: a thread's line not ended yet (a printf in parts, a fputc a character), queued once its newline comes
+    struct Partial {
+        std::thread::id who;
+        int             fd = 0;
+        std::string     text;
+    };
+    std::vector<Partial> partials;
 };
+
+constexpr std::size_t kPartialBytes = 64u << 10; // a line not ended by then is queued as it is (a stream of characters with no newline)
+
+#if defined(_WIN32)
+// The fd's mode, read once (fds 0-2; another each time): 1 ANSI text (\n written as \r\n), 0 binary, 2 a wide text mode (the CRT's
+// own _write, which converts it).
+int FdMode(int fd) {
+    COOP_LOCAL_FN(log) static std::mutex lock;
+    COOP_LOCAL_FN(log) static int        known[3] = {-1, -1, -1};
+    std::lock_guard<std::mutex>          hold(lock);
+    if (fd >= 0 && fd <= 2 && known[fd] >= 0) {
+        return known[fd];
+    }
+    const int was = _setmode(fd, _O_BINARY);
+    if (was != -1) {
+        _setmode(fd, was);
+    }
+    const int mode = was == -1 ? 2 : (was & (_O_WTEXT | _O_U16TEXT | _O_U8TEXT)) != 0 ? 2 : (was & _O_TEXT) != 0 ? 1 : 0;
+    if (fd >= 0 && fd <= 2) {
+        known[fd] = mode;
+    }
+    return mode;
+}
+#endif
 
 // The writes into the files themselves. DC_QA_LOG_STALL_MS=N (a test's: the class of Jep's 12-09 hitches, a log file's write held
 // by the disk or a scanner): a write 2 s or more after the last held one is held N ms more, whichever thread makes it.
@@ -55,6 +88,39 @@ void FileWrite(int fd, const char *data, std::size_t size) {
             std::this_thread::sleep_for(std::chrono::milliseconds(stall_ms));
         }
     }
+#if defined(_WIN32)
+    // coop-lobbyflake (the in-game lobby's split row 12-09: a line's newline landed two lines later, other lines between): the CRT's
+    // _write in text mode cuts a write into 5 KB WriteFile calls, and the file is shared with other processes (the split window's
+    // owner, a one-PC game's seats): one WriteFile a record, its text-mode newlines made here, keeps each record whole in the file.
+    if (!CoopLogPieces()) {
+        const intptr_t os = _get_osfhandle(fd);
+        const HANDLE   file = reinterpret_cast<HANDLE>(os);
+        const int      mode = os == -1 || os == -2 ? 2 : FdMode(fd);
+        if (mode != 2 && GetFileType(file) != FILE_TYPE_CHAR) {
+            std::string crlf;
+            if (mode == 1) {
+                crlf.reserve(size + size / 16 + 16);
+                for (std::size_t i = 0; i < size; i++) {
+                    if (data[i] == '\n') {
+                        crlf.push_back('\r');
+                    }
+                    crlf.push_back(data[i]);
+                }
+                data = crlf.data();
+                size = crlf.size();
+            }
+            while (size > 0) {
+                DWORD put = 0;
+                if (!WriteFile(file, data, static_cast<DWORD>(size < (1u << 30) ? size : (1u << 30)), &put, nullptr) || put == 0) {
+                    return;
+                }
+                data += put;
+                size -= put;
+            }
+            return;
+        }
+    }
+#endif
     while (size > 0) {
         const unsigned piece = static_cast<unsigned>(size < (1u << 30) ? size : (1u << 30));
 #if defined(_WIN32)
@@ -77,6 +143,32 @@ bool Direct() {
         return list != nullptr && std::strstr(list, "log_direct") != nullptr;
     }();
     return on;
+}
+
+// A record into the queue: head then data, one write when written (a full queue drops it, counted).
+void Push(LogQueue *q, int fd, const char *head, std::size_t head_size, const char *data, std::size_t size) {
+    const std::size_t all = head_size + size;
+    if (all == 0) {
+        return;
+    }
+    if (fd < 0 || fd > 255 || all > 0xFFFFFFFFu || q->pending.size() + all + 5 > kQueueBytes) {
+        q->dropped++;
+    } else {
+        const std::uint32_t n = static_cast<std::uint32_t>(all);
+        q->pending.push_back(static_cast<char>(fd));
+        q->pending.append(reinterpret_cast<const char *>(&n), 4);
+        q->pending.append(head, head_size);
+        q->pending.append(data, size);
+    }
+    q->queued += all;
+}
+
+// Every thread's line not ended yet, queued as it is (the exit, a crash: nothing more will end it).
+void PushPartials(LogQueue *q) {
+    for (LogQueue::Partial &p : q->partials) {
+        Push(q, p.fd, p.text.data(), p.text.size(), nullptr, 0);
+    }
+    q->partials.clear();
 }
 
 // A batch's records, each in a write of its own as its caller made it (coop-loghitch landing 12-09: records joined into one write
@@ -123,6 +215,20 @@ void WriterLoop(LogQueue *q) {
         q->wake.wait(hold, [q] { return !q->pending.empty() || q->dropped != 0; });
         q->batch.clear();
         q->batch.swap(q->pending);
+        // coop-lobbyflake test hook DC_QA_LOG_HOLD_FROM=<text>: once a line with that text is queued, this thread writes nothing more
+        // (a disk that never comes back): what is left reaches the file only as the process ends (CoopLogSync), or never.
+        COOP_LOCAL_FN(log) static const char *const hold_from = std::getenv("DC_QA_LOG_HOLD_FROM");
+        if (hold_from != nullptr && *hold_from != '\0' && q->batch.find(hold_from) != std::string::npos) {
+            static const char said[] = "log: test: the log's thread writes nothing from here (DC_QA_LOG_HOLD_FROM)\n";
+            std::string       held;
+            const std::uint32_t n = sizeof said - 1;
+            held.push_back(static_cast<char>(2));
+            held.append(reinterpret_cast<const char *>(&n), 4);
+            held.append(said, n);
+            q->pending = held + q->batch + q->pending;
+            q->queued += n;
+            return;
+        }
         upto = q->queued;
         dropped = q->dropped;
         q->dropped = 0;
@@ -193,17 +299,40 @@ void CoopLogWrite(std::FILE *stream, const char *data, std::size_t size) {
     {
         std::lock_guard<std::mutex> hold(q->lock);
         direct = q->direct;
-        if (!direct) {
-            if (fd < 0 || fd > 255 || size > 0xFFFFFFFFu || q->pending.size() + size + 5 > kQueueBytes) {
-                q->dropped++;
-                q->queued += size;
-            } else {
-                const auto          byte = static_cast<char>(fd);
-                const std::uint32_t n = static_cast<std::uint32_t>(size);
-                q->pending.push_back(byte);
-                q->pending.append(reinterpret_cast<const char *>(&n), 4);
-                q->pending.append(data, size);
-                q->queued += size;
+        if (!direct && CoopLogPieces()) {
+            Push(q, fd, nullptr, 0, data, size); // (the twin: each write a record, as it came)
+        } else if (!direct) {
+            // coop-lobbyflake: whole lines only. What follows this write's last newline waits for this thread's next write on the
+            // stream (a printf in two parts, a fputc a character) and goes with it: another thread's or process's line never lands
+            // inside one of this thread's.
+            const std::thread::id me = std::this_thread::get_id();
+            auto                  mine = std::find_if(q->partials.begin(), q->partials.end(),
+                                                      [&](const LogQueue::Partial &p) { return p.who == me && p.fd == fd; });
+            std::size_t           ended = size;
+            while (ended > 0 && data[ended - 1] != '\n') {
+                ended--;
+            }
+            if (ended > 0) {
+                if (mine != q->partials.end()) {
+                    Push(q, fd, mine->text.data(), mine->text.size(), data, ended);
+                    mine->text.clear();
+                } else {
+                    Push(q, fd, nullptr, 0, data, ended);
+                }
+            }
+            if (ended < size) {
+                if (mine == q->partials.end()) {
+                    q->partials.push_back({me, fd, {}});
+                    mine = q->partials.end() - 1;
+                }
+                mine->text.append(data + ended, size - ended);
+                if (mine->text.size() >= kPartialBytes) {
+                    Push(q, fd, mine->text.data(), mine->text.size(), nullptr, 0);
+                    mine->text.clear();
+                }
+            }
+            if (mine != q->partials.end() && mine->text.empty()) {
+                q->partials.erase(mine);
             }
         }
     }
@@ -235,7 +364,70 @@ void CoopLogSync() {
     if (std::this_thread::get_id() == q->writer) {
         return; // (a crash in the writer itself: what it holds is lost, the rest stays queued)
     }
+    {
+        std::lock_guard<std::mutex> hold(q->lock);
+        PushPartials(q);
+    }
     DrainHere(q);
     std::lock_guard<std::mutex> hold(q->lock);
     q->direct = true;
+}
+
+bool CoopLogPieces() {
+    COOP_LOCAL_FN(log) static const bool on = [] {
+        const char *list = std::getenv("DC_COOP_MUTATE");
+        return list != nullptr && std::strstr(list, "log_pieces") != nullptr;
+    }();
+    return on;
+}
+
+void CoopLogRace(const char *key, int role) {
+#if defined(_WIN32)
+    const char *v = std::getenv("DC_QA_LOG_RACE");
+    const int   ms = v != nullptr ? std::atoi(v) : 0;
+    if (ms <= 0 || key == nullptr || (role != 0 && role != 1)) {
+        return;
+    }
+    const std::string name = std::string("Local\\dc_lograce_") + key + "_";
+    std::thread([ms, role, name] {
+        const char *who = role == 0 ? "view0" : "owner";
+        HANDLE      mine = CreateEventA(nullptr, TRUE, FALSE, (name + std::to_string(role)).c_str());
+        HANDLE      other = CreateEventA(nullptr, TRUE, FALSE, (name + std::to_string(1 - role)).c_str()); // (kept open: the other's)
+        if (mine != nullptr) {
+            SetEvent(mine);
+        }
+        const unsigned long pid = GetCurrentProcessId();
+        const auto          from = std::chrono::steady_clock::now();
+        int                 round = 0;
+        int                 both_at = -1;
+        char                line[160];
+        for (; std::chrono::steady_clock::now() - from < std::chrono::milliseconds(ms); round++) {
+            if (both_at < 0 && other != nullptr && WaitForSingleObject(other, 0) == WAIT_OBJECT_0) {
+                both_at = round;
+            }
+            if (both_at >= 0 && round - both_at >= 2000) {
+                break;
+            }
+            const std::string pad(static_cast<std::size_t>(round % 7), 'x'); // (odd and even lengths: the CRT's tail byte)
+            int n = std::snprintf(line, sizeof line, "log-race: %s %lu %d fwrite %s end\n", who, pid, round, pad.c_str());
+            std::fwrite(line, 1, static_cast<std::size_t>(n), stderr);
+            std::snprintf(line, sizeof line, "log-race: %s %lu %d fputs %s end\n", who, pid, round, pad.c_str());
+            std::fputs(line, stderr);
+            std::snprintf(line, sizeof line, "log-race: %s %lu %d puts %s end", who, pid, round, pad.c_str());
+            std::puts(line);
+            n = std::snprintf(line, sizeof line, "log-race: %s %lu %d fputc %s end\n", who, pid, round, pad.c_str());
+            for (int i = 0; i < n; i++) {
+                std::fputc(line[i], stderr);
+            }
+            std::fprintf(stderr, "log-race: %s %lu %d parts %s", who, pid, round, pad.c_str());
+            std::fprintf(stderr, " end\n");
+            if (round % 4 == 3) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        std::fprintf(stderr, "log-race: %s done: %d rounds, %d with the other process racing\n", who, round, both_at < 0 ? 0 : round - both_at);
+    }).detach();
+#else
+    (void) key, (void) role;
+#endif
 }

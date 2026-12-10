@@ -632,6 +632,7 @@ bool StartWindowOwner() {
         }
     }
     SetEnvironmentVariableA("DC_SPLIT_WINDOW", S().name.c_str());
+    CoopLogRace(S().name.c_str(), 0); // coop-lobbyflake test hook (DC_QA_LOG_RACE): this copy and its owner write one log at once
     STARTUPINFOW start{};
     start.cb = sizeof start;
     HANDLE err = nullptr;

@@ -15,3 +15,10 @@ void CoopLogWrite(std::FILE *stream, const char *data, std::size_t size);
 void CoopLogSettle();
 // Writes what is queued and every later line at once, on the caller's thread (the exit, a crash).
 void CoopLogSync();
+// coop-lobbyflake: DC_COOP_MUTATE=log_pieces (the twin of the log-race row): the UCRT's fwrite/fputs/puts/fputc on stdout and stderr
+// unwrapped, a line kept in the pieces it was written in, each written by _write, as before.
+bool CoopLogPieces();
+// coop-lobbyflake test hook (DC_QA_LOG_RACE=<ms>): a thread of this process writes lines through every way a line reaches stdout or
+// stderr (fwrite, fputs, puts, fputc, a printf in two parts, a printf) for up to that long, at least 2000 rounds once the other
+// process of `key` (role 0 or 1: a split session's view 0 and its window owner, who share one log file) races too. Off in play.
+void CoopLogRace(const char *key, int role);

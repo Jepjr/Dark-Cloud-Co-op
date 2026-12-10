@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <cmath>
@@ -258,6 +259,7 @@ double QaLogCost(long long *lines) {
 }
 
 static int QaLogWrite(unsigned long long options, FILE *stream, const char *format, _locale_t locale, va_list args);
+static void QaLogText(FILE *stream, const char *text, std::size_t size);
 
 extern "C" int __wrap___stdio_common_vfprintf(unsigned long long options, FILE *stream, const char *format, _locale_t locale, va_list args) {
     if ((stream != stdout && stream != stderr) || std::this_thread::get_id() != g_log_cost_thread) {
@@ -312,7 +314,16 @@ static int QaLogWrite(unsigned long long options, FILE *stream, const char *form
     std::string text((std::size_t) size + 1, '\0');
     __stdio_common_vsprintf(options, text.data(), text.size(), format, locale, args);
     text.resize((std::size_t) size);
+    QaLogText(stream, text.data(), text.size());
+    return size;
+}
 
+// A line's text on stdout or stderr, however it was written (the printf above, the wraps below): stamped, held or queued.
+static void QaLogText(FILE *stream, const char *text, std::size_t size) {
+    static const bool on = [] {
+        const char *v = std::getenv("DC_QA_TICK_MARK");
+        return v != nullptr && *v != '\0' && *v != '0';
+    }();
     COOP_LOCAL_FN(log) static std::mutex lock;
     COOP_LOCAL_FN(log) static bool       line_start = true; // (one stream: DC_QA_ONE_STREAM)
     std::lock_guard<std::mutex> hold(lock);
@@ -320,8 +331,8 @@ static int QaLogWrite(unsigned long long options, FILE *stream, const char *form
     char        stamp[24];
     const int   stamp_size = std::snprintf(stamp, sizeof stamp, "f%lld ", g_log_frame.load(std::memory_order_relaxed));
 
-    out.reserve(text.size() + 32);
-    for (const char c : text) {
+    out.reserve(size + 32);
+    for (const char c : std::string_view(text, size)) {
         if (on && line_start && c != '\n') {
             out.append(stamp, (std::size_t) stamp_size);
         }
@@ -333,12 +344,12 @@ static int QaLogWrite(unsigned long long options, FILE *stream, const char *form
 
         if (g_log_held.load()) {
             g_log_held_text += out;
-            return size;
+            return;
         }
     }
     CoopLogWrite(stream, out.data(), out.size()); // coop-loghitch: queued, written by the log's own thread
-    return size;
 }
+#define DCO_LOG_TEXT QaLogText
 #else
 void QaLogHold(bool) {}
 double QaLogCost(long long *lines) {
@@ -378,7 +389,95 @@ extern "C" int __wrap___stdio_common_vfprintf(unsigned long long options, FILE *
     CoopLogWrite(stream, text.data(), (std::size_t) size); // coop-loghitch: queued, written by the log's own thread
     return size;
 }
+#define DCO_LOG_TEXT CoopLogWrite
 #endif
+#endif
+
+#ifdef DCO_LOG_TEXT
+// coop-lobbyflake (the in-game lobby's split row 12-09: "netplay: one client: hosting by IP only (no Steam lobby)" ran into the
+// next line, its newline two lines later): the printf wrap above took only printf's own calls, but the compiler makes a printf
+// of a plain string a fwrite, fputs, puts or fputc, and code calls those too. The UCRT wrote such a line straight to the file on
+// the caller's thread, past the log's queue, and an unbuffered stream in pieces (its last byte of an odd length, puts' newline,
+// fputc's each character, each a WriteFile): the queue's lines, or the split window owner's, landed between them. The build links
+// these four wrapped too (build\reproducible.cmake): on stdout and stderr each goes the printf's way, whole lines, one write each.
+// (DC_COOP_MUTATE=log_pieces, the twin: the UCRT's own, as before.)
+extern "C" size_t __real_fwrite(const void *data, size_t size, size_t count, FILE *stream);
+extern "C" int    __real_fputs(const char *text, FILE *stream);
+extern "C" int    __real_puts(const char *text);
+extern "C" int    __real_fputc(int c, FILE *stream);
+
+extern "C" size_t __wrap_fwrite(const void *data, size_t size, size_t count, FILE *stream) {
+    if ((stream != stdout && stream != stderr) || size == 0 || count == 0 || CoopLogPieces()) {
+        return __real_fwrite(data, size, count, stream);
+    }
+    DCO_LOG_TEXT(stream, static_cast<const char *>(data), size * count);
+    return count;
+}
+
+extern "C" int __wrap_fputs(const char *text, FILE *stream) {
+    if ((stream != stdout && stream != stderr) || CoopLogPieces()) {
+        return __real_fputs(text, stream);
+    }
+    DCO_LOG_TEXT(stream, text, std::strlen(text));
+    return 0;
+}
+
+extern "C" int __wrap_puts(const char *text) {
+    if (CoopLogPieces()) {
+        return __real_puts(text);
+    }
+    std::string line(text);
+    line.push_back('\n');
+    DCO_LOG_TEXT(stdout, line.data(), line.size());
+    return 0;
+}
+
+extern "C" int __wrap_fputc(int c, FILE *stream) {
+    if ((stream != stdout && stream != stderr) || CoopLogPieces()) {
+        return __real_fputc(c, stream);
+    }
+    const char one = static_cast<char>(c);
+    DCO_LOG_TEXT(stream, &one, 1);
+    return static_cast<unsigned char>(one);
+}
+
+// coop-lobbyflake (landing v04t25: test_checksum_sees_each_part's copy, DC_UNIT=checksum, logged its cases, fflush(nullptr) and
+// std::_Exit: its last lines never reached the file): since coop-loghitch a line is in the file only once the log's thread wrote it,
+// and atexit (CoopLogSync) runs on exit() alone. _Exit, _exit and abort now write what is queued, and every thread's unended line,
+// before the process ends. (fflush stays the CRT's: the game flushes every frame, and a wait there for the file is loghitch's hitch.
+// A crash: CrashFlush, coop_logq.cpp. DC_COOP_MUTATE=log_exit_unsynced, the twin: as before.)
+extern "C" [[noreturn]] void __real__Exit(int code);
+extern "C" [[noreturn]] void __real__exit(int code);
+extern "C" [[noreturn]] void __real_abort();
+
+static bool LogExitUnsynced() {
+    COOP_LOCAL_FN(log) static const bool on = [] {
+        const char *list = std::getenv("DC_COOP_MUTATE");
+        return list != nullptr && std::strstr(list, "log_exit_unsynced") != nullptr;
+    }();
+    return on;
+}
+
+extern "C" [[noreturn]] void __wrap__Exit(int code) {
+    if (!LogExitUnsynced()) {
+        CoopLogSync();
+    }
+    __real__Exit(code);
+}
+
+extern "C" [[noreturn]] void __wrap__exit(int code) {
+    if (!LogExitUnsynced()) {
+        CoopLogSync();
+    }
+    __real__exit(code);
+}
+
+extern "C" [[noreturn]] void __wrap_abort() {
+    if (!LogExitUnsynced()) {
+        CoopLogSync();
+    }
+    __real_abort();
+}
 #endif
 
 bool TestTraceKept() {

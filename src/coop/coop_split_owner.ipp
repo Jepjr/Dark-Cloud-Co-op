@@ -360,6 +360,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     }
     Session &s = S();
     Control &c = C();
+    CoopLogRace(Env("DC_SPLIT_WINDOW"), 1); // coop-lobbyflake test hook (DC_QA_LOG_RACE): view 0's session name, as it set it
     // What view 0 hands over: its window's place, size and fullscreen state (kHandoverSwap); else the settings' size.
     const auto wait_start = Clock::now();
     while (c.handover.load() < kHandoverWindowless && MsSince(wait_start) < 10000.0) {
