@@ -28,6 +28,7 @@ struct OwnerView {
     std::uint64_t     src_hash = 0;   // DC_SPLIT_VERIFY: the frame as it came from the ring, whole
     std::uint64_t     src_sub = 0;    // and the part of it no divider covers
     std::int64_t      lag_window = 0; // the clock's tick less the view's newest, max this window
+    std::int64_t      unseen_before = -1; // coop-walkinnojoin: a pane given back from under a view across: black till a frame of this tick on
     std::int64_t      lag = 0;        // the lockstep phase in use
     std::int64_t      stall_tick = -1; // (its game's newest tick and since when: tick_timeout's, and coop-panedropback's "its game stands")
     Clock::time_point stall_since;
@@ -167,6 +168,8 @@ static int LitPerMille(const std::uint8_t *rgba, std::uint32_t width, std::uint3
 }
 constexpr int kDarkLit = 10;  // (per mille: a window this dark hides a change of shape)
 constexpr int kDipFrames = 8; // (display frames out, and again back: about a quarter second at 60 Hz)
+constexpr int kSettleTicks = 3;       // (coop-walkinnojoin: a pane's game plays at its new size once its frames are this many ticks past the change)
+constexpr int kSettleMaxFrames = 240; // (and the dip holds black for that 4 s at most)
 
 // The view shown across the window, -1 none: a gather's, the shared lobby's or the first load's (solo_view) first, else a story scene's
 // every split player's game plays (scene_view, coop-splitscene).
@@ -296,7 +299,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     std::int32_t           solo = -1;     // coop-splitgather: the view shown across the window, -1 none
     int                    dip = 0;       // coop-splitscene: the window's dip to black (0 to 128) hiding a scene's change of shape
     bool                   dipping = false;
+    std::int64_t           last_clock_tick = -1; // (the clock's tick as last read: a pane given back waits for a frame from it on)
+    std::int64_t           settle_tick = -1;     // coop-walkinnojoin: a scene's change made under the dip: the clock's tick then, -1 none
+    int                    settle_frames = 0;    // (and the frames the dip has been held for it since)
     auto relayout = [&]() {
+        const std::vector<SplitRect> had = panes;
         const gfx::LogicalMapping m = gfx::GetLogicalMapping(gfx::kMainTarget);
         pixel_w = static_cast<int>(m.pixel_width);
         pixel_h = static_cast<int>(m.pixel_height);
@@ -356,6 +363,12 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 continue;
             }
             s.ring->SetPane(v, static_cast<std::uint32_t>(panes[v].w), static_cast<std::uint32_t>(panes[v].h));
+            // coop-walkinnojoin (Jep 12-09: the panes back after a scene with no frame of before in sight): a pane given back from under a view
+            // across the window holds the frame it showed before it was hidden (B1's lesson: player 2's of 2200 ticks before, lit 872 per mille,
+            // the first two frames after the change under black); black till its view's first frame from now on. DC_SPLIT_MUTATE=pane_back_stale
+            // (twin): its old frame shown, as before.
+            const bool back = v < static_cast<int>(had.size()) && had[static_cast<std::size_t>(v)].w <= 0 && last_clock_tick >= 0;
+            views[v].unseen_before = back && !SplitMutated("pane_back_stale") ? last_clock_tick : -1;
             V(v).pane_x = panes[v].x;
             V(v).pane_y = panes[v].y;
             SplitLog("split-h: pane %d at %d,%d %dx%d of %dx%d (%s)\n", v, panes[v].x, panes[v].y, panes[v].w, panes[v].h,
@@ -454,6 +467,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         if (pw.start_ns == 0) {
             pw.start_ns = loop_ns;
         }
+        const double frame_ms = pw.last_ns != 0 ? static_cast<double>(loop_ns - pw.last_ns) / 1e6 : 0.0; // (coop-walkinnojoin: the trace's)
         if (pw.last_ns != 0) {
             last_parts[3] = after_trace_ns != 0 ? static_cast<double>(loop_ns - after_trace_ns) / 1e6 : 0.0;
             if (const double interval = static_cast<double>(loop_ns - pw.last_ns) / 1e6; interval > pw.worst_ms) {
@@ -623,6 +637,10 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                     dipping = true;
                 } else {
                     relayout();
+                    // (under the dip or the scene's own black alike: the window held black from here, dark already, till the panes play)
+                    settle_tick = scene_change && !SplitMutated("dip_lifts_at_once") ? last_clock_tick : -1;
+                    settle_frames = 0;
+                    dip = settle_tick >= 0 ? 128 : dip;
                     SplitLog("split-h: f %llu laid out: %s\n", static_cast<unsigned long long>(frames), solo >= 0 ? "one view across the window" : "the panes");
                     if (scene_change) {
                         SplitLog("split-h: f %llu a story scene's change of shape under %s (lit %d per mille)\n", static_cast<unsigned long long>(frames),
@@ -632,7 +650,27 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 }
             } else if (dip > 0) { // (the dip back up: after its change, or its change no longer wanted)
                 dipping = false;
-                dip = std::max(0, dip - 128 / kDipFrames - 1);
+                // coop-walkinnojoin (landing v04t22, PC-02 loaded: the join's resize of view 0's targets, ResizeOffscreen's device wait and
+                // rebuild, took that copy's game 1.7 s, the lockstep with it, and the dip lifted on its still picture; a parting under the scene's
+                // own black, 150 ms of it, the game's black lifting on it first): after a scene's change of shape the window holds black till
+                // every shown pane's game plays at its new size (a frame of its size, kSettleTicks past the change), kSettleMaxFrames at most.
+                // DC_SPLIT_MUTATE=dip_lifts_at_once (twin): it lifts right after the change, as before.
+                bool settled = true;
+                for (int v = 0; v < panes_n && settle_tick >= 0; v++) {
+                    const OwnerView &o = views[v];
+                    settled = settled && (panes[v].w <= 0 || (o.composed_seq != 0 && o.composed.width == o.tex_w && o.composed.height == o.tex_h &&
+                                                              static_cast<std::int64_t>(o.composed.tick) >= settle_tick + kSettleTicks));
+                }
+                if (settle_tick >= 0 && !settled && ++settle_frames < kSettleMaxFrames) {
+                    dip = 128;
+                } else {
+                    if (settle_tick >= 0) {
+                        SplitLog("split-h: f %llu every pane's game plays at its size%s: the dip lifts, held %d frames\n", static_cast<unsigned long long>(frames),
+                                 settled ? "" : " (NOT: held its longest)", settle_frames);
+                        settle_tick = -1;
+                    }
+                    dip = std::max(0, dip - 128 / kDipFrames - 1);
+                }
             }
         }
         // coop-undercards: the shared first load's panes, laid out under view 0's card's black, are black till every pane plays (FirstLoadPump)
@@ -825,6 +863,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 continue;
             }
             clock_tick = c.clock_tick;
+            last_clock_tick = clock_tick;
             clock_start = c.clock_start_ns;
             clock_length = c.clock_length_ns;
             if (c.clock_lock.load() == lock) {
@@ -1046,7 +1085,10 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
             // coop-splitclose: player 1's game ended (closed): the window closes with it this frame, his pane black till then, never his
             // DISCONNECTED (a close is not a drop)
-            if ((o.gone && v == 0 && host_exited) || first_black) {
+            if (o.unseen_before >= 0 && o.composed_seq != 0 && static_cast<std::int64_t>(o.composed.tick) >= o.unseen_before) {
+                o.unseen_before = -1; // (its view's frame of now: shown)
+            }
+            if ((o.gone && v == 0 && host_exited) || first_black || o.unseen_before >= 0) {
                 fill(r.x, r.y, r.w, r.h, 0);
                 continue;
             }
@@ -1158,9 +1200,16 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         // (real: the watch's newest count, at most 100 ms old. DC_SPLIT_MUTATE=frame_walks (twin): the frame walks the desktop
         // itself, as before)
         real_windows.SetPids(pids);
-        if (frame_trace) SplitLog("split-hf: f %llu ct %lld pos %.4f presented %d shown %d windows %d real %d alive %d\n",
+        // (coop-walkinnojoin: and what the frame showed: its shown panes' lit share, per mille, the window's dip (of 128), the view across
+        // the window (-1 the panes), and the interval since the last frame: a story scene's changes of shape read frame by frame)
+        int shown_lit = 0;
+        for (int v = 0; v < panes_n; v++) {
+            shown_lit = panes[v].w > 0 && views[v].unseen_before < 0 ? std::max(shown_lit, views[v].lit) : shown_lit; // (a pane drawn black: none)
+        }
+        if (frame_trace) SplitLog("split-hf: f %llu ct %lld pos %.4f presented %d shown %d windows %d real %d alive %d lit %d dip %d across %d ms %.1f\n",
                      static_cast<unsigned long long>(frames), static_cast<long long>(clock_tick), position, presented ? 1 : 0,
-                     shown ? 1 : 0, intent, SplitMutated("frame_walks") ? RealWindowsShown(pids) : real_windows.Newest(), alive);
+                     shown ? 1 : 0, intent, SplitMutated("frame_walks") ? RealWindowsShown(pids) : real_windows.Newest(), alive, shown_lit, dip,
+                     solo, frame_ms);
         after_trace_ns = NowNs();
         last_parts[2] = static_cast<double>(after_trace_ns - trace_ns) / 1e6;
         if (presented && (Verify() || Env("DC_SPLIT_DUMP") != nullptr)) {

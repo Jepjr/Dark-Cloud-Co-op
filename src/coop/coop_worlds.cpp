@@ -19736,9 +19736,28 @@ bool CoopWorldsTownSceneHere() {
     return SceneIndoors() || SceneOutdoors();
 }
 
+// coop-walkinnojoin (Jep's 12-09 playtest: B1's walk down the cave stairs joined the split panes into one): a dungeon event is a story
+// scene unless it is a floor's plain walk-in, script 100 with no scene of its own (B2's cat plays inside it: a scene,
+// CoopWorldsArrivalPlaysScene). B1's lesson (199) after the walk-in is one. DC_WORLDS_MUTATE=walkin_scene (twin): any dungeon
+// event a scene, as before (every floor's walk-in joined the panes). Nor is the entrance's floor menu (Jep 12-09: the floor select joined
+// the panes and each player's menu was the window's one; it runs as an event at the entrance, map 200): each player picks on their own pad.
+// DC_WORLDS_MUTATE=floor_menu_scene (twin): the floor menu a scene, as before.
+static bool DungeonStoryScene() {
+    return mode == GAME_MODE_DUNGEON && BtEventMode != 0 && (BtGameModeFlag != BT_GAME_MODE_ENTRANCE_MENU || Mutated("floor_menu_scene")) &&
+           (BtEventInfo.running_script_no != 100 || CoopWorldsArrivalPlaysScene() || Mutated("walkin_scene"));
+}
+
 unsigned CoopWorldsStorySceneKey() {
     // (no script number in it: a scene's scripts may chain, and the copies, a tick or two apart, would part over it)
-    const unsigned kind = SceneIndoors() ? 1u : SceneOutdoors() ? 2u : mode == GAME_MODE_DUNGEON && BtEventMode != 0 ? 3u : 0u;
+    // coop-walkinnojoin (Jep 12-09: no join unless the players are together): a copy apart is in no lockstep group, so it shares no
+    // scene; its group read 0, as player 1's group does, so two copies apart, each in a scene of their own (any two houses, two floors
+    // of one dungeon), had one key. DC_WORLDS_MUTATE=apart_scene_key (twin): an apart copy keyed as before.
+    const bool together = NetplayLinkUp() && !CoopWorldsApart();
+    const unsigned kind = !together && !Mutated("apart_scene_key") ? 0u
+                          : SceneIndoors()                          ? 1u
+                          : SceneOutdoors()                         ? 2u
+                          : DungeonStoryScene()                     ? 3u
+                                                                    : 0u;
     if (kind == 0) {
         return 0;
     }

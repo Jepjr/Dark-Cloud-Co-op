@@ -1048,8 +1048,15 @@ void ScenePump() {
     parted_at = parted_at < 0 ? tick : parted_at;
     // (a parting held kSceneSettle ticks first, black or not: a scene's chained scripts (the cave's walk-in, then its lesson) leave a tick or
     // two with no scene between them, black or not, which is no end. DC_SPLIT_MUTATE=scene_parts_at_once (twin): parted on its first tick.)
-    const bool held = tick - parted_at >= kSceneSettle || SplitMutated("scene_parts_at_once");
-    if (held && (black >= kSceneBlack || tick - parted_at >= (kSceneDip ? kSceneNoBlackTicks : kScenePartTicks) || SplitMutated("scene_parts_at_once"))) {
+    // coop-walkinnojoin (Jep 12-09: hide the split back at a scene's end too, under its own black or else the window's dip, the panes split as
+    // the picture comes back): a parting under black goes at once, while it is black (the lesson's end: its black could lift within the hold);
+    // a scene's next script, if one follows the black, joins again under it. With no black, the dip comes once the hold is over, not after a
+    // wait for a black that a scene's end does not bring (the cat's end: the joined view of play lit 30 ticks first). DC_SPLIT_MUTATE=
+    // scene_end_waits (twin): held under black too, and a wait for a black after the hold, as before.
+    const bool waits = SplitMutated("scene_end_waits");
+    const bool held = tick - parted_at >= kSceneSettle || SplitMutated("scene_parts_at_once") || (black >= kSceneBlack && !waits);
+    if (held && (black >= kSceneBlack || tick - parted_at >= (!kSceneDip ? kScenePartTicks : waits ? kSceneNoBlackTicks : kSceneSettle) ||
+                 SplitMutated("scene_parts_at_once"))) {
         c.scene_view.store(-1);
         SplitLog("split: view 0: story scene shared no more (view %d %s): the panes again, black %d%s, link tick %lld\n", out,
                  why != nullptr ? why : "-: the window's panes changed", black, black >= kSceneBlack ? "" : kSceneDip ? " (no black came: under the window's dip)" : " (no black came: after the wait)", static_cast<long long>(tick));
@@ -1536,6 +1543,12 @@ bool SplitViewPump() {
         asked_h = h;
         gfx::RendererSetOffscreenSize(static_cast<int>(w), static_cast<int>(h));
         SplitLog("split: view %d's pane is now %ux%u (was %ux%u)\n", s.view, w, h, now.pixel_width, now.pixel_height);
+        // coop-walkinnojoin test hook DC_SPLIT_TEST_RESIZE_MS=N: a new pane size after the first costs this copy's game N ms, as a loaded PC's
+        // render-target rebuild did (landing v04t22: 1.7 s), so a row sees the change's stall every run.
+        if (static const int slow = EnvInt("DC_SPLIT_TEST_RESIZE_MS", 0); slow > 0 && now.pixel_width != 0 && now.pixel_width != w) {
+            SplitLog("split: test: view %d's resize takes %d ms\n", s.view, slow);
+            std::this_thread::sleep_for(std::chrono::milliseconds(slow));
+        }
     }
     if (s.view == 0 && C().quit.load() != 0) {
         COOP_LOCAL_FN(log) static bool said = false;
