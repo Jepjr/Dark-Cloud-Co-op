@@ -1,8 +1,8 @@
-# tools/kazarov/src/cpp/gfx/renderer.cpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1). Kazarov's lines appear only as hashes.
+# tools/kazarov/src/cpp/gfx/renderer.cpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1) and coop-handoverflash's (debug\scratch\handoverflash\make-k.ps1). Kazarov's lines appear only as hashes.
 target tools/kazarov/src/cpp/gfx/renderer.cpp
 base tools/kazarov/src/cpp/gfx/renderer.cpp
 from 1bd66b41922b7a30f20fa9158316bdbfdd712a2e
-to 6d0a7e7719cdc79462a896d956fde167c708c094
+to aba2b163d34e0401ac937db81522355f14fd90e3
 @@ -367,0 +368,3
 +uint8_t g_device_luid[VK_LUID_SIZE] = {}; // Dark Cloud Co-op (coop-splitscreen): the chosen device's adapter LUID
 +bool    g_device_luid_valid = false;
@@ -41,26 +41,19 @@ to 6d0a7e7719cdc79462a896d956fde167c708c094
 +        width = g_offscreen_w.load();
 +        height = g_offscreen_h.load();
 +    }
-@@ -1600,0 +1633,56
+@@ -1600,0 +1633,49
 +// Dark Cloud Co-op (coop-splitscreen): see gfx.hpp.
 +void RendererDetachWindow() {
 +    RunOnRenderThread([] {
 =1818 76bb9a6fd15b9878
 +            return;
 +        }
-=800 cfc1ebf995747455
-~830 02b14594490d79b5|        |
-~641 cdc762ad7a59f17c|        |
-~642 66d092c0e344fb94|            |
-~643 4f88c2624c136a7a|            |
-+        }
-=339 d0df88880eae4fd4
-~646 1af160a9f6c7a784|            |
-~647 31f491afbe93a67a|            |
-+        }
++        // (coop-handoverflash: the swapchain and the surface kept, nothing presented: the window keeps its last frame on the screen
++        // till it is hidden under the window that takes over (dropped, the window showed black ~90 ms later, before the owner's was up).
++        // RendererAttachWindow makes the swapchain again from it, RendererShutdown frees it.)
 +        g.offscreen = true;
 =656 500b2da77401f8e3
-+        kz::Logf(kz::LogLevel::Info, "gfx", "window detached: offscreen from now on");
++        kz::Logf(kz::LogLevel::Info, "gfx", "window detached: offscreen from now on (its swapchain kept, its last frame on it)");
 +    });
 +}
 +

@@ -130,6 +130,181 @@ private:
     std::thread             thread_; // (last: started once the rest is made)
 };
 
+// coop-handoverflash test hook DC_SPLIT_TEST_CAPTURE=1 (its row: a visible run on PC-02): the screen as the display shows it (DXGI desktop
+// duplication of the output the window is on), each new frame from the hand-over's start till StopAfter. Each frame: its time, how far its
+// picture is from the first one, the picture before the hand-over (a 32x18 grid over view 0's window's rect: the mean |difference| of each
+// colour, 0-255), and how lit it is (the grid's mean). A frame of neither window (the desktop) or a black one is far from it.
+// One "split-hc: frame" line a frame, "split-hc: mark" lines for the hand-over's moments (same clock: ms since the capture began), and the
+// summary the row reads.
+class ScreenCapture {
+public:
+    explicit ScreenCapture(RECT rect) : rect_(rect), thread_([this] { Run(); }) {}
+    ~ScreenCapture() {
+        stop_ns_.store(1);
+        thread_.join();
+    }
+    void Mark(const char *what, std::int64_t ns) {
+        if (ns != 0) {
+            SplitLog("split-hc: mark %s at %.3f ms\n", what, static_cast<double>(ns - start_ns_) / 1e6);
+        }
+    }
+    void StopAfter(std::int64_t ns) { stop_ns_.store(ns); }
+
+private:
+    template <class T> static void Drop(T *&p) {
+        if (p != nullptr) {
+            p->Release();
+            p = nullptr;
+        }
+    }
+    void Run() {
+        constexpr int kW = 32, kH = 18;
+        IDXGIFactory1          *factory = nullptr;
+        IDXGIAdapter1          *adapter = nullptr;
+        IDXGIOutput            *output = nullptr;
+        IDXGIOutput1           *output1 = nullptr;
+        ID3D11Device           *device = nullptr;
+        ID3D11DeviceContext    *context = nullptr;
+        IDXGIOutputDuplication *dup = nullptr;
+        ID3D11Texture2D        *staging = nullptr;
+        DXGI_OUTPUT_DESC        desc{};
+        const auto fail = [&](const char *what, HRESULT hr) { SplitLog("split-hc: no capture: %s (hr %08lx)\n", what, static_cast<unsigned long>(hr)); };
+        using CreateFactory = HRESULT(WINAPI *)(REFIID, void **);
+        HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+        HMODULE d3d = LoadLibraryW(L"d3d11.dll");
+        auto    create_factory = dxgi != nullptr ? reinterpret_cast<CreateFactory>(reinterpret_cast<void *>(GetProcAddress(dxgi, "CreateDXGIFactory1"))) : nullptr;
+        auto    create_device = d3d != nullptr ? reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(reinterpret_cast<void *>(GetProcAddress(d3d, "D3D11CreateDevice"))) : nullptr;
+        HRESULT hr = create_factory != nullptr && create_device != nullptr ? create_factory(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&factory)) : E_FAIL;
+        const LONG cx = (rect_.left + rect_.right) / 2, cy = (rect_.top + rect_.bottom) / 2;
+        for (UINT a = 0; SUCCEEDED(hr) && output == nullptr && factory->EnumAdapters1(a, &adapter) == S_OK; a++) {
+            IDXGIOutput *o = nullptr;
+            for (UINT i = 0; output == nullptr && adapter->EnumOutputs(i, &o) == S_OK; i++) {
+                o->GetDesc(&desc);
+                const RECT &d = desc.DesktopCoordinates;
+                if (cx >= d.left && cx < d.right && cy >= d.top && cy < d.bottom) {
+                    output = o;
+                } else {
+                    Drop(o);
+                }
+            }
+            if (output == nullptr) {
+                Drop(adapter);
+            }
+        }
+        if (FAILED(hr) || output == nullptr) {
+            fail("no output under the window", hr);
+        } else if (FAILED(hr = create_device(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) {
+            fail("D3D11CreateDevice", hr);
+        } else if (FAILED(hr = output->QueryInterface(__uuidof(IDXGIOutput1), reinterpret_cast<void **>(&output1))) ||
+                   FAILED(hr = output1->DuplicateOutput(device, &dup))) {
+            fail("DuplicateOutput (a locked or disconnected desktop?)", hr);
+        } else {
+            LARGE_INTEGER freq{};
+            QueryPerformanceFrequency(&freq);
+            std::int64_t offset = 0; // (the frames' present times on this copy's clock: set at the first frame, its read ~1 ms after it)
+            std::vector<float> ref, grid(kW * kH * 3);
+            int    frames = 0, missed = 0, worst_at = -1;
+            double ref_lit = 0.0, worst = 0.0, worst_ms = 0.0, first_ms = 0.0, last_ms = 0.0;
+            for (;;) {
+                const std::int64_t stop = stop_ns_.load();
+                if ((stop != 0 && NowNs() >= stop) || NowNs() - start_ns_ > 30000000000ll) {
+                    break;
+                }
+                DXGI_OUTDUPL_FRAME_INFO info{};
+                IDXGIResource          *res = nullptr;
+                hr = dup->AcquireNextFrame(50, &info, &res);
+                if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+                    continue;
+                }
+                if (FAILED(hr)) {
+                    fail("AcquireNextFrame", hr);
+                    break;
+                }
+                ID3D11Texture2D *tex = nullptr;
+                const bool       image = info.LastPresentTime.QuadPart != 0 && SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&tex)));
+                D3D11_TEXTURE2D_DESC td{};
+                if (image) {
+                    tex->GetDesc(&td);
+                    if (staging == nullptr) {
+                        D3D11_TEXTURE2D_DESC sd = td;
+                        sd.Usage = D3D11_USAGE_STAGING, sd.BindFlags = 0, sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ, sd.MiscFlags = 0;
+                        sd.MipLevels = 1, sd.ArraySize = 1, sd.SampleDesc = {1, 0};
+                        device->CreateTexture2D(&sd, nullptr, &staging);
+                    }
+                    if (staging != nullptr) {
+                        context->CopyResource(staging, tex);
+                    }
+                }
+                Drop(tex);
+                Drop(res);
+                dup->ReleaseFrame();
+                if (!image || staging == nullptr) {
+                    continue;
+                }
+                if (td.Format != DXGI_FORMAT_B8G8R8A8_UNORM && td.Format != DXGI_FORMAT_B8G8R8A8_UNORM_SRGB) {
+                    fail("the desktop is not 8-bit BGRA (HDR?)", static_cast<HRESULT>(td.Format));
+                    break;
+                }
+                D3D11_MAPPED_SUBRESOURCE m{};
+                if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &m))) {
+                    continue;
+                }
+                const LONG x0 = std::clamp<LONG>(rect_.left - desc.DesktopCoordinates.left, 0, static_cast<LONG>(td.Width));
+                const LONG y0 = std::clamp<LONG>(rect_.top - desc.DesktopCoordinates.top, 0, static_cast<LONG>(td.Height));
+                const LONG x1 = std::clamp<LONG>(rect_.right - desc.DesktopCoordinates.left, x0 + 1, static_cast<LONG>(td.Width));
+                const LONG y1 = std::clamp<LONG>(rect_.bottom - desc.DesktopCoordinates.top, y0 + 1, static_cast<LONG>(td.Height));
+                double lit = 0.0;
+                for (int gy = 0; gy < kH; gy++) {
+                    for (int gx = 0; gx < kW; gx++) {
+                        float sum[3] = {};
+                        for (int sy = 0; sy < 4; sy++) {
+                            for (int sx = 0; sx < 4; sx++) {
+                                const LONG px = std::min(x1 - 1, x0 + (x1 - x0) * (gx * 4 + sx) / (kW * 4) + (x1 - x0) / (kW * 8));
+                                const LONG py = std::min(y1 - 1, y0 + (y1 - y0) * (gy * 4 + sy) / (kH * 4) + (y1 - y0) / (kH * 8));
+                                const std::uint8_t *p = static_cast<const std::uint8_t *>(m.pData) + static_cast<std::size_t>(py) * m.RowPitch + static_cast<std::size_t>(px) * 4;
+                                sum[0] += p[2], sum[1] += p[1], sum[2] += p[0];
+                            }
+                        }
+                        for (int ch = 0; ch < 3; ch++) {
+                            grid[(gy * kW + gx) * 3 + ch] = sum[ch] / 16.0f;
+                            lit += sum[ch] / 16.0f;
+                        }
+                    }
+                }
+                context->Unmap(staging, 0);
+                lit /= kW * kH * 3;
+                if (ref.empty()) {
+                    ref = grid;
+                    ref_lit = lit;
+                }
+                double diff = 0.0;
+                for (std::size_t i = 0; i < grid.size(); i++) {
+                    diff += std::fabs(grid[i] - ref[i]);
+                }
+                diff /= static_cast<double>(grid.size());
+                const std::int64_t present_ns = static_cast<std::int64_t>(static_cast<double>(info.LastPresentTime.QuadPart) * 1e9 / static_cast<double>(freq.QuadPart));
+                offset = frames == 0 ? NowNs() - present_ns : offset;
+                const double at_ms = static_cast<double>(offset + present_ns - start_ns_) / 1e6;
+                missed += frames > 0 && info.AccumulatedFrames > 1 ? static_cast<int>(info.AccumulatedFrames) - 1 : 0;
+                if (diff > worst) {
+                    worst = diff, worst_ms = at_ms, worst_at = frames;
+                }
+                first_ms = frames == 0 ? at_ms : first_ms;
+                last_ms = at_ms;
+                SplitLog("split-hc: frame %d at %.3f ms: difference %.1f, lit %.1f, accumulated %u\n", frames, at_ms, diff, lit, info.AccumulatedFrames);
+                frames++;
+            }
+            SplitLog("split-hc: %d frames over %.0f ms, the picture before the hand-over lit %.1f; the most different frame %d by %.1f at %.3f ms; %d frames missed\n",
+                     frames, last_ms - first_ms, ref_lit, worst_at, worst, worst_ms, missed);
+        }
+        Drop(staging), Drop(dup), Drop(output1), Drop(context), Drop(device), Drop(output), Drop(adapter), Drop(factory);
+    }
+    RECT                      rect_;
+    std::int64_t              start_ns_ = NowNs();
+    std::atomic<std::int64_t> stop_ns_{0};
+    std::thread               thread_; // (last: started once the rest is made)
+};
+
 // coop-townhitch2 test hook DC_SPLIT_TEST_DESKTOP_WINDOWS=N: N more top-level windows on the desktop (hidden, made on a thread of
 // the owner's that keeps their messages; a process may hold 10,000), as Jep's desktop of many apps' windows. Said once made.
 void TestDesktopWindows() {
@@ -413,6 +588,19 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     bool              all_gone = false;
     bool              host_exited = false; // coop-splitclose: view 0's process ended
     std::uint32_t     handover_logged = 0;
+    bool              cloaked = false;      // (coop-handoverflash: the window shown cloaked)
+    bool              pw_from_shown = false;
+    std::atomic<std::int64_t> uncover_ns{0}; // when it was put over view 0's
+    std::atomic<bool> covered_ok{false};    // the screen composed it before view 0's was hidden (DwmFlush twice)
+    std::atomic<bool> over_his{false};      // it was over his then (the z-order read back)
+    bool              raising = false;      // (the raise asked: the covering thread's)
+    struct Joined { std::thread t; ~Joined() { if (t.joinable()) { t.join(); } } } covering; // (those two flushes, off the window's frame)
+    // Test hook DC_SPLIT_TEST_CAPTURE=1 (coop-handoverflash's row, a visible run on PC-02): the screen as composed, frame by frame,
+    // through the hand-over (ScreenCapture: each frame's difference from the picture before it began).
+    std::unique_ptr<ScreenCapture> capture;
+    if (swap && !settings.headless && EnvInt("DC_SPLIT_TEST_CAPTURE", 0) == 1) {
+        capture = std::make_unique<ScreenCapture>(RECT{c.win_x, c.win_y, c.win_x + c.win_w, c.win_y + c.win_h});
+    }
     double            mouse_x = 0.0, mouse_y = 0.0, mouse_wheel = 0.0; // coop-splitmouse: the running totals
     bool              mouse_moved = false;
     bool              cursor_hidden = false;
@@ -452,6 +640,9 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     for (;;) {
         frames++;
         const std::int64_t loop_ns = NowNs();
+        if (std::exchange(pw_from_shown, false)) {
+            pw = PerfWindow{};
+        }
         if (pw.fresh.size() != static_cast<std::size_t>(panes_n)) {
             pw.fresh.assign(panes_n, 0);
             pw.last_fresh_ns.assign(panes_n, 0);
@@ -683,67 +874,68 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             SplitLog("split-h: f %llu %s\n", static_cast<unsigned long long>(frames),
                      first_black ? "the panes black under the first load: a pane's game not yet playing" : "the panes' games shown: every pane plays");
         }
-        // The hand-over: shown once ready (view 0 windowless), or right after view 0 hid its window (D3).
+        // The hand-over (D3; coop-handoverflash, the order in coop_split_view.ipp's HandOverDetach): the window shown cloaked at once (DWM
+        // draws nothing of it, no Alt-Tab entry; SDL_ShowWindow takes ~15 ms), Ready once its first frame is drawn (the panes' textures
+        // made, its draw warm: Jep's 12-09 log had that first frame at 75 ms, after his window was already gone). View 0 then draws its
+        // pane offscreen, its window still up (Detached); once pane 0's frame is on this window (after_present below) it is shown over his
+        // and Covered once the screen has composed it; view 0 hides his under it (Hidden), and the window is the session's (Done).
         if (!shown) {
             std::uint32_t h = c.handover.load();
-            if (h == kHandoverWindowless || h == kHandoverSwap) {
-                // The window shown now but cloaked (DWM draws nothing of it, no Alt-Tab entry): SDL_ShowWindow takes ~15 ms, too
-                // long for the swap; at the swap only the cloak comes off (microseconds), right after view 0's window is hidden.
+            if ((h == kHandoverWindowless || h == kHandoverSwap) && !cloaked) {
+                cloaked = true;
                 if (!settings.headless) {
                     BOOL on = TRUE;
                     DwmCall("DwmSetWindowAttribute", owner_hwnd, kDwmCloak, &on, sizeof on);
                     SDL_ShowWindow(window);
                     SplitLog("split-h: window shown cloaked, %.3f ms\n", MsSince(cloak_start));
                 }
+            } else if (h == kHandoverWindowless || h == kHandoverSwap) { // (its first frame drawn: the frame before this one)
+                // (a swap: the cloak off now, the window put right under his: his covers it, and the screen takes its frames as any
+                // window's (a cloaked window's presents were held: shown, its queued black played out, 4 frames in the 12-09 capture))
+                if (HWND his = reinterpret_cast<HWND>(c.win_handle); h == kHandoverSwap && !settings.headless && his != nullptr && !SplitMutated("hide_first")) {
+                    SetWindowPos(owner_hwnd, his, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    BOOL off = FALSE;
+                    DwmCall("DwmSetWindowAttribute", owner_hwnd, kDwmCloak, &off, sizeof off);
+                    SplitLog("split-h: window under his (the cloak off: his covers it)\n");
+                }
                 c.handover_ns[kHandoverReady].store(NowNs());
                 c.handover.store(h == kHandoverWindowless ? kHandoverHidden : kHandoverReady);
                 h = c.handover.load();
             }
-            if (h == kHandoverReady) {
-                // view 0 hides its window right after a composition; poll tightly so the gap stays inside one display frame.
-                // The one-window rule sampled all the while: this window (not shown yet) and view 0's.
-                if (SplitMutated("two_windows") && !settings.headless) {
-                    BOOL off = FALSE;
-                    DwmCall("DwmSetWindowAttribute", owner_hwnd, kDwmCloak, &off, sizeof off);
-                }
-                const bool early = SplitMutated("two_windows");
-                c.owner_shown.store(early ? 1u : 0u);
-                const std::vector<DWORD> session = {GetCurrentProcessId(), V(0).provider_pid.load()};
-                int        most = 0;
-                int        most_real = 0;
-                long       samples = 0;
-                auto       last_real = Clock::now() - std::chrono::seconds(1);
-                const auto ready_since = Clock::now();
-                for (;;) {
-                    const bool done = c.handover.load() != kHandoverReady;
-                    most = std::max<int>(most, static_cast<int>(c.owner_shown.load() + V(0).shown.load()));
-                    samples++;
-                    if (MsSince(last_real) >= 1.0) {
-                        last_real = Clock::now();
-                        most_real = std::max(most_real, RealWindowsShown(session));
-                    }
-                    if (done || MsSince(ready_since) >= 2000.0) {
-                        break;
-                    }
-                    std::this_thread::yield();
-                }
-                SplitLog("split-h: hand-over: windows shown at most %d (%ld samples), real at most %d, %.3f ms waiting\n", most,
-                             samples, most_real, MsSince(ready_since));
-                h = c.handover.load();
-            }
             if (h == kHandoverHidden) {
+                if (uncover_ns.load() == 0) { // (no window of view 0's under it: view 0 windowless, or hidden first: the twin)
+                    uncover_ns.store(NowNs());
+                    if (!settings.headless) {
+                        BOOL off = FALSE;
+                        DwmCall("DwmSetWindowAttribute", owner_hwnd, kDwmCloak, &off, sizeof off);
+                        SetWindowPos(owner_hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
+                }
                 if (!settings.headless) {
-                    BOOL off = FALSE;
-                    DwmCall("DwmSetWindowAttribute", owner_hwnd, kDwmCloak, &off, sizeof off);
                     SetForegroundWindow(owner_hwnd);
+                }
+                if (covering.t.joinable()) {
+                    covering.t.join();
                 }
                 shown = true;
                 c.owner_shown.store(1);
                 c.handover_ns[kHandoverDone].store(NowNs());
                 c.handover.store(kHandoverDone);
+                pw_from_shown = true; // (coop-handoverflash: the split-hp seconds from the window shown; its first frame, drawn cloaked, is not one the player saw)
                 const std::int64_t hidden_ns = c.handover_ns[kHandoverHidden].load();
-                SplitLog("split-h: window shown, %.3f ms after view 0's was hidden\n",
-                             hidden_ns != 0 ? static_cast<double>(NowNs() - hidden_ns) / 1e6 : 0.0);
+                const std::int64_t detached_ns = c.handover_ns[kHandoverDetached].load();
+                if (swap) {
+                    SplitLog("split-h: hand-over: his window hidden %.3f ms after this one was shown over it (%s); his last frame to this one's first shown %.3f ms\n",
+                             static_cast<double>(hidden_ns - uncover_ns.load()) / 1e6,
+                             settings.headless ? "headless" : !over_his.load() ? "NOT over his" : covered_ok ? "the screen composed it first" : "the screen's composition not confirmed",
+                             detached_ns != 0 ? static_cast<double>(uncover_ns.load() - detached_ns) / 1e6 : -1.0);
+                } else {
+                    SplitLog("split-h: window shown (view 0 has none)\n");
+                }
+                if (capture) {
+                    capture->Mark("hidden", hidden_ns), capture->Mark("shown", uncover_ns.load()), capture->Mark("detached", detached_ns);
+                    capture->StopAfter(NowNs() + 4000000000ll);  // 4 s: the window's first 3 perf lines (split-hp) come before its summary
+                }
                 {
                     int x = 0, y = 0, w = 0, h2 = 0;
                     SDL_GetWindowPosition(window, &x, &y);
@@ -1132,7 +1324,58 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         }
         gfx::DisplayListRef list = gfx::EndRecording();
         const std::int64_t  present_ns = NowNs();
-        const bool          presented = list && gfx::RenderList(*list, 1.0f, {.present = true, .host = true});
+        // coop-handoverflash: through a swap, nothing presented till pane 0's frame is here (drawn all the same: the first frame warms
+        // the draw): a cloaked window's presents are held and played out when it shows (the 12-09 capture's 2-4 black frames after it
+        // went over his), so its first present is his picture; the present's wait a display period's sleep meanwhile.
+        const bool          present_now = settings.headless || !swap || shown || uncover_ns.load() != 0 || views[0].composed_seq != 0 ||
+                                 SplitMutated("hide_first");
+        const bool          presented = list && gfx::RenderList(*list, 1.0f, {.present = present_now, .host = true}) && present_now;
+        if (!present_now) {
+            std::this_thread::sleep_for(std::chrono::duration<double>(period));
+        }
+        // coop-handoverflash: view 0 draws its pane offscreen now, his window up with his last frame over this one: once pane 0's frame
+        // is presented here, on a thread (the window's frames go on): a DWM flush (that present on the screen's side, under his), this
+        // window raised over his and given the foreground (view 0 allowed it), two more flushes (the screen composed it so), Covered.
+        // A second with no frame of pane 0's: raised as it is.
+        if (!shown && !raising && c.handover.load() == kHandoverDetached &&
+            (views[0].composed_seq != 0 || static_cast<double>(NowNs() - c.handover_ns[kHandoverDetached].load()) / 1e6 > 1000.0)) {
+            raising = true;
+            SplitLog("split-h: f %llu pane 0's frame %s: this window goes over view 0's\n", static_cast<unsigned long long>(frames),
+                     views[0].composed_seq != 0 ? "presented" : "NOT YET (1 s)");
+            if (settings.headless) {
+                uncover_ns.store(NowNs());
+                c.owner_shown.store(1);
+                c.handover_ns[kHandoverCovered].store(NowNs());
+                c.handover.store(kHandoverCovered);
+            } else {
+                covering.t = std::thread([&c, &covered_ok, &over_his, &uncover_ns, owner_hwnd] {
+                    DwmCall("DwmFlush", nullptr, 0, nullptr, 0);
+                    // SDL keeps a focused fullscreen window in the topmost band: this one goes into his band, or HWND_TOP stops under it.
+                    const bool his_topmost = (GetWindowLongPtrW(reinterpret_cast<HWND>(c.win_handle), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                    SetWindowPos(owner_hwnd, his_topmost ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    // Raising alone is not enough: with neither window in the foreground (another one has it) Windows takes the raise and
+                    // leaves this one under his. Putting his directly under this one always holds (a window may always go down).
+                    const BOOL placed = SetWindowPos(reinterpret_cast<HWND>(c.win_handle), owner_hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    const DWORD place_error = placed ? 0 : GetLastError();
+                    const BOOL fore = SetForegroundWindow(owner_hwnd);
+                    uncover_ns.store(NowNs());
+                    c.owner_shown.store(1);
+                    bool over = false;
+                    int above = 0;
+                    for (HWND w = GetWindow(reinterpret_cast<HWND>(c.win_handle), GW_HWNDPREV); w != nullptr && !over; w = GetWindow(w, GW_HWNDPREV)) {
+                        over = w == owner_hwnd, ++above;
+                    }
+                    over_his.store(over);
+                    const bool own_topmost = (GetWindowLongPtrW(owner_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                    SplitLog("split-h: raised: his put under this one %d (error %lu), foreground asked %d, now %s; his topmost %d, this one's %d; over his %d (%d windows above his)\n",
+                             placed, place_error, fore, GetForegroundWindow() == owner_hwnd ? "this one" : GetForegroundWindow() == reinterpret_cast<HWND>(c.win_handle) ? "his" : "another",
+                             his_topmost, own_topmost, over, above);
+                    covered_ok.store(SUCCEEDED(DwmCall("DwmFlush", nullptr, 0, nullptr, 0)) && SUCCEEDED(DwmCall("DwmFlush", nullptr, 0, nullptr, 0)));
+                    c.handover_ns[kHandoverCovered].store(NowNs());
+                    c.handover.store(kHandoverCovered);
+                });
+            }
+        }
         {
             const double compose_ms = static_cast<double>(present_ns - loop_ns) / 1e6;
             const double present_ms = static_cast<double>(NowNs() - present_ns) / 1e6;
@@ -1190,9 +1433,10 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
         }
         // The one-window rule's count, every frame: the processes' shown flags (the tests'), and the real windows.
-        int intent = shown ? 1 : 0;
+        // (coop-handoverflash: view 0's window under this one, through the hand-over, is not one the player sees)
+        int intent = shown || c.owner_shown.load() != 0 ? 1 : 0;
         for (int v = 0; v < panes_n; v++) {
-            if (!views[v].gone && views[v].pid != 0 && V(v).shown.load() != 0) {
+            if (!views[v].gone && views[v].pid != 0 && V(v).shown.load() != 0 && !(v == 0 && c.owner_shown.load() != 0)) {
                 intent++;
             }
         }

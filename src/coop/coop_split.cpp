@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <string>
@@ -33,6 +34,8 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <d3d11.h>   // (coop-handoverflash's test capture only: DXGI desktop duplication, loaded at run time)
+#include <dxgi1_2.h>
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h> // (the GPU-burn test hook only)
 #undef DrawState // (wingdi.h's, not gfx::DrawState)
@@ -77,10 +80,10 @@ int EnvInt(const char *name, int fallback) {
 
 // The tests' twins, DC_SPLIT_MUTATE=<name>[,<name>]: stale (the owner takes a view's new frame every other display frame:
 // repeats), divider_over (the divider drawn inside the pane to its right, over a view's frame), handle_only (a view gone by its
-// process handle alone, not its exit code: the spike's late Vulkan teardown), two_windows (the owner's window shown before view
-// 0's is hidden), slot_height_lost (the ring's slots sized with 1080 for every height: the developer's 2560x1440 black panes),
+// process handle alone, not its exit code: the spike's late Vulkan teardown), slot_height_lost (the ring's slots sized with 1080 for every height: the developer's 2560x1440 black panes),
 // strict_pane_size (the owner's pane texture the pane's own size whatever the header agreed), frame_walks (the window's frame
-// walks every window on the desktop for its trace line's real count, coop-townhitch2).
+// walks every window on the desktop for its trace line's real count, coop-townhitch2), hide_first (coop-handoverflash: view 0's
+// window hidden before the owner's is shown over it, as before: a moment of neither).
 bool SplitMutated(const char *name) {
     static const std::string list = [] {
         const char *value = std::getenv("DC_SPLIT_MUTATE");
@@ -165,7 +168,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 16; // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 17; // (17: the hand-over's detached and covered steps, coop-handoverflash) // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -173,9 +176,13 @@ enum Handover : std::uint32_t {
     kHandoverNone = 0,      // nothing asked yet
     kHandoverWindowless = 1, // view 0 never had a window (it started as a view): the owner shows its own when ready
     kHandoverSwap = 2,       // view 0 shows a window now: the owner's replaces it (rect, fullscreen below)
-    kHandoverReady = 3,      // the owner's window is made, hidden, its first frame drawn
-    kHandoverHidden = 4,     // view 0 hid its window (right after a composition)
+    kHandoverReady = 3,      // the owner's window is made, shown cloaked, its first frame drawn
+    kHandoverHidden = 4,     // view 0 hid its window (the owner's composed over it)
     kHandoverDone = 5,       // the owner's window shown
+    // coop-handoverflash (Jep's 12-09 split playtest: the screen vanished and came back as the game started): view 0's window stays up,
+    // its last frame on it, till the owner's window is on the screen over it with view 0's own picture; never a frame of neither.
+    kHandoverDetached = 6,   // view 0 draws offscreen for its pane now (its window still up, its last frame on it)
+    kHandoverCovered = 7,    // the owner's window shown over view 0's with pane 0's frame, the screen composed with it
 };
 
 struct Slot {
@@ -221,7 +228,7 @@ struct Control {
     std::atomic<std::uint32_t> views;  // panes laid out (1..kSplitMaxViews)
     std::atomic<std::uint32_t> layout; // SplitLayout
     std::atomic<std::uint32_t> handover;
-    std::atomic<std::int64_t>  handover_ns[6];
+    std::atomic<std::int64_t>  handover_ns[8];
     std::int32_t               win_x, win_y, win_w, win_h;
     std::uint32_t              win_fullscreen, win_maximized;
     std::uint64_t              win_handle; // view 0's HWND
@@ -764,6 +771,9 @@ std::uint32_t             g_served[kSplitMaxViews] = {};
 COOP_LOCAL(g_served, "this copy's split-screen windows (presentation)");
 std::uint32_t             g_published[kSplitMaxViews] = {};
 COOP_LOCAL(g_published, "this copy's split-screen windows (presentation)");
+// coop-handoverflash: from view 0's detach till its first drawn pane-0 frame (or 250 ms), no undrawn one published (NowNs at the detach, 0 none)
+std::atomic<std::int64_t> g_drawn_wait_ns{0};
+COOP_LOCAL(g_drawn_wait_ns, "this copy's hand-over of its window (presentation)");
 std::vector<std::uint8_t> g_readback;
 COOP_LOCAL(g_readback, "this copy's split-screen windows (presentation)");
 std::int64_t              g_newest_ns = 0; // the latest moment this copy's kept ticks reach (render thread)

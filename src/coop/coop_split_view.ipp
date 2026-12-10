@@ -559,22 +559,25 @@ void ApplyForwardedMouse() {
     }
 }
 
-// The swap (D3): right after a composition, this copy's window hidden (its own thread: at once), then the owner shows its
-// own within the same display frame; the renderer drops its swapchain and draws the pane offscreen from now on.
-void HandOverNow() {
+// The swap (D3), coop-handoverflash (Jep's 12-09 split playtest: as the game started the screen vanished and came back): this copy's
+// window was hidden first and the owner's shown ~2 ms after, two changes the screen takes in its own frames, so a frame could show
+// neither (the desktop), and the owner's then showed black till pane 0's first frame came (its first second's worst 76 ms). Now in
+// two steps. At the owner's Ready (its window shown cloaked, its first frame drawn): this copy draws offscreen for its pane from now on,
+// its window still up with its last frame on it, over the owner's (put under it), the owner let take the foreground (HandOverDetach). The
+// owner shows its window over this one once pane 0's first frame is on it, and says Covered once the screen has composed it; only
+// then is this copy's window hidden (HandOverHide), under the owner's: every frame of the screen shows one of the two, the same
+// picture. The same for every split window (the lobby's start, a joining PC's, the in-game lobby's split mid-game).
+// DC_SPLIT_MUTATE=hide_first (twin): this window hidden at Ready, then the owner's shown, as before.
+void HandOverHide() {
     Session &s = S();
     Control &c = C();
     SDL_Window *window = WindowHandle();
-    if (!g_handover_headless) {
-        DwmCall("DwmFlush", nullptr, 0, nullptr, 0);
-    }
     if (window != nullptr) {
         SDL_HideWindow(window);
     }
     V(0).shown.store(0);
     c.handover_ns[kHandoverHidden].store(NowNs());
     c.handover.store(kHandoverHidden);
-    gfx::RendererDetachWindow();
     std::uint32_t w = 0;
     std::uint32_t h = 0;
     if (window != nullptr) {
@@ -584,18 +587,50 @@ void HandOverNow() {
         SDL_RestoreWindow(window);
         SDL_SyncWindow(window);
     }
-    if (s.ring->PaneSize(0, w, h)) {
+    g_handover_pending = false;
+    s.ring->PaneSize(0, w, h);
+    SplitLog("split: view 0: this copy's window handed to the window owner (hidden; its pane %ux%u offscreen)\n", w, h);
+}
+
+void HandOverDetach() {
+    Session &s = S();
+    Control &c = C();
+    SDL_Window *window = WindowHandle();
+    const bool  hide_first = SplitMutated("hide_first");
+    if (hide_first && !g_handover_headless) {
+        DwmCall("DwmFlush", nullptr, 0, nullptr, 0);
+    }
+    if (hide_first && window != nullptr) {
+        SDL_HideWindow(window);
+        V(0).shown.store(0);
+    }
+    const std::int64_t detach_ns = NowNs();
+    // (its pane resized below: its main targets made again, empty: a pane frame not drawn from a list reads black, so none is published
+    // till a drawn one, PublishPaneFrame)
+    g_drawn_wait_ns.store(detach_ns);
+    gfx::RendererDetachWindow(); // (its swapchain kept: the window keeps its last frame till it is hidden, K012)
+    c.handover_ns[kHandoverDetached].store(NowNs());
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    if (s.ring->PaneSize(0, w, h)) { // (after the detach: asked while the window is drawn to, a resize makes its swapchain again)
         gfx::RendererSetOffscreenSize(static_cast<int>(w), static_cast<int>(h));
     }
     if (!g_handover_headless) {
         DisplayUseWindow({ForwardSetMode, ForwardCurrentMode, ForwardTakeEvent});
+        AllowSetForegroundWindow(c.owner_pid.load()); // (the owner raises its window over this one and takes the foreground)
     }
     s.view = 0;
     s.served = {0};
     g_view_now.store(0);
-    g_handover_pending = false;
     s.role.store(SplitRole::View, std::memory_order_release);
-    SplitLog("split: view 0: this copy's window handed to the window owner (hidden; its pane %ux%u offscreen)\n", w, h);
+    SplitLog("split: view 0: this copy draws its pane %ux%u offscreen (detached in %.3f ms); its window %s\n", w, h,
+             static_cast<double>(c.handover_ns[kHandoverDetached].load() - detach_ns) / 1e6,
+             hide_first ? "hidden first (hide_first)" : "up over the owner's, its last frame on it, till the owner's goes over it");
+    if (hide_first) {
+        HandOverHide();
+    } else {
+        c.handover.store(kHandoverDetached);
+    }
 }
 
 } // namespace
@@ -1440,7 +1475,9 @@ bool SplitViewPump() {
         }
     }
     if (g_handover_pending && C().handover.load() == kHandoverReady) {
-        HandOverNow();
+        HandOverDetach();
+    } else if (g_handover_pending && C().handover.load() == kHandoverCovered) {
+        HandOverHide();
     }
 #endif
     if (!SplitView()) {
@@ -1611,6 +1648,13 @@ bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::
             SplitLog("split: view %d's frame %ux%u is bigger than a pane (its window kept its size): not published\n", v, w, h);
         }
         return false;
+    }
+    if (v == 0 && g_drawn_wait_ns.load() != 0) { // coop-handoverflash: after the detach, its first frame drawn (HandOverDetach)
+        if (!frame.rendered && NowNs() - g_drawn_wait_ns.load() < 250000000ll) {
+            return false;
+        }
+        SplitLog("split: view 0: its first pane frame after the detach %s, %.3f ms after it\n", frame.rendered ? "drawn" : "NOT drawn (250 ms)",
+                 static_cast<double>(NowNs() - g_drawn_wait_ns.exchange(0)) / 1e6);
     }
     const SplitTickFrame &chosen = frame.chosen;
     SplitFrameTag         tag;
