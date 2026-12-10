@@ -1671,6 +1671,7 @@ bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::
     tag.height = h;
     tag.render_ms = static_cast<float>(frame.render_ms);
     tag.readback_ms = static_cast<float>(frame.queue_ms);
+    tag.look = CamFlashOn() && tag.tick <= CamFlashLookUntil() ? 1u : 0u; // coop-p2camstart: the window owner sees no opening of its own
     if (Verify()) {
         tag.hash = HashRgb(g_readback.data(), w, 0, 0, w, h);
     }

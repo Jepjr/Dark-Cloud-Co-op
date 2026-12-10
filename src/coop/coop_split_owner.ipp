@@ -24,6 +24,7 @@ struct OwnerView {
     std::int32_t      tile_box[4] = {};
     std::vector<std::uint8_t> tile;   // its pixels (premultiplied), the pane's size
     std::vector<std::uint8_t> frame;  // the view's last frame (while a piece is on: to lay a new piece over it)
+    std::uint32_t     frame_seq = 0;  // coop-p2camstart: the frame `frame` holds (its seq; 0 none)
     std::vector<std::uint8_t> laid;     // the frame with the piece laid over it
     std::uint64_t     src_hash = 0;   // DC_SPLIT_VERIFY: the frame as it came from the ring, whole
     std::uint64_t     src_sub = 0;    // and the part of it no divider covers
@@ -1181,7 +1182,10 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                     }
                 }
             }
-            if (!(SplitMutated("stale") && frames % 2 == 0) && s.ring->BeginRead(v, o.composed_seq, tag, pixels)) {
+            // (DC_SPLIT_TEST_TAKE_EVERY=N, test hook: a pane's frame taken on every Nth window frame alone, as a pane slower than the window)
+            static const int take_every = std::max(1, EnvInt("DC_SPLIT_TEST_TAKE_EVERY", 1));
+            if (!(SplitMutated("stale") && frames % 2 == 0) && frames % static_cast<std::uint64_t>(take_every) == 0 &&
+                s.ring->BeginRead(v, o.composed_seq, tag, pixels)) {
                 const auto start = Clock::now();
                 V(v).taken.store(tag.seq); // (read, shown or not: its view publishes the frame it holds next, coop-pt3-split4fps)
                 if ((tag.width != o.tex_w || tag.height != o.tex_h) && !o.size_said) {
@@ -1194,13 +1198,14 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                     V(v).pixel_lit.store(o.lit);
                     if (o.tile_on) { // the view's frame kept, the layer's piece laid over it (premultiplied: piece + frame x (1 - a))
                         o.frame.assign(pixels, pixels + static_cast<std::size_t>(tag.width) * tag.height * 4);
+                        o.frame_seq = tag.seq;
                         pixels = ComposeTile(o, tag.width);
                     }
                     gfx::UpdateTextureNow(o.texture, 0, 0, 0, tag.width, tag.height, pixels);
                     fresh = true;
                     o.composed_seq = tag.seq;
                     o.composed = tag;
-                    if (CamFlashOn() && tag.tick <= CamFlashLookUntil()) { // coop-p2camjump (test hook): the window's take of a pane frame in an opening
+                    if (tag.look != 0) { // coop-p2camjump (test hook): the window's take of a pane frame in an opening (coop-p2camstart: as its publisher saw it; the owner has none)
                         std::fprintf(stderr, "pane-shown: v %d seq %u tick %lld window frame %llu present tick %lld age %.2f ms\n", v, tag.seq,
                                      static_cast<long long>(tag.tick), static_cast<unsigned long long>(frames), static_cast<long long>(NetplayLinkTick()),
                                      static_cast<double>(now_ns - tag.published_ns) / 1e6);
@@ -1230,9 +1235,53 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 s.ring->EndRead(v);
                 upload_ms = MsSince(start);
             }
-            if (tile_new && !fresh && !o.frame.empty() && o.tex_w * o.tex_h * 4 == o.frame.size()) { // a new piece over the same frame
+            // coop-p2camstart (Jep's v0.4 split playtest 12-10, a camera jump at an Atla's start: a candidate): `frame` is kept only while a
+            // piece is on, so a piece that came on a window frame with no new pane frame was laid over the frame of the last piece, which
+            // could be minutes old: one frame of an old picture under the box. The frame shown (o.composed_seq) is still the ring's latest
+            // then (no newer one came): read again from there, and laid over that. A newer one there (it came since): this piece goes
+            // with it next frame, nothing laid over an old one. DC_SPLIT_MUTATE=tile_stale_frame (twin): laid over `frame` as it is, as before.
+            const auto composed_again = [&](std::vector<std::uint8_t> &into) {
+                SplitFrameTag       again;
+                const std::uint8_t *px = nullptr;
+                bool                read = false;
+                if (s.ring->BeginRead(v, 0, again, px)) { // (seq 0 is none: the latest, whatever it is)
+                    read = again.seq == o.composed_seq && again.width == o.tex_w && again.height == o.tex_h;
+                    if (read) {
+                        into.assign(px, px + static_cast<std::size_t>(o.tex_w) * o.tex_h * 4);
+                    }
+                    s.ring->EndRead(v);
+                }
+                return read;
+            };
+            if (tile_new && !fresh && o.composed_seq != 0 && o.frame_seq != o.composed_seq && !SplitMutated("tile_stale_frame") && composed_again(o.frame)) {
+                o.frame_seq = o.composed_seq;
+            }
+            if (tile_new && !fresh && !o.frame.empty() && o.tex_w * o.tex_h * 4 == o.frame.size() &&
+                (o.frame_seq == o.composed_seq || SplitMutated("tile_stale_frame"))) { // a new piece over the same frame
                 const std::uint8_t *over = o.tile_on ? ComposeTile(o, o.tex_w) : o.frame.data();
                 gfx::UpdateTextureNow(o.texture, 0, 0, 0, o.tex_w, o.tex_h, over);
+                if (Verify()) { // (the window's check: the frame shown with the piece as it is now laid over it, read again from the ring)
+                    std::vector<std::uint8_t> kept;
+                    std::vector<std::uint8_t> truth;
+                    if (composed_again(truth)) {
+                        kept.swap(o.frame);
+                        o.frame.swap(truth);
+                        const std::uint8_t *want = o.tile_on ? ComposeTile(o, o.tex_w) : o.frame.data();
+                        const SplitRect     sub = Uncovered(r, pixel_w, pixel_h);
+                        o.src_hash = HashRgb(want, o.tex_w, 0, 0, o.tex_w, o.tex_h);
+                        o.src_sub = HashRgb(want, o.tex_w, 0, 0, static_cast<std::uint32_t>(sub.w), static_cast<std::uint32_t>(sub.h));
+                        o.frame.swap(kept);
+                        if (o.tile_on) {
+                            ComposeTile(o, o.tex_w); // (o.laid back to what was uploaded)
+                        }
+                    } else if (o.frame_seq == o.composed_seq) { // (a newer one in the ring already: `frame` is the frame shown, as taken)
+                        const SplitRect sub = Uncovered(r, pixel_w, pixel_h);
+                        o.src_hash = HashRgb(over, o.tex_w, 0, 0, o.tex_w, o.tex_h);
+                        o.src_sub = HashRgb(over, o.tex_w, 0, 0, static_cast<std::uint32_t>(sub.w), static_cast<std::uint32_t>(sub.h));
+                    }
+                    SplitLog("split-hs: f %llu v %d top layer %s laid over seq %u, the frame shown seq %u\n", static_cast<unsigned long long>(frames), v,
+                             o.tile_on ? "over" : "gone", o.frame_seq, o.composed_seq);
+                }
             }
             // its age: how far the moment it shows is behind the moment this display frame shows, in its ticks
             const double tick_ns = o.composed.length_ns > 0 ? static_cast<double>(o.composed.length_ns) : 1e9 / 60.0;
@@ -1873,7 +1922,9 @@ void SpanTiles(const SplitTickFrame &chosen, std::uint32_t width, std::uint32_t 
     Session &s = S();
     Header  &head = s.ring->H();
     const int views = static_cast<int>(std::clamp<std::uint32_t>(C().views.load(), 1, kSplitMaxViews));
-    const bool on = chosen.list && chosen.span;
+    // (DC_SPLIT_TEST_SPAN_BLINK=N, test hook: the layer left out on every other N ticks, so it comes and goes over the panes)
+    static const int blink = EnvInt("DC_SPLIT_TEST_SPAN_BLINK", 0);
+    const bool on = chosen.list && chosen.span && !(blink > 0 && (chosen.tick / blink) % 2 == 1);
     if (!on) {
         g_span_job.on = false; // (its reads still on the GPU are let go as they come)
         if (g_span_was) {

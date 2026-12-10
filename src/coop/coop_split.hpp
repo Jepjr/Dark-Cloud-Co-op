@@ -112,6 +112,7 @@ struct SplitFrameTag {
     std::int64_t  shown_ns = 0;       // the moment it shows (its tick's start + alpha x its length), steady clock
     std::int64_t  length_ns = 0;      // a tick of its copy
     std::int64_t  newest_ns = 0;      // the latest moment its copy could show then (its newest kept tick's end)
+    std::uint32_t look = 0;           // coop-p2camstart (test hook, DC_COOP_TEST_CAMFLASH): 1 inside an opening on its copy (CamFlashLookUntil)
 };
 
 struct SplitRequest {
