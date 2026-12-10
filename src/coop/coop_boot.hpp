@@ -54,3 +54,6 @@ void CoopAreaCardOn(int title_number, const char *kind);
 void CoopAreaCardOff(int ticks);
 void CoopAreaCardLoaded();
 void CoopAreaCardWaited(double ms);
+// coop-newgamelink (the log): the ms of loading cards that ended since the last call (a slow tick's line says the retail card it ran:
+// a mode's load runs its whole card inside one game tick, single player alike, so a 6.6 s tick there is the card, not a wait).
+long long CoopAreaCardTakeMs();

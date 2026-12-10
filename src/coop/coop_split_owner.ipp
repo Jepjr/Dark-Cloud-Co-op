@@ -2229,15 +2229,22 @@ bool SplitFirstLoadCardHeld() {
     COOP_LOCAL_FN(own) static int                                   after = 0;
     COOP_LOCAL_FN(own) static bool                                  held = false;
     COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point from{};
+    COOP_LOCAL_FN(own) static bool                                  played = false; // (from: view 0's play past its last load's card)
     if (!SplitView() || S().view != 0 || SplitMutated("first_load_card_lifts") || dc::game::end_flag == 0 ||
         (dc::game::mode != 2 && dc::game::mode != 3)) {
+        // coop-newgamelink (Jep's 12-10 new game: "held 17133 ms past its load" was timed from the hold's start at the title, over the
+        // opening's card, the opening and the town's card, every one single player's too): a card or another mode in between starts it again
+        played = false;
         return false;
     }
     if (C().first_load.load() != 0) {
         if (!held) {
             held = true;
-            from = std::chrono::steady_clock::now();
             SplitLog("split: view 0's area card held over its first play: a pane's game still loading, link tick %lld\n", static_cast<long long>(NetplayLinkTick()));
+        }
+        if (!played) {
+            played = true;
+            from = std::chrono::steady_clock::now();
         }
         after = SplitMutated("panes_after_card") ? 4 : 1; // (coop-undercards: the panes were laid out under its black: no frames to wait for)
         return true;

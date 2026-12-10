@@ -13582,6 +13582,18 @@ int    g_pick_go = -1;      // (its call answered coming: picked at the next ste
 bool CallGoesStraight(int map, int to) {
     return GatherFor(map, to) == kGatherScene && !Mutated("call_straight_off");
 }
+// coop-b1lead (Jep's 12-10 playtest on rel10: "it looked like P2 took the first slot going down the stairs even though P1 was the
+// initiator"): the called copy goes at its yes, the caller's pick only at the answer, so the called copy's walk-in began first every time,
+// and the entrance window (WalkInTick) made the first walk-in the lead: the merge's source and slot 1 on the stairs. Now the call's own side
+// decides on both copies: its caller leads, every copy it called walks in beside it, whoever's walk-in began first (players 1-6 alike, each
+// pair of the window). Latched at the answer (the caller) and at the yes (the called), for that floor. DC_WORLDS_MUTATE=call_lead_by_order
+// (twin): the first walk-in leads, as before.
+struct CallLead {
+    int key = -1000; // the floor (map * 256 + floor), -1000 none
+    int role = 0;    // 1 the caller (leads), 2 a called copy (walks in)
+};
+CallLead g_call_lead;
+COOP_LOCAL(g_call_lead, "coop-b1lead: this copy's side of a straight floor-menu call: the window's role on that floor");
 int g_pick_call_ticks = -1; // (the floor menu's ticks since this copy's call went, -1 none: the answer's wait, logged)
 COOP_LOCAL(g_pick_call_ticks, "coop-b1gather: the floor menu's ticks since this copy's call went (its answer's wait, logged)");
 
@@ -13747,6 +13759,9 @@ void CallAnswered(int map, int to, int answer) {
             std::fprintf(stderr, "worlds: gather: the floor menu's call to %s answered coming %d ticks after it went: the pick goes now%s\n", FloorName(map, to),
                          g_pick_call_ticks, CallGoesStraight(map, to) ? " (the called copy loads it beside this one)" : "");
             g_pick_call_ticks = -1;
+        }
+        if (CallGoesStraight(map, to)) {
+            g_call_lead = CallLead{map * 256 + to, 1}; // coop-b1lead: this copy leads the walk-in
         }
         std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(coop::PlayerFromWire(answerer)).c_str(), FloorName(map, to));
     } else if (coming) {
@@ -14267,6 +14282,7 @@ void CallTick() {
         std::fprintf(stderr, "worlds: gather: this copy (player %d) goes straight onto %s now, beside player %d's load of it: the two walk in together\n", Self(),
                      FloorName(asked.map, asked.to), asked.from);
         std::fflush(stderr);
+        g_call_lead = CallLead{asked.map * 256 + asked.to, 2}; // coop-b1lead: the caller leads, this copy walks in beside it
         if (UserStatus != nullptr && mode == GAME_MODE_DUNGEON) {
             ReachNextFloor();
         }
@@ -21275,9 +21291,17 @@ bool PeerWalksIn(int key) {
            OtherRow().peer_walk_key == key && (OtherRow().peer.floor == -2 || OtherRow().peer.floor == (key & 255));
 }
 
+// coop-b1lead: the window's role on floor key by this copy's side of a straight call to it (1 the caller, 2 called), else by_order.
+int CallLeadRole(int key, int by_order) {
+    return g_call_lead.key == key && !Mutated("call_lead_by_order") ? g_call_lead.role : by_order;
+}
+
 void WalkInTick() {
     WalkIn &w = g_walk_in;
 
+    if (On() && !g_state.apart) {
+        g_call_lead = CallLead{}; // (coop-b1lead: merged, the window's roles said: the call's side is spent)
+    }
     if (!On() || !g_state.apart || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
         w = WalkIn{};
         return;
@@ -21320,7 +21344,7 @@ void WalkInTick() {
         }
         w.begun_ms = ClockMs();
         // (heard walking in already: this copy arrives within its walk-in)
-        w.role = PeerWalksIn(key) ? 2 : 0;
+        w.role = PeerWalksIn(key) ? CallLeadRole(key, 2) : 0;
         w.gap = w.role == 2 ? WalkInGapNow(w) : -1;
         if (late_here && w.role == 2) {
             w.gap = std::atoi(std::strchr(late, ':') + 1);
@@ -21329,9 +21353,16 @@ void WalkInTick() {
         }
         late_waited = 0;
         PresenceSayAt(std::chrono::steady_clock::now());
+        if (w.role == 1) { // (coop-b1lead: the caller, its role taken at once: said as a decided lead's)
+            std::fprintf(stderr, "worlds: entrance window: this copy (player %d) leads: the other walks in within its walk-in (1) on floor %d (gap -1 ticks)\n", Self(),
+                         (int) UserStatus->cur_floor + 1);
+        }
         std::fprintf(stderr, "worlds: entrance window: this copy (player %d) walks into floor %d of dungeon %d (clock %lld ms), %s (%d ticks after it)\n",
                      Self(), (int) UserStatus->cur_floor + 1, selectMapNo, ClockMs(),
-                     w.role == 2 ? "the other's walk-in of it under way: a walker in its window (2)" : "no other walk-in of it heard", w.gap);
+                     w.role == 2   ? "the other's walk-in of it under way: a walker in its window (2)"
+                     : w.role == 1 ? "the other's walk-in of it under way: the call's caller, it leads (1)"
+                                   : "no other walk-in of it heard",
+                     w.gap);
         std::fflush(stderr);
         return;
     }
@@ -21363,7 +21394,9 @@ void WalkInTick() {
     // and says its role; the other takes the other role.
     int role = 0;
 
-    if (runs && OtherRow().peer_walk_role == 2) {
+    if (runs && CallLeadRole(key, 0) != 0) {
+        role = CallLeadRole(key, 0); // coop-b1lead: the call's side, on both copies alike
+    } else if (runs && OtherRow().peer_walk_role == 2) {
         role = 1;
     } else if (runs && OtherRow().peer_walk_role == 1) {
         role = 2;

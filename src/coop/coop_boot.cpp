@@ -141,6 +141,8 @@ struct AreaCardTimes {
 
 AreaCardTimes g_card;
 COOP_LOCAL(g_card, "this copy's scripted test input and boot timing");
+long long g_card_ms_untaken = 0; // coop-newgamelink: the ended cards' ms not yet said by a slow tick's line
+COOP_LOCAL(g_card_ms_untaken, "this copy's scripted test input and boot timing");
 
 std::int64_t CardNowMs() {
     return (std::int64_t) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -198,7 +200,14 @@ void CoopAreaCardOff(int ticks) {
     }
     g_card.ticks = ticks;
     g_card.card_off = CardNowMs();
+    g_card_ms_untaken += g_card.card_off - g_card.card_on;
     CardSay();
+}
+
+long long CoopAreaCardTakeMs() {
+    const long long ms = g_card_ms_untaken;
+    g_card_ms_untaken = 0;
+    return ms;
 }
 
 void CoopAreaCardLoaded() {

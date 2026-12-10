@@ -9,11 +9,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <deque> // coop-pacefix: the fake FIFO queue (a test seam)
 #include <vector>
 #include <SDL3/SDL.h> // coop-indoorfps: the window's screen rate
 #include "coop/coop.hpp"
+#include "coop/coop_boot.hpp" // coop-newgamelink: CoopAreaCardTakeMs
 #include "coop/netplay.hpp"
 #include "platform/clock.hpp"
 #include "platform/load_work_profile.hpp" // coop-wepmenu
@@ -382,9 +384,13 @@ void CoopPerfFlipEnd() {
     }
     // coop-wepmenu: a tick that held the game a quarter second or more, said on its own (the developer's rc4 freeze could only be
     // placed within a minute's tick-stats window, which also held a merge and the partner's chest scene); its log neighbours say what ran
+    // coop-newgamelink: and the loading card it ran (a mode's load shows its whole card inside one tick, single player alike: Jep's 12-10
+    // new game's 6.7 s tick was the town's retail card, read as a wait for the link)
+    const long long card_ms = CoopAreaCardTakeMs();
     if (tick >= kSlowTickMs) {
-        std::fprintf(stderr, "slowtick: tick %lld (link tick %lld) took %.1f ms (netplay wait %.1f, flip %.1f)\n",
-                     static_cast<long long>(g_perf.total), static_cast<long long>(NetplayLinkTick()), tick, g_perf.tick_net, flip);
+        std::fprintf(stderr, "slowtick: tick %lld (link tick %lld) took %.1f ms (netplay wait %.1f, flip %.1f)%s\n",
+                     static_cast<long long>(g_perf.total), static_cast<long long>(NetplayLinkTick()), tick, g_perf.tick_net, flip,
+                     card_ms > 0 ? std::string("; a loading card's " + std::to_string(card_ms) + " ms of it (the load's own, as alone)").c_str() : "");
     }
     // coop-firstopen (tests): DC_COOP_TEST_LONGFRAMES=<ms>: each tick past ms on its own line, with its link tick and its parts: the game's
     // step before the flip, and the flip (the frame's render and present, and the pace's wait) (a menu's first open, timed by numbers)

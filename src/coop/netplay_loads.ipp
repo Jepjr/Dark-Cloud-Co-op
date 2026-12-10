@@ -67,7 +67,10 @@ int NetplayTakeRestartFloor() {
         // apply finds no scene under way. (x-floor-join -Case late, 2026-10-25: the host's checkpoint already carried the
         // cave's flag, set as its floor's script began, before its "go dungeon"; this guards a scene whose flag comes
         // later.) DC_NETPLAY_MUTATE=replay_floor_scene (the twin) leaves it.
-        if (RootCatch().s.expected && selectMapNo >= 0) {
+        // coop-b1lead: only for a state set still to come (NetplaySnapshotAwaited): s.expected outlives its catch-up (cleared only as the
+        // next one starts), and a floor-menu call's straight go (CallGoesStraight) after a join marked B1's lesson seen on the called copy,
+        // whose state then went to every copy: no lesson at the stairs' end. DC_WORLDS_MUTATE=stale_snapshot_marks (twin): as before.
+        if ((CoopWorldsMutated("stale_snapshot_marks") ? RootCatch().s.expected : NetplaySnapshotAwaited()) && selectMapNo >= 0) {
             std::fprintf(stderr, "catchup: entering floor %d for a snapshot join: its opening scene is marked seen (%d flags set; the host's state set follows)\n",
                          floor + 1, MarkFloorScenesSeen(selectMapNo, floor));
         }
