@@ -198,6 +198,7 @@ struct ViewBlock {
     std::uint32_t              pane_w;
     std::uint32_t              pane_h;
     std::int32_t               pane_x, pane_y; // its place in the window (the top layer's tiles)
+    std::uint32_t              pane_full_w, pane_full_h; // coop-cutjoinalign: its size in the window (pane_w x pane_h is that shrunk to a slot)
     std::atomic<std::uint32_t> shown_fps_milli; // coop-splitfps: its pane's new frames a second (x1000), the window's last second
     std::atomic<std::uint32_t> taken;           // coop-pt3-split4fps: the seq of the newest frame the window has read of it
     // view -> owner
@@ -405,6 +406,7 @@ public:
 
     void SetPane(int view, std::uint32_t width, std::uint32_t height) override {
         ViewBlock &v = header_->views[view];
+        const std::uint32_t full_w = width, full_h = height;
         while (static_cast<std::uint64_t>(width) * height * 4 > slot_bytes_) { // (never with the layouts: a slot holds half a display)
             width = width * 7 / 8;
             height = height * 7 / 8;
@@ -412,6 +414,8 @@ public:
         v.req_lock.fetch_add(1);
         v.pane_w = width;
         v.pane_h = height;
+        v.pane_full_w = full_w;
+        v.pane_full_h = full_h;
         v.req_lock.fetch_add(1);
     }
 

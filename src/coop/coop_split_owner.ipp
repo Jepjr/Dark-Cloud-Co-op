@@ -1790,10 +1790,18 @@ gfx::RenderOptions SpanOptions(const ViewBlock &b, int window_w, int window_h, s
     gfx::RenderOptions options;
     options.present = true;
     options.only_2d_key = kSplitSpanKey;
-    options.ui_window_w = window_w;
-    options.ui_window_h = window_h;
-    options.ui_window_x = b.pane_x;
-    options.ui_window_y = b.pane_y;
+    // coop-cutjoinalign (Jep's 12-10 playtest: the Cave Key's box cut off at the window's bottom, its scene across the window): a pane its
+    // ring slot could not hold draws at a smaller size (SetPane: 2560x1440 as 1960x1102), shown scaled to the pane; its piece of the layer is
+    // drawn at that size, so the window and the pane's place in it are scaled alike (else the layer laid out on the whole window's pixels
+    // lands 1.3x too big from the top left, its bottom off the frame). DC_SPLIT_MUTATE=span_unscaled (twin): the window's own pixels, as before.
+    const bool scaled = b.pane_full_w > b.pane_w && b.pane_full_h > 0 && !SplitMutated("span_unscaled");
+    const auto scale = [&](int n, std::uint32_t part, std::uint32_t full) {
+        return scaled ? static_cast<int>((static_cast<std::int64_t>(n) * part + full / 2) / full) : n;
+    };
+    options.ui_window_w = scale(window_w, b.pane_w, b.pane_full_w);
+    options.ui_window_h = scale(window_h, b.pane_h, b.pane_full_h);
+    options.ui_window_x = scale(b.pane_x, b.pane_w, b.pane_full_w);
+    options.ui_window_y = scale(b.pane_y, b.pane_h, b.pane_full_h);
     options.clear_rgba = clear;
     return options;
 }
