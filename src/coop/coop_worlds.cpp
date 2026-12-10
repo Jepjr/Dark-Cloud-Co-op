@@ -13570,6 +13570,21 @@ int    g_pick_pending = -1; // coop-gatepopup2: the floor this copy's refused fl
 COOP_LOCAL(g_pick_pending, "coop-gatepopup2: the floor this copy's refused floor-menu pick called for (0 up), -1 none");
 int    g_pick_go = -1;      // (its call answered coming: picked at the next step, CoopWorldsEntrancePad)
 
+// coop-b1gather (Jep's 12-10 split playtest: "I dont think P1 and P2 see each other walking down the stairs during the first B1 cutscene
+// walk down"; Jep 12-10: "they're loading into the same floor at the same time"): a floor-menu call to a floor whose first visit plays
+// an opening scene (GatherFor kGatherScene: B1's walk down and lesson, any like it), answered coming: the called copy goes straight onto
+// that floor at its yes, its load beside the caller's (the caller's pick goes at the answer, as before); both builds are one floor (the
+// agreed random state, coop-floorrand), and the two walk-ins, begun a load's difference apart, meet in the floor's entrance window
+// (coop-entrwin): each plays its own walk-in, everyone drawn on every copy, and the opening goes on together. Was: the called copy
+// followed only once the caller's copy was on its way onto the floor and its build heard (CallTick's follow), a load behind: its walk-in
+// began after the caller's had ended, a scene arriver, hidden through the caller's walk down. Players 1-6 alike (the call's own pair
+// or group). DC_WORLDS_MUTATE=call_straight_off (twin): the follow, as before.
+bool CallGoesStraight(int map, int to) {
+    return GatherFor(map, to) == kGatherScene && !Mutated("call_straight_off");
+}
+int g_pick_call_ticks = -1; // (the floor menu's ticks since this copy's call went, -1 none: the answer's wait, logged)
+COOP_LOCAL(g_pick_call_ticks, "coop-b1gather: the floor menu's ticks since this copy's call went (its answer's wait, logged)");
+
 // The called copy after its yes: the floor it follows the caller onto (0 up), once the caller's copy is there, its screen black
 // meanwhile; given up (back from black) after 60 s.
 struct CallFollow {
@@ -13728,6 +13743,11 @@ void CallAnswered(int map, int to, int answer) {
         std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName(coop::PlayerFromWire(answerer)).c_str(), FloorName(map, to));
     } else if (coming && g_pick_pending == to) {
         g_pick_go = to; // coop-gatepopup2: the floor menu's pick goes through (CoopWorldsEntrancePad)
+        if (g_pick_call_ticks >= 0) {
+            std::fprintf(stderr, "worlds: gather: the floor menu's call to %s answered coming %d ticks after it went: the pick goes now%s\n", FloorName(map, to),
+                         g_pick_call_ticks, CallGoesStraight(map, to) ? " (the called copy loads it beside this one)" : "");
+            g_pick_call_ticks = -1;
+        }
         std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(coop::PlayerFromWire(answerer)).c_str(), FloorName(map, to));
     } else if (coming) {
         g_call_go = CallGo{map, to - 1, g_call_script};
@@ -14241,6 +14261,18 @@ void CallTick() {
     }
     std::fflush(stderr);
 
+    // coop-b1gather: a floor-menu call (from floor -1) to a floor whose opening scene plays first: straight onto it now, beside the
+    // caller's load (above).
+    if (yes && asked.floor == -1 && CallGoesStraight(asked.map, asked.to)) {
+        std::fprintf(stderr, "worlds: gather: this copy (player %d) goes straight onto %s now, beside player %d's load of it: the two walk in together\n", Self(),
+                     FloorName(asked.map, asked.to), asked.from);
+        std::fflush(stderr);
+        if (UserStatus != nullptr && mode == GAME_MODE_DUNGEON) {
+            ReachNextFloor();
+        }
+        NetplayGoToFloor(asked.map, asked.to);
+        return;
+    }
     if (yes) {
         g_call_follow = CallFollow{asked.map, asked.to, std::chrono::steady_clock::now(), asked.from};
         EdFadeOut(30, 0.0f, 0.0f, 0.0f);
@@ -14266,6 +14298,7 @@ void PickRefuseApart(int to) {
                   FloorName(selectMapNo, to), Self());
     Log(line);
     g_pick_pending = to;
+    g_pick_call_ticks = 0; // (coop-b1gather: the answer's wait from here)
     g_call_script = -1;
     QueueProgress(kWhatCall, to, 0, selectMapNo, -1);
     if (HostCallHostOpen(selectMapNo, to)) { // (coop-six wave 4, b3: the host relaying a group asks every player of it, its own box)
@@ -17741,6 +17774,9 @@ void CoopWorldsEntrancePad(int *buttons) {
         std::fflush(stderr);
     }
 
+    if (g_pick_call_ticks >= 0) {
+        g_pick_call_ticks++; // (coop-b1gather: the menu's ticks waiting on the call's answer)
+    }
     // The call answered coming: the menu's hand on that floor, and its Cross.
     if (g_pick_go >= 0) {
         char line[160];
@@ -21243,6 +21279,14 @@ void WalkInTick() {
     WalkIn &w = g_walk_in;
 
     if (!On() || !g_state.apart || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
+        w = WalkIn{};
+        return;
+    }
+    // coop-b1gather: none at the floor menu. Coming into the dungeon from town, its entrance's first tick runs script 100 before the menu
+    // is up (cur_floor 0): that was taken for this copy's walk-in of floor 1, its window closed at the menu, and the floor's real walk-in
+    // after the pick found its key closed: no lead or walker on floor 1 from the menu (the call's two walk-ins each alone, unseen).
+    // DC_WORLDS_MUTATE=menu_walk_kept (twin): kept, as before.
+    if (BtGameModeFlag == BT_GAME_MODE_ENTRANCE_MENU && !Mutated("menu_walk_kept")) {
         w = WalkIn{};
         return;
     }
