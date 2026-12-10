@@ -602,6 +602,40 @@ void EngineClear(const char *why) {
     e = Engine{};
 }
 
+// coop-openerframe (Jep's v0.4 playtest 12-09, split screen: "P2 is still doing the 1 frame jump on opening Atla and chests"): the
+// Atla's ChestCameraOwe. Retail's Atla step 0 (BtAtraGetShort_Loop, btitem.cpp) puts the presentation on SubCamera with `SubCamera =
+// MainCamera__4`, whose operator= copies only follow, distance and height: its eye and look stay where its last user left them, and
+// the effect's camera keys (SetMotionCamera) put them right only as motionDrive steps the effect. Player 2's engine steps after
+// motionDrive (players 3-6's too), so that tick was drawn from SubCamera's last eye (838 off on player 2's pane, by player 1's start),
+// then the close-up. Here, the tick the engine's camera is made: the effect posed at its clock (its frame events and foot sounds
+// off), then the effect and its clock put back as they were, so motionDrive's own step this tick or the next poses the very same
+// frame: the first drawn frame is the close-up's, whatever order the opener's step and motionDrive run in. Every opener alike
+// (player 1's step runs before motionDrive: the same pose). DC_COOP_MUTATE=atla_camera_stale (twin): drawn from SubCamera's last eye.
+static bool AtlaCameraOwe() {
+    CCharacter &fx = shortAtraEffect;
+    int         index = -1;
+    int         set = 0;
+
+    if (Mutated("atla_camera_stale") || fx.frame == nullptr || fx.motion_no < 0) {
+        return false;
+    }
+    tagMOTION_TYPE *const motion = fx.GetMotionParam(fx.motion_no, &index, nullptr, nullptr, &set);
+
+    if (motion == nullptr || motion->motion_info == nullptr || motion->state.camera == nullptr) {
+        return false;
+    }
+    const MOTION_STATE clock = motion->state;
+    alignas(16) unsigned char kept[sizeof(CCharacter)];
+
+    std::memcpy(kept, (const void *) &fx, sizeof kept);
+    fx.event_enable = 0;
+    fx.foot_sound_enable = 0;
+    fx.Step();
+    motion->state = clock;
+    std::memcpy((void *) &fx, kept, sizeof kept);
+    return true;
+}
+
 void EngineTick(int player) {
     Present &p = g_present[player - 1];
     Engine  &e = g_opener_engine;
@@ -635,7 +669,6 @@ void EngineTick(int player) {
         DrawRng        rng;
         WorldKept      kept(p);
         CCameraFollow *world_camera = NowCamera__3;
-
         PadIn(e, player);
         std::swap(GamePad, e.pad);
         if (e.camera != nullptr) {
@@ -660,7 +693,16 @@ void EngineTick(int player) {
         e.box_up = e.box_up || itemOpenSmallFlag != 0 || itemOpenBigFlag != 0;
         mes_up = atraGetMsgBord != 0 || itemOpenSmallFlag == 2 || itemOpenBigFlag == 2; // (retail's words, set with the message)
         if (!done || Mutated("chest_camera_back_late")) { // (DCO-531: the done step's close put the play camera back; its view stays the last)
+            CCameraFollow *const before = e.camera;
+
             e.camera = NowCamera__3 != world_camera && NowCamera__3 != &MainCamera__4 ? NowCamera__3 : nullptr;
+            if (before == nullptr && e.camera != nullptr) { // (coop-openerframe: the step that made it, and what it is drawn from)
+                const bool owed = p.kind == kPresentAtla && AtlaCameraOwe();
+
+                std::fprintf(stderr, "coop-opener: player %d's engine camera made at tick %lld, %s: eye (%.2f %.2f %.2f) ref (%.2f %.2f %.2f)\n",
+                             player, (long long) NetplayLinkTick(), owed ? "the effect's first pose" : "as the step left it", e.camera->pos[0],
+                             e.camera->pos[1], e.camera->pos[2], e.camera->ref[0], e.camera->ref[1], e.camera->ref[2]);
+            }
         }
         std::swap(GamePad, e.pad);
         (void) world_camera;
