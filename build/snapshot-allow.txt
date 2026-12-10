@@ -85,6 +85,7 @@ locals:*coop_camera.cpp*
 !*WakeBesideOther*            # coop-router: the woken-monster test switch
 !*CoopViewBegin*roll*         # coop-drawtwice: its draw-roll test switch
 !*CoopViewBegin*said*
+!*SceneCoverTrace*trace*      # coop-b2catblock: its scene-cover test switch
 !*LoadArrival()::pack*       # the arrival pack's heap buffer, each copy's own (its loaded_* statics stay in)
 !*MoonShownTick*             # coop-entrance2: its log's own state
 

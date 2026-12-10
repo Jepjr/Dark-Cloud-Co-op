@@ -46,6 +46,7 @@
 #include "coop/coop.hpp"        // coop-splitscene: CoopScreenBlack
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_lobby.hpp" // coop-pt4lobbyshape: the window's lobby (PlayingFrame)
+#include "coop/coop_camtest.hpp" // coop-p2camjump: CamFlashList (test hook)
 #include "nowload.hpp"           // coop-splitcard: the held area card
 
 // coop-splitscene: a story scene's change of shape with no black within kSceneNoBlackTicks is made under the window's own short dip to black

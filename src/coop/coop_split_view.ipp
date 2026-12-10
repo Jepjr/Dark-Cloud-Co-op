@@ -1610,6 +1610,7 @@ double SplitGameTick(const SplitTickFrame &frame) {
     own++;
     SplitTickFrame kept = frame;
     kept.span = g_span_tick.exchange(false);
+    CamFlashList(frame.list.get(), frame.previous.get()); // coop-p2camjump (test hook)
     if (!NetplayHasPlayer()) {
         kept.tick = own;
     }
@@ -1675,6 +1676,38 @@ bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::
     }
     const auto         publish_start = Clock::now();
     const std::int64_t publish_ns0 = NowNs();
+    // coop-p2camjump (test hook, DC_COOP_TEST_CAMFLASH): each published pane frame's look, an 8x8 grid of mean luma 0-255, through an
+    // opening on this copy (CamFlashLookUntil) and the one frame before it. Read only.
+    COOP_LOCAL_FN(test) static std::string look_before[kSplitMaxViews];
+    if (CamFlashOn() && w >= 8 && h >= 8 && v >= 0 && v < kSplitMaxViews) {
+        std::string grid;
+        for (std::uint32_t gy = 0; gy < 8; gy++) {
+            for (std::uint32_t gx = 0; gx < 8; gx++) {
+                std::uint64_t sum = 0, n = 0;
+                for (std::uint32_t y = gy * h / 8; y < (gy + 1) * h / 8; y += 16) { // (every 16th pixel each way: about 7000 reads a frame)
+                    const std::uint8_t *row = g_readback.data() + static_cast<std::size_t>(y) * w * 4;
+                    for (std::uint32_t x = gx * w / 8; x < (gx + 1) * w / 8; x += 16, n++) {
+                        sum += (row[x * 4] * 2u + row[x * 4 + 1] * 5u + row[x * 4 + 2]) / 8u;
+                    }
+                }
+                grid += ' ' + std::to_string(n != 0 ? sum / n : 0);
+            }
+        }
+        char head[224];
+        // (render and readback ms; age: how old the picture's moment is as it goes to the window, ms)
+        std::snprintf(head, sizeof head, "pane-look: v %d seq %u tick %lld alpha %.3f render %.2f readback %.2f age %.2f", v, tag.seq,
+                      static_cast<long long>(tag.tick), tag.alpha, tag.render_ms, tag.readback_ms,
+                      static_cast<double>(NowNs() - tag.shown_ns) / 1e6);
+        if (tag.tick <= CamFlashLookUntil()) {
+            if (!look_before[v].empty()) {
+                std::fprintf(stderr, "%s\n", look_before[v].c_str());
+            }
+            std::fprintf(stderr, "%s%s\n", head, grid.c_str());
+            look_before[v].clear();
+        } else {
+            look_before[v] = head + grid;
+        }
+    }
     s.ring->Publish(v, tag, g_readback.data());
     if (ServeStatsOn() && frame.served_ns != 0 && v >= 0 && v < 8) {
         ServeStats  &st = g_serve_stats[v];

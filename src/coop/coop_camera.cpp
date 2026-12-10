@@ -767,8 +767,135 @@ bool FloorIntro() {
 
 // coop-b2scene (Jep's 12-03 playtest: Xiao's back over floor 2's cat): a floor's opening scene that takes the player out of its shot (it looks
 // from where he stands) takes everyone beside him out of it. DC_COOP_MUTATE=scene_body_drawn (twin): drawn, as before.
+// coop-b2catblock (Jep's 12-10 playtest, split, player 2 playing Xiao: "you couldnt see the cat in the cutscene through xiaos head"): and a
+// standing body whose box, in the frame's own projection, is over a scene actor's (an event actor the scene draws: the cat) and nearer the
+// eye is left out of that frame (draw only), players 2-6 alike. DC_COOP_MUTATE=scene_hidden_drawn (twin, with StandInScene): drawn.
+namespace {
+constexpr float kCoverActorRadius = 5.0f, kCoverActorHeight = 14.0f; // (generous: the cat is smaller)
+constexpr float kCoverBodyRadius = 5.0f, kCoverBodyHeight = 16.0f;
+
+struct CoverBox {
+    bool  on;
+    int   x0, y0, x1, y1; // pixels, 640x448
+    float d;              // from the eye
+};
+
+// A standing figure at foot `at` (a box radius around, height high) on this frame's screen: its eight corners through the game's own
+// projection (MGRotTransPers, the draw's camera), those before the eye.
+CoverBox CoverBoxOf(const float *eye, const float *ref, const float *at, float radius, float height) {
+    CoverBox box{false, 1 << 20, 1 << 20, -(1 << 20), -(1 << 20), std::sqrt((at[0] - eye[0]) * (at[0] - eye[0]) + (at[1] - eye[1]) * (at[1] - eye[1]) + (at[2] - eye[2]) * (at[2] - eye[2]))};
+
+    for (int i = 0; i < 8; i++) {
+        float p[4] = {at[0] + ((i & 1) ? radius : -radius), at[1] + ((i & 2) ? height : 0.0f), at[2] + ((i & 4) ? radius : -radius), 1.0f};
+        int   s[4];
+
+        if ((p[0] - eye[0]) * (ref[0] - eye[0]) + (p[1] - eye[1]) * (ref[1] - eye[1]) + (p[2] - eye[2]) * (ref[2] - eye[2]) <= 0.0f) {
+            continue; // (behind the eye)
+        }
+        MGRotTransPers(s, p, 0);
+        const int x = (s[0] - 0x6C00) >> 4, y = ((s[1] - GS_Y_OFFSET) >> 4) * 2;
+
+        box.on = true;
+        box.x0 = std::min(box.x0, x), box.x1 = std::max(box.x1, x), box.y0 = std::min(box.y0, y), box.y1 = std::max(box.y1, y);
+    }
+    return box;
+}
+
+bool CoverOver(const CoverBox &body, const CoverBox &actor) {
+    return body.on && actor.on && body.d < actor.d && body.x0 < actor.x1 && actor.x0 < body.x1 && body.y0 < actor.y1 && actor.y0 < body.y1;
+}
+
+// A frame's place in the world (under a scene's reference, its world matrix's).
+void FrameWorldPlace(CFrame *frame, float *at) {
+    if (frame->reference != 0) {
+        sceVu0FMATRIX world;
+
+        frame->GetLWMatrix(world);
+        at[0] = world[3][0], at[1] = world[3][1], at[2] = world[3][2];
+        return;
+    }
+    at[0] = frame->position[0], at[1] = frame->position[1], at[2] = frame->position[2];
+}
+
+// The scene's drawn event actors on this frame's screen (the dungeon draws NPCUnit[i] while npc_draw[i], gameloop.cpp), and the eye.
+int SceneActorBoxes(CoverBox *out, float *eye, float *ref) {
+    if (BtEventMode == 0 || FloorIntro() || NowCamera__3 == nullptr) {
+        return -1;
+    }
+    NowCamera__3->GetPos(eye);
+    NowCamera__3->GetRef(ref);
+    int n = 0;
+
+    for (int i = 0; i < 6; i++) {
+        if (EdEventInfo.npc_draw[i] != 0 && NPCUnit[i].frame != nullptr) {
+            float at[3];
+
+            FrameWorldPlace(NPCUnit[i].frame, at);
+            out[n++] = CoverBoxOf(eye, ref, at, kCoverActorRadius, kCoverActorHeight);
+        }
+    }
+    return n;
+}
+} // namespace
+
 bool SceneHidesBodies() {
-    return BtEventMode != 0 && EdEventInfo.player_draw == 0 && !FloorIntro() && CoopWorldsPartnerStandsInScene() && !CoopMutate("scene_body_drawn");
+    if (BtEventMode != 0 && EdEventInfo.player_draw == 0 && !FloorIntro() && CoopWorldsPartnerStandsInScene() && !CoopMutate("scene_body_drawn")) {
+        return true;
+    }
+    CoverBox actors[6];
+    float    eye[4], ref[4];
+    const int n = ScopeIsResident() || !CoopWorldsPartnerStandsInScene() || CoopMutate("scene_hidden_drawn") ? -1 : SceneActorBoxes(actors, eye, ref);
+
+    if (n > 0) {
+        const CoverBox body = CoverBoxOf(eye, ref, CurBody().pos, kCoverBodyRadius, kCoverBodyHeight);
+
+        for (int i = 0; i < n; i++) {
+            if (CoverOver(body, actors[i])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// coop-b2catblock: the stand-in in the game's player's place (CoopWorldsEntryStandIn, coop-notoan: her member drawn for the hidden Toan) is
+// drawn where the game would draw its player, under its scene's word: B2's cat scene takes Toan out of its shots that look through his spot at
+// the cat (player_draw 0); the stand-in stayed drawn, her head before the lens (shot eye 960 15 1010, her place 960 0 978). Body: player_draw;
+// shadow: player_shadow_draw too (gameloop.cpp's own reads). DC_COOP_MUTATE=scene_hidden_drawn (twin): drawn in every shot, as before.
+bool StandInScene(bool shadow) {
+    if (CoopWorldsEntryStandIn() < 0 || CoopMutate("scene_hidden_drawn")) {
+        return true; // (option C's swap stand-in is the other player on his own way, not the scene's player)
+    }
+    return EdEventInfo.player_draw != 0 && (!shadow || EdEventInfo.player_shadow_draw != 0);
+}
+
+// coop-b2catblock test hook (DC_COOP_TEST_SCENE_COVER=1): each frame a figure (`who`: a standing body, or the stand-in in the game's player's
+// place) is drawn or left out in a scene, its screen box (the frame's own projection, 640x448 pixels, a box 5 around and 16 high) and each
+// drawn scene actor's (14 high), with their distances from the eye; covers: drawn, the figure's box over an actor's and nearer.
+void SceneCoverTrace(const char *who, const float *at, bool drawn) {
+    static const bool trace = TestEnvOn("DC_COOP_TEST_SCENE_COVER");
+    CoverBox          actors[6];
+    float             eye[4], ref[4];
+    const int         n = trace ? SceneActorBoxes(actors, eye, ref) : -1;
+
+    if (n < 0) {
+        return;
+    }
+    const CoverBox body = CoverBoxOf(eye, ref, at, kCoverBodyRadius, kCoverBodyHeight);
+    std::string    line;
+    int            covers = 0;
+    char           part[120];
+
+    for (int i = 0; i < n; i++) {
+        const bool over = CoverOver(body, actors[i]);
+
+        covers += drawn && over ? 1 : 0;
+        std::snprintf(part, sizeof part, " actor%d [%d %d %d %d] %.0f%s", i, actors[i].x0, actors[i].y0, actors[i].x1, actors[i].y1, actors[i].d, over ? " under" : "");
+        line += part;
+    }
+    std::fprintf(stderr, "scenecover: lt %lld %s drawn %d covers %d his shot %d at (%.0f %.0f %.0f) eye (%.0f %.0f %.0f) body [%d %d %d %d] %.0f%s\n",
+                 (long long) NetplayLinkTick(), who, drawn ? 1 : 0, covers, EdEventInfo.player_draw != 0 ? 1 : 0, at[0], at[1], at[2], eye[0], eye[1], eye[2],
+                 body.x0, body.y0, body.x1, body.y1, body.d, line.c_str());
 }
 
 // The partner's own arrival on the floor: the opening loads the player's from its character's pack in

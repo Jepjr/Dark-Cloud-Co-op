@@ -68,6 +68,9 @@ bool FloorIntro();
 
 // coop-b2scene: a floor's opening scene has the player out of its shot: everyone beside him is too.
 bool SceneHidesBodies();
+// coop-b2catblock: the stand-in in the game's player's place drawn under the scene's word (player_draw; shadow: player_shadow_draw too).
+bool StandInScene(bool shadow);
+void SceneCoverTrace(const char *who, const float *at, bool drawn); // (test hook DC_COOP_TEST_SCENE_COVER, each figure's draw)
 // coop-entrance: a floor entrance's own spot for a walker after the lead (2, 3), in the lead's frame: right of him, along his
 // way (+ before him), her facing turned from his (radians). nullptr: none for that dungeon (the side table, or the cave's trail).
 // coop-entrance2 (Jep 11-12): own, the walker's entrance starts at the lead's own (his place, its own arrival motion: as retail

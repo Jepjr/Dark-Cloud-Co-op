@@ -28,6 +28,8 @@
 #include "snd.hpp"
 #include "userstatus.hpp"
 #include "platform/config.hpp"
+#include <atomic>
+#include "gfx/displaylist.hpp" // coop-p2camjump: CamFlashList
 
 #include "coop/coop.hpp"
 #include "coop/coop_camera.hpp"
@@ -2018,6 +2020,13 @@ bool CamFlashOn() {
     return on;
 }
 
+static std::atomic<long long> g_camflash_look_until{-1}; // (set by the game thread, read by the split view's publish)
+COOP_LOCAL(g_camflash_look_until, "a test's hook or line (this copy's)");
+
+long long CamFlashLookUntil() {
+    return g_camflash_look_until.load();
+}
+
 void CamFlashShown(int shown, int meshes) {
     g_camflash_shown = shown;
     g_camflash_meshes = meshes;
@@ -2111,6 +2120,9 @@ void CamFlashTick(const float *view, bool camera_cut, bool list_cut) {
     const int meshes = g_camflash_meshes;
 
     g_camflash_shown = g_camflash_meshes = -1;
+    if (PresentEngineView() != nullptr || AnyPresenting()) { // coop-p2camjump: the published pane frames' looks from here till 45 ticks after any opening
+        g_camflash_look_until.store(static_cast<long long>(NetplayLinkTick()) + 45);
+    }
     const PresentScreenIn screen; // coop-tripwires3: the opener's own box flags, as its frame drew them
     std::fprintf(stderr,
                  "camflash: p%d tick %lld map %d task %d event %d sled %d box %d/%d engine %d cam %s eye (%.2f %.2f %.2f) dir (%.3f %.3f %.3f) "
@@ -2122,4 +2134,83 @@ void CamFlashTick(const float *view, bool camera_cut, bool list_cut) {
     std::memcpy(last_eye, eye, sizeof last_eye);
     std::memcpy(last_dir, dir, sizeof last_dir);
     have_last = true;
+}
+
+// coop-p2camjump (test hook): each camera of the tick's list (its eye) and the previous list's camera a display frame interpolates
+// it from (Kazarov BuildMatches: by key, the unkeyed by their order; none under a camera cut). Read only.
+void CamFlashList(const gfx::DisplayList *list, const gfx::DisplayList *previous) {
+    if (!CamFlashOn() || list == nullptr || static_cast<long long>(NetplayLinkTick()) > CamFlashLookUntil()) { // (only through an opening)
+        return;
+    }
+    const auto eye_of = [](const std::array<float, 16> &m, float *eye) {
+        float r[3][3];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                r[i][j] = m[i * 4 + j];
+            }
+        }
+        const float det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0]) +
+                          r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+        if (std::fabs(det) < 1.0e-12f) {
+            eye[0] = eye[1] = eye[2] = 0.0f;
+            return;
+        }
+        float inv[3][3];
+        inv[0][0] = (r[1][1] * r[2][2] - r[1][2] * r[2][1]) / det;
+        inv[0][1] = (r[0][2] * r[2][1] - r[0][1] * r[2][2]) / det;
+        inv[0][2] = (r[0][1] * r[1][2] - r[0][2] * r[1][1]) / det;
+        inv[1][0] = (r[1][2] * r[2][0] - r[1][0] * r[2][2]) / det;
+        inv[1][1] = (r[0][0] * r[2][2] - r[0][2] * r[2][0]) / det;
+        inv[1][2] = (r[0][2] * r[1][0] - r[0][0] * r[1][2]) / det;
+        inv[2][0] = (r[1][0] * r[2][1] - r[1][1] * r[2][0]) / det;
+        inv[2][1] = (r[0][1] * r[2][0] - r[0][0] * r[2][1]) / det;
+        inv[2][2] = (r[0][0] * r[1][1] - r[0][1] * r[1][0]) / det;
+        for (int j = 0; j < 3; j++) {
+            eye[j] = -(m[12] * inv[0][j] + m[13] * inv[1][j] + m[14] * inv[2][j]);
+        }
+    };
+    std::string line;
+    char        part[160];
+    std::size_t nth = 0;
+    std::vector<int> unkeyed;
+    if (previous != nullptr) {
+        for (std::size_t i = 0; i < previous->cameras.size(); i++) {
+            if (previous->camera_keys[i] == 0) {
+                unkeyed.push_back(static_cast<int>(i));
+            }
+        }
+    }
+    int meshes[16] = {};
+    for (const auto &record : list->records) {
+        if (record.camera < 16) {
+            meshes[record.camera]++;
+        }
+    }
+    for (std::size_t i = 0; i < list->cameras.size(); i++) {
+        int pair = -1;
+        if (previous != nullptr && !list->camera_cut) {
+            if (list->camera_keys[i] == 0) {
+                pair = nth < unkeyed.size() ? unkeyed[nth] : -1;
+                nth++;
+            } else {
+                for (std::size_t j = 0; j < previous->cameras.size(); j++) {
+                    if (previous->camera_keys[j] == list->camera_keys[i]) {
+                        pair = static_cast<int>(j);
+                        break;
+                    }
+                }
+            }
+        }
+        float eye[3], was[3] = {};
+        eye_of(list->cameras[i], eye);
+        if (pair >= 0) {
+            eye_of(previous->cameras[static_cast<std::size_t>(pair)], was);
+        }
+        std::snprintf(part, sizeof part, " [%zu key %llu meshes %d eye (%.2f %.2f %.2f) from %d (%.2f %.2f %.2f) %.2f]", i,
+                      (unsigned long long) list->camera_keys[i], i < 16 ? meshes[i] : -1, eye[0], eye[1], eye[2], pair, was[0], was[1], was[2],
+                      pair >= 0 ? std::hypot(eye[0] - was[0], eye[1] - was[1], eye[2] - was[2]) : 0.0f);
+        line += part;
+    }
+    std::fprintf(stderr, "camflash-list: tick %lld cameras %zu cut %d%s\n", (long long) NetplayLinkTick(),
+                 list->cameras.size(), list->camera_cut ? 1 : 0, line.c_str());
 }

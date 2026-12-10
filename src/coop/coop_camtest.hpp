@@ -64,6 +64,12 @@ void CamFlashTick(const float *view, bool camera_cut, bool list_cut);
 // meshes its list draws, for CamFlashTick's line of that tick (MGEndFrame calls it next). CamFlashOn: DC_COOP_TEST_CAMFLASH.
 bool CamFlashOn();
 void CamFlashShown(int shown, int meshes);
+// coop-p2camjump (test hook, DC_COOP_TEST_CAMFLASH): a split view's tick list, its cameras and the previous tick's each pairs with
+// (the display frames between the two ticks interpolate each camera from its pair).
+namespace gfx { struct DisplayList; }
+void CamFlashList(const gfx::DisplayList *list, const gfx::DisplayList *previous);
+// coop-p2camjump (test hook): the last link tick of an opening's pane-look window (any opening seen on this copy and 45 ticks after).
+long long CamFlashLookUntil();
 
 // coop-dungeonp2: CRandomItem::Draw, for each item it draws (the drops check counts its own).
 void CamTestDropDrawn(const float *pos);

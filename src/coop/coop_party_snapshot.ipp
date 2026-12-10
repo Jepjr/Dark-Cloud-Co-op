@@ -481,6 +481,18 @@ void CoopDrawShadow() {
     coop::GapStandInDraw(); // coop-v03pt2-g16: a stand-in jump's Xiao in its jumper's place
     // coop-joinvisuals: her member in the hidden player's place, its shadow and body (the partner's draw is off apart).
     CCharacter *body = StandInPosed();
+    // coop-b2catblock: in the game's player's place under the scene's word, as the game draws its player (coop::StandInScene)
+    const bool  shown = body != nullptr && coop::StandInScene(false);
+
+    if (body != nullptr) {
+        float place[4], axis_x[2], axis_z[2];
+
+        PlayerDrawnPlace(place, axis_x, axis_z);
+        coop::SceneCoverTrace("standin", place, shown); // (test hook)
+    }
+    if (!shown) {
+        body = nullptr;
+    }
 
     // coop-entrancereds (x-entrance-temple-p1, copy B "no walk-in line"): option C's stand-in (EntranceSwapStandIn, no joinvisuals
     // member) is him drawn in his place on her copy, which CoopDrawPlayer leaves out through the opening (CoopPlayerShown): so it
@@ -489,7 +501,7 @@ void CoopDrawShadow() {
         body = nullptr;
     }
     if (body != nullptr) {
-        if (BtActStatus.shadow_visible != 0) {
+        if (BtActStatus.shadow_visible != 0 && coop::StandInScene(true)) {
             float light[4][4];
             float colour[4][4];
             float saved[4][4];
@@ -706,7 +718,10 @@ static void DrawOneBody(bool shared, int *drawn) {
     if ((!CurBody().visible && !CoopWorldsStayKeepsBody()) || coop::EntrancePartnerHidden()) { // coop-entrance2: not drawn before her beam
         return;
     }
-    if (coop::SceneHidesBodies()) {
+    const bool scene_hides = coop::SceneHidesBodies();
+
+    coop::SceneCoverTrace("body", CurBody().pos, !scene_hides); // coop-b2catblock: test hook
+    if (scene_hides) {
         return;
     }
     if (coop::SpotBodyHidden(coop::BodyPlayerNo())) { // coop-v03pt2-g16: her Xiao stand-in jumps Xiao's gap in her place (body, weapon, shadow hidden)

@@ -1200,6 +1200,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                     fresh = true;
                     o.composed_seq = tag.seq;
                     o.composed = tag;
+                    if (CamFlashOn() && tag.tick <= CamFlashLookUntil()) { // coop-p2camjump (test hook): the window's take of a pane frame in an opening
+                        std::fprintf(stderr, "pane-shown: v %d seq %u tick %lld window frame %llu present tick %lld age %.2f ms\n", v, tag.seq,
+                                     static_cast<long long>(tag.tick), static_cast<unsigned long long>(frames), static_cast<long long>(NetplayLinkTick()),
+                                     static_cast<double>(now_ns - tag.published_ns) / 1e6);
+                    }
                     if (pw.last_fresh_ns[v] != 0) { // (coop-sixperf: a new frame shown in this pane)
                         pw.worst_gap_ms[v] = std::max(pw.worst_gap_ms[v], static_cast<double>(now_ns - pw.last_fresh_ns[v]) / 1e6);
                     }
