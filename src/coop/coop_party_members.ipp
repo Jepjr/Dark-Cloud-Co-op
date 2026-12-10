@@ -13,6 +13,14 @@ bool TableHasBlock(int block) {
 } // namespace
 
 void DrawBlocksSnapshotApplied() {
+    // (coop-b1mergehide2: each piece timed, said with its line: a loaded PC's dungeon apply spent 3.9 s in this function's call)
+    auto       at = std::chrono::steady_clock::now();
+    const auto lap = [&at] {
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - at).count();
+        at = now;
+        return ms;
+    };
     TexManager.DeleteTextureBlock(0x42);
     TexManager.DeleteTextureBlock(0x45);
     CoopHudIconsAgain();
@@ -22,6 +30,7 @@ void DrawBlocksSnapshotApplied() {
     auto data = [] { return reinterpret_cast<u_char *>(file.data()) + (64 - reinterpret_cast<std::uintptr_t>(file.data()) % 64) % 64; };
 
     file.assign((512 * 1024 + 64) / sizeof(u_long128), u_long128{});
+    const double cleared = lap(); // (the two blocks out, the HUD icons again, the buffer)
 
     int  size = 0;
     char itempack[] = "itempack.img";
@@ -29,8 +38,10 @@ void DrawBlocksSnapshotApplied() {
 
     if (mode == GAME_MODE_DUNGEON && TexManager.GetTexture((char *) "itempack", -1) != nullptr &&
         (size = LoadFileMenuData(itempack, reinterpret_cast<unsigned int *>(data()))) > 0) {
+        const double read = lap();
         const int moved = ReloadAtTableKeys(-1, [&] { TexManager.EnterIMGFile(data(), -1, 0, 0); });
-        std::fprintf(stderr, "coop: after the state set: the HUD sheet (itempack.img) entered again, %d picture(s) at the table's keys\n", moved);
+        std::fprintf(stderr, "coop: after the state set: the HUD sheet (itempack.img) entered again, %d picture(s) at the table's keys (ms: "
+                     "blocks out %.1f, read %.1f, entered %.1f)\n", moved, cleared, read, lap());
     }
 
     if (TableHasBlock(0x43) && (size = LoadFileMenuData(icons, reinterpret_cast<unsigned int *>(data()))) > 0) {

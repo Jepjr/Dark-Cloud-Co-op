@@ -83,7 +83,7 @@
 #include "coop/coop_prompt.hpp"
 #include "coop/coop_spawn.hpp"
 #include "coop/coop_town.hpp" // coop-p2entry: her member
-#include "coop/coop_town.hpp"
+#include "coop/coop_split.hpp" // coop-b1mergehide2: SplitSceneMergeSaid (in place of a repeated include)
 #include "coop/netplay.hpp"
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_test.hpp"
@@ -797,6 +797,8 @@ long long g_merge_face_at = -1; // coop-uiflash: the link tick of the merge's fa
 COOP_LOCAL(g_merge_face_at, "a log line's tick (DC_COOP_DEBUG)");
 std::int64_t g_merging_split = -1000; // coop-twinfix: the split (its tick) whose merge this copy has started ("merging ..."), for TestApartPresses
 COOP_LOCAL(g_merging_split, "apart: the split whose merge this copy started");
+static std::int64_t g_merge_due_split = -1000; // coop-b1mergehide2: the split whose merge's start condition has held (its start due)
+COOP_LOCAL(g_merge_due_split, "apart: the split whose merge was due on this copy");
 bool  g_test_merge_started = false; // this copy has started a merge's link (CoopWorldsMayLink), for DC_WORLDS_TEST_SLOT_AT_MERGE
 COOP_LOCAL(g_test_merge_started, "a test's hook or line (this copy's)");
 
@@ -10982,6 +10984,7 @@ bool CoopWorldsMayLink() {
         // coop-floorrejoindesync (test): DC_WORLDS_TEST_MERGE_LATE=N@K: this copy's Kth merge and each after it start N of its frames after
         // they first could, so its link goes by whichever of the host's Hellos came last by then (Jep's v0.4 run: his own link's, after his
         // star join's). (Its merges before the Kth as they come: a late floor join puts the row's knock inside her replay.)
+        g_merge_due_split = g_state.split_tick; // coop-b1mergehide2: due now (started now, or held by the test's delay below)
         static const char *const late_spec = TestEnv("DC_WORLDS_TEST_MERGE_LATE");
         static const int         late = late_spec != nullptr ? std::atoi(late_spec) : 0;
         static const int         late_from_merge = late_spec != nullptr && std::strchr(late_spec, '@') != nullptr ? std::atoi(std::strchr(late_spec, '@') + 1) : 1;
@@ -11014,6 +11017,7 @@ bool CoopWorldsMayLink() {
         Log(line);
         NetplayTiming("the merge starts");
         g_merging_split = g_state.split_tick;
+        SplitSceneMergeSaid(); // coop-b1mergehide2: the split window hears it now (a catch-up may stop this copy's game thread next)
         StandForMerge();
         statsync::Merge(); // coop-apartstats: her life, water and ailments for the characters she played
 
@@ -19799,6 +19803,8 @@ static bool DungeonStoryScene() {
            (BtEventInfo.running_script_no != 100 || CoopWorldsArrivalPlaysScene() || Mutated("walkin_scene"));
 }
 
+static unsigned StoryKey(bool together);
+
 unsigned CoopWorldsStorySceneKey() {
     // (no script number in it: a scene's scripts may chain, and the copies, a tick or two apart, would part over it)
     // coop-walkinnojoin (Jep 12-09: no join unless the players are together): a copy apart is in no lockstep group, so it shares no
@@ -19807,7 +19813,24 @@ unsigned CoopWorldsStorySceneKey() {
     // coop-closetcam (Jep 12-10: P1's closet showed across the window over player 2's pane): a room event that is one player's own is no
     // story scene (CoopTownOwnRoomEventRuns: its starter's alone, every other copy on its own camera). DC_WORLDS_MUTATE=own_room_event_scene
     // (twin): keyed as a scene, as before.
-    const bool together = NetplayLinkUp() && !CoopWorldsApart();
+    return StoryKey(NetplayLinkUp() && !CoopWorldsApart());
+}
+
+// coop-b1mergehide2: the key this copy's scene would have together (its group bits left out: apart, its group is its own), for a copy
+// whose merge into its zone is coming (CoopWorldsMergeComing), so the split window can hide what the merge's lateness would show.
+unsigned CoopWorldsStorySceneKeyComing() {
+    return CoopWorldsMergeComing() ? StoryKey(true) & ~(0xfu << 24) : 0u;
+}
+
+// coop-b1mergehide2: a merge is coming on this copy: it is apart and its merge's start condition has held (both ready, the meeting agreed:
+// due, its start at once but for a test's delay), or the merge has started and its catch-up is not over. Not a merge that waits on an
+// event (those wait before the condition). (Jep 12-10, a loaded PC: the joiner's state set took 3.9 s to apply; B1's lesson began on the
+// host's copy, apart, under the walk-down's black, and the panes joined 25 ticks into its fade-in.)
+bool CoopWorldsMergeComing() {
+    return CoopWorldsApart() && (g_merging_split == g_state.split_tick || g_merge_due_split == g_state.split_tick);
+}
+
+static unsigned StoryKey(bool together) {
     const unsigned kind = !together && !Mutated("apart_scene_key") ? 0u
                           : SceneIndoors()                          ? (CoopTownOwnRoomEventRuns() && !Mutated("own_room_event_scene") ? 0u : 1u)
                           : SceneOutdoors()                         ? 2u

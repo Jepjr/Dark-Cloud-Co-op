@@ -870,6 +870,14 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                     SplitLog("split-h: f %llu a story scene began under black: the window held black till its change (lit %d per mille)\n",
                              static_cast<unsigned long long>(frames), lit);
                     dip = 128;
+                } else if (c.scene_cover.load() == 2 && dip < 128) {
+                    // coop-b1mergehide2: a late merge's cover (a split player's game in the scene under black, another's merge still coming,
+                    // its pane its own game's lit picture): the window dips to black over kDipFrames and holds it
+                    if (dip == 0) {
+                        SplitLog("split-h: f %llu a story scene began under black, a merge into it still coming: the window dips to black and holds "
+                                 "it till its change (lit %d per mille)\n", static_cast<unsigned long long>(frames), lit);
+                    }
+                    dip = std::min(128, dip + 128 / kDipFrames + 1);
                 }
             } else if (dip > 0) { // (the dip back up: after its change, or its change no longer wanted)
                 dipping = false;

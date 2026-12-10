@@ -986,6 +986,7 @@ constexpr int kSceneBlack = 120;     // (of 128: the screen black enough to chan
 constexpr int kScenePartTicks = 90;  // (a parting with no black: the panes come back after this anyway)
 constexpr int kSceneSettle = 10;     // (ticks every view holds the key before it counts)
 constexpr int kSceneNoBlackTicks = 30; // (kSceneDip: no black this long, the change is made under the window's own dip)
+constexpr std::int64_t kSceneCoverMaxNs = 15'000'000'000; // (coop-b1mergehide2: a late merge's cover, 15 s at most)
 void ScenePump() {
     Session &s = S();
     Control &c = C();
@@ -993,6 +994,7 @@ void ScenePump() {
     const std::uint32_t key = CoopWorldsStorySceneKey();
     const std::uint32_t had = V(s.view).scene_key.exchange(key);
     V(s.view).scene_black.store(dc::game::end_flag == 0 ? 128 : CoopScreenBlack()); // (a load's screen is black)
+    SplitSceneMergeSaid(); // coop-b1mergehide2
     if (key != had) {
         SplitLog("split: view %d: story scene %08x %s, link tick %lld\n", s.view, key != 0 ? key : had, key != 0 ? "began" : "ended",
                  static_cast<long long>(tick));
@@ -1073,13 +1075,40 @@ void ScenePump() {
     // its first black frame) till the change is made under it at the settle's end, or the scene is no longer every split player's (the
     // cover lifts; 10 ticks of black at most past the game's own). A cover counts as the black the change waits for.
     // DC_SPLIT_MUTATE=scene_no_cover (twin): no cover, and a frame read dark by the old bar (a channel over 32 lit), as before.
-    const bool cover = all && now < 0 && common == settled_key && !SplitMutated("scene_no_cover") &&
-                       (c.scene_cover.load() != 0 || black >= kSceneBlack);
+    // coop-b1mergehide2 (Jep 12-10: no split lesson while a late merge finishes): a scene that began under black on a split player's game
+    // while every other split player's copy is apart with its merge into that place coming (an agreed meeting, or its catch-up under way:
+    // the copies share no key till they are together) is covered the same way, from that black till the panes change, however late the
+    // merge is (kSceneCoverMax at most: a merge that never comes gives the window back). Each copy says its scene's key as if together.
+    // DC_SPLIT_MUTATE=scene_late_seen (twin): no cover till every split player's game has the key, as before.
+    COOP_LOCAL_FN(own) static std::int64_t cover_ns = 0; // (when the cover began, steady ns: the link's tick stops while the copies are apart)
+    std::uint32_t soon = 0;
+    int           soon_black = 128;
+    bool          late = !all && here >= 2 && c.lobby_view.load() < 0 && c.first_load.load() == 0 && !SplitMutated("scene_late_seen");
+    for (int v = 0; v < views && late; v++) {
+        const int p = static_cast<int>(V(v).player.load());
+        if (V(v).left.load() != 0) {
+            continue;
+        }
+        const std::uint32_t mine = V(v).scene_key.load() & ~(0xfu << 24);
+        const std::uint32_t k = mine != 0 ? mine : V(v).scene_coming.load();
+        const int lit = V(v).pixel_lit.load();
+        late = p > 0 && !coop::ready::Asking(p) && (k != 0 ? soon == 0 || k == soon : V(v).merge_coming.load() != 0);
+        if (k != 0) {
+            soon = k;
+            soon_black = std::min(soon_black, std::max(static_cast<int>(V(v).scene_black.load()), lit >= 0 && lit <= 10 ? 128 : 0));
+        }
+    }
+    late = late && soon != 0 && now < 0 && (c.scene_cover.load() != 0 ? NowNs() - cover_ns < kSceneCoverMaxNs : soon_black >= kSceneBlack);
+    const bool cover = now < 0 && !SplitMutated("scene_no_cover") &&
+                       ((all && common == settled_key && (c.scene_cover.load() != 0 || black >= kSceneBlack)) || late);
+    cover_ns = cover && c.scene_cover.load() == 0 ? NowNs() : cover_ns;
     if (cover != (c.scene_cover.load() != 0)) {
-        c.scene_cover.store(cover ? 1u : 0u); // (across the window already: the window's own hold after its change takes it on)
-        if (now < 0) SplitLog("split: view 0: story scene %08x %s, black %d, link tick %lld\n", common != 0 ? common : settled_key,
-                 cover ? "began under black: the window held black till its change" : "no longer every split player's: the window's black lifts",
-                 black, static_cast<long long>(tick));
+        // (across the window already: the window's own hold after its change takes it on; 2: a late merge's, which the window may dip to)
+        c.scene_cover.store(!cover ? 0u : all ? 1u : 2u);
+        if (now < 0) SplitLog("split: view 0: story scene %08x %s, black %d, link tick %lld\n", common != 0 ? common : soon != 0 ? soon : settled_key,
+                 cover ? (all ? "began under black: the window held black till its change" : "began under black, a split player's merge into it still coming: the window held black till its change")
+                       : "no longer every split player's (or coming): the window's black lifts",
+                 all ? black : soon_black, static_cast<long long>(tick));
     }
     if (all) {
         parted_at = -1;
@@ -2048,3 +2077,17 @@ int SplitViewService() {
     return 1000;
 #endif
 }
+
+// coop-b1mergehide2: this view's word of a merge coming and its scene's key as if together, said each pump and at once as its merge
+// starts (CoopWorldsMergeComing's caller there): a joiner's game thread may stop right after it (a slow catch-up, a loaded PC's apply)
+// before its next pump, and view 0 then read no merge coming.
+void SplitSceneMergeSaid() {
+#if defined(_WIN32)
+    if (!SplitView()) {
+        return;
+    }
+    V(S().view).scene_coming.store(CoopWorldsStorySceneKeyComing());
+    V(S().view).merge_coming.store(CoopWorldsMergeComing() ? 1u : 0u);
+#endif
+}
+

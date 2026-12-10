@@ -192,6 +192,8 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings);
 // View, each pump of the game thread: a new pane size (the window resized, a layout change) and the owner's quit.
 // False: the owner asked the session to close (its window closed).
 bool SplitViewPump();
+// coop-b1mergehide2: this view says whether its merge is coming (and its scene's key as if together) now, not at its next pump
+void SplitSceneMergeSaid();
 
 // ---- presentation.cpp ----
 // Game thread, each published tick (Async render thread): a view keeps the tick's lists for the owner's requests; view 0 also

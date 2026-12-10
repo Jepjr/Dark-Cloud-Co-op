@@ -169,7 +169,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 18; // (18: scene_cover, coop-b1mergehide) // (17: the hand-over's detached and covered steps, coop-handoverflash) // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 19; // (19: scene_coming and merge_coming, coop-b1mergehide2) // (18: scene_cover, coop-b1mergehide) // (17: the hand-over's detached and covered steps, coop-handoverflash) // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -212,6 +212,8 @@ struct ViewBlock {
     std::atomic<std::uint32_t> lobby_pad; // coop-ingamelobby: its player's presses for the shared lobby (SplitLobbyPad bits), taken by its opener
     std::atomic<std::uint32_t> scene_key;   // coop-splitscene: the story scene its game plays now (CoopWorldsStorySceneKey), 0 none
     std::atomic<std::int32_t>  scene_black; // coop-splitscene: how black its screen is now (CoopScreenBlack, 0 to 128)
+    std::atomic<std::uint32_t> merge_coming; // coop-b1mergehide2: its copy is apart with a merge into its place coming (CoopWorldsMergeComing)
+    std::atomic<std::uint32_t> scene_coming; // coop-b1mergehide2: then its scene's key as if together, group bits out (CoopWorldsStorySceneKeyComing)
     std::atomic<std::int32_t>  pixel_lit;   // owner -> view 0 (coop-splitscene): its last frame shown, lit per mille (-1 none shown)
     std::atomic<std::int64_t>  newest_tick;
     std::atomic<std::int64_t>  heartbeat_ns; // the view's render thread, each time it looks for a request
