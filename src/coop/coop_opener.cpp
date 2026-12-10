@@ -36,6 +36,7 @@
 #include "dungeonparts.hpp" // coop-atlaparts: BtAtraListMake (a test hook)
 #include "editatra.hpp"      // coop-r265: GetEditAtraPartsData (a plot's elements)
 #include "editpartsdata.hpp" // coop-r265: AtraAppearData (each dungeon's Atla)
+#include "dispctrl.hpp" // coop-p2camjump: DispFade__3 held at black past the engine's done step
 #include "dun/gameloop.hpp"
 #include "main.hpp" // coop-atlaleave: mode, GAME_MODE_DUNGEON
 #include "framevu1.hpp"    // coop-camflash
@@ -170,6 +171,8 @@ struct Engine {
     InputPadState  before{};
     int            steps = 0;
     bool           zero_pad = false; // the twin's line said (once per presentation)
+    bool           fade_held = false; // coop-p2camjump: its done step's fade in held at black till the world's end (EngineClear)
+    float          fade_speed = 0.0f; // ... and that fade's speed, its lift's
 };
 
 Engine g_opener_engine;
@@ -598,6 +601,10 @@ void EngineClear(const char *why) {
     }
     g_engine_mes_made = false;
     g_engine_screen = ScreenOwn{};
+    if (e.fade_held && DispFade__3.mode == DispFadeMode::FadeOut && DispFade__3.rate >= 128.0f) { // coop-p2camjump: the held black lifts now
+        DispFade__3.FadeInStart(e.fade_speed);
+        std::fprintf(stderr, "coop-opener: player %d's fade in lifts at tick %lld, the play camera back\n", e.player, (long long) NetplayLinkTick());
+    }
     std::fprintf(stderr, "coop-opener: player %d's engine stops (%s) after %d steps\n", e.player, why, e.steps);
     e = Engine{};
 }
@@ -722,6 +729,22 @@ void EngineTick(int player) {
     }
     if (done) {
         e.done = true;
+        // coop-p2camjump (Jep's v0.4 playtest 12-10, split screen: player 2's Atla, "the single-frame jump at both the start and the end"):
+        // retail's Atla fades to black, starts its fade in (BtAtraGetShort_Loop step 4) and puts the play camera back on the next step
+        // (step 5, this done step), so its fade lifts over the play camera. Here the opener's view stays the engine's camera after its
+        // done step till the world's end hands the play camera back (DCO-531: EndWorld's CoopPlayCameraBack, the end command's tick,
+        // two or three ticks on), and the fade lifted over the Atla's close-up meanwhile: its cut back to play came in sight (96 of 128
+        // black in his log). The fade in is held at black from here till the engine stops at the world's end (EngineClear), and lifts
+        // then at retail's speed: the same order as retail's, the play camera back under black. Every opener alike, its own copy (the
+        // engine is the opener's alone). DC_COOP_MUTATE=opener_fade_lifts (twin): it lifts at once, as before.
+        if (DispFade__3.mode == DispFadeMode::FadeIn && DispFade__3.rate > 0.0f && !Mutated("opener_fade_lifts")) {
+            e.fade_held = true;
+            e.fade_speed = DispFade__3.speed;
+            DispFade__3.mode = DispFadeMode::FadeOut; // (FadeOut at 128 and no speed: the curtain drawn whole each frame, unmoved)
+            DispFade__3.rate = 128.0f;
+            DispFade__3.speed = 0.0f;
+            std::fprintf(stderr, "coop-opener: player %d's fade in held at black from tick %lld till the world's end\n", player, (long long) NetplayLinkTick());
+        }
         if (Mutated("chest_camera_back_late")) { // (else drawn till the world's end hands the play camera back: EndWorld, DCO-531)
             e.camera = nullptr;
         }
