@@ -169,7 +169,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 17; // (17: the hand-over's detached and covered steps, coop-handoverflash) // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 18; // (18: scene_cover, coop-b1mergehide) // (17: the hand-over's detached and covered steps, coop-handoverflash) // (16: scene_key, scene_black and scene_view, coop-splitscene) // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -295,6 +295,10 @@ struct Control {
     std::atomic<std::int32_t> lobby_ask;
     // view 0 -> every view: the view whose ask the open lobby answers (its own player held under it too); -1 none (opened by view 0's own)
     std::atomic<std::int32_t> lobby_for;
+    // view 0 -> owner (coop-b1mergehide): a story scene every split player's game plays began under the screen's black: the window holds
+    // black from then till the scene's view is across it (or the scene is no longer every split player's), so its change of shape is made
+    // under that black though the game's own lifts within the scene's settle (ScenePump). 0 none.
+    std::atomic<std::uint32_t> scene_cover;
 };
 
 // view 0 -> owner: the top layer's piece over one pane (premultiplied RGBA, the pane's size; only its box is meaningful)
@@ -750,6 +754,7 @@ void Start() {
         c.layout.store(static_cast<std::uint32_t>(SplitFirstLayout()));
         c.solo_view.store(-1);
         c.scene_view.store(-1);
+        c.scene_cover.store(0);
         for (int v = 0; v < kSplitMaxViews; v++) {
             V(v).pixel_lit.store(-1); // (coop-splitscene: none shown yet)
         }

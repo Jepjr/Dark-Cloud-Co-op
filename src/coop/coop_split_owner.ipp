@@ -331,15 +331,18 @@ void TestDesktopWindows() {
 
 } // namespace
 
-// coop-splitscene: the share of a frame's pixels that are lit (any channel over 32 of 255), per mille, from every 16th pixel of every
-// 16th row: a fade's black, a load's and a black backdrop (the dungeon's picture lessons) all read dark.
+// coop-splitscene: the share of a frame's pixels that are lit (any channel over 12 of 255), per mille, from every 16th pixel of every
+// 16th row: a fade's black, a load's and a black backdrop (the dungeon's picture lessons) all read dark. coop-b1mergehide: over 12, not
+// 32 (a room at the game's fade 111 of 128, its brightest a seventh of full, read dark and its change of shape was made in sight; 12 is
+// the game's fade 120, kSceneBlack, over full white). DC_SPLIT_MUTATE=scene_no_cover (twin): over 32, as before.
 static int LitPerMille(const std::uint8_t *rgba, std::uint32_t width, std::uint32_t height) {
+    static const int bar = SplitMutated("scene_no_cover") ? 32 : 12;
     std::uint32_t lit = 0, seen = 0;
     for (std::uint32_t y = 8; y < height; y += 16) {
         const std::uint8_t *row = rgba + static_cast<std::size_t>(y) * width * 4;
         for (std::uint32_t x = 8; x < width; x += 16, seen++) {
             const std::uint8_t *px = row + static_cast<std::size_t>(x) * 4;
-            lit += std::max({px[0], px[1], px[2]}) > 32 ? 1u : 0u;
+            lit += std::max({px[0], px[1], px[2]}) > bar ? 1u : 0u;
         }
     }
     return seen == 0 ? -1 : static_cast<int>(lit * 1000 / seen);
@@ -853,6 +856,20 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                                  dip >= 128 ? "a dip to black" : lit <= kDarkLit ? "black" : "NOTHING", dip >= 128 ? 0 : lit);
                     }
                     dipping = false;
+                }
+            } else if (c.scene_cover.load() != 0 && solo < 0 && kSceneDip && !SplitMutated("scene_no_cover")) {
+                // coop-b1mergehide: a story scene every split player's game plays began under black (ScenePump's scene_cover): the window
+                // holds black from its first dark frame (its frames a tick or two behind the game's) till its change (the branch above,
+                // under it) or the cover's end (the dip back up below). Never dipped out for it: a cover asked over lit frames (a state
+                // set's passing scene at a load, its old picture still shown) is taken only once they are dark, or not at all.
+                int lit = 0;
+                for (int v = 0; v < panes_n; v++) {
+                    lit = panes[v].w > 0 ? std::max(lit, views[v].lit) : lit;
+                }
+                if (lit <= kDarkLit && dip < 128) {
+                    SplitLog("split-h: f %llu a story scene began under black: the window held black till its change (lit %d per mille)\n",
+                             static_cast<unsigned long long>(frames), lit);
+                    dip = 128;
                 }
             } else if (dip > 0) { // (the dip back up: after its change, or its change no longer wanted)
                 dipping = false;

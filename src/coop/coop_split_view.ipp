@@ -1065,15 +1065,32 @@ void ScenePump() {
             SplitLog("split: view 0: %s, black %d, link tick %lld\n", state, black, static_cast<long long>(tick));
         }
     }
+    // coop-b1mergehide (Jep 12-10, split, B1's opening: "can the splitscreen transition to single screen ... be more obscured?"): the walk
+    // down the stairs fades to black and the lesson's script begins under it (link tick 1939 of his log), but the game's black lifts 3
+    // ticks on, and the settle above made the change 10 ticks after the scene's start, at its fade 111 of 128: his panes showed the room
+    // coming up dim in two halves, then the window's black at once, then one view. Now a scene every split player's game plays that begins
+    // under black (each game's fade or a black frame shown) covers the window from that tick (scene_cover: the window holds black from
+    // its first black frame) till the change is made under it at the settle's end, or the scene is no longer every split player's (the
+    // cover lifts; 10 ticks of black at most past the game's own). A cover counts as the black the change waits for.
+    // DC_SPLIT_MUTATE=scene_no_cover (twin): no cover, and a frame read dark by the old bar (a channel over 32 lit), as before.
+    const bool cover = all && now < 0 && common == settled_key && !SplitMutated("scene_no_cover") &&
+                       (c.scene_cover.load() != 0 || black >= kSceneBlack);
+    if (cover != (c.scene_cover.load() != 0)) {
+        c.scene_cover.store(cover ? 1u : 0u); // (across the window already: the window's own hold after its change takes it on)
+        if (now < 0) SplitLog("split: view 0: story scene %08x %s, black %d, link tick %lld\n", common != 0 ? common : settled_key,
+                 cover ? "began under black: the window held black till its change" : "no longer every split player's: the window's black lifts",
+                 black, static_cast<long long>(tick));
+    }
     if (all) {
         parted_at = -1;
         // (under black, or straight from a gather's view across the window: the window's shape seen to change neither way)
         const bool waited = kSceneDip && tick - settled_at >= kSceneSettle + kSceneNoBlackTicks;
-        if (now < 0 && settled && (black >= kSceneBlack || gather == pick || waited)) {
+        if (now < 0 && settled && (black >= kSceneBlack || gather == pick || waited || c.scene_cover.load() != 0)) {
             c.scene_view.store(pick);
             SplitLog("split: view 0: every split player's game plays story scene %08x: view %d (player %d) across the window, black %d%s, link tick %lld\n",
                      common, pick, static_cast<int>(V(pick).player.load()), black,
-                     gather == pick ? " (from the gather's)" : black >= kSceneBlack ? "" : " (no black came: under the window's dip)", static_cast<long long>(tick));
+                     gather == pick ? " (from the gather's)" : black >= kSceneBlack ? "" : c.scene_cover.load() != 0 ? " (under the window's black held since the scene began)"
+                     : " (no black came: under the window's dip)", static_cast<long long>(tick));
         }
         return;
     }
