@@ -313,6 +313,11 @@ bool StepKeyPresentation(int pressed) {
 
 } // namespace
 
+// coop-xiaoatla: the effect's frame at a tick of its presentation, the world's count (AtlaFxFrame), for the world's step
+float AtlaWorldFrame(int ticks) {
+    return AtlaFxFrame(ticks);
+}
+
 // coop-atlaapart (Jep's 2026-10-28 Local playtest: "P2 cannot touch an Atla when P1 is not in the same zone"): retail's Cross
 // takes an Atla for Toan alone (else NotGetAtraMes, "can't take it"). Together her partner takes one as any member (TakeAtla,
 // coop-p2atla); apart, her copy plays her as the game's player, her member (Xiao), so the same rule refused her. On her copy
@@ -450,11 +455,15 @@ void PlayerAtlaHold() {
                  (int) UserStatus->cur_chara, kAtlaHold);
 }
 
-void PlayerAtlaStep() {
+void PlayerAtlaStep(float fx) {
     if (!g_atla_player) {
         return;
     }
 
+    // coop-xiaoatla: her grab held at her reach's top to the effect's chime (fx: the world's clock of it; -1 retail's own task, its
+    // effect's own frame)
+    AtlaGrabToChime(&CharaMain, UserStatus->cur_chara == CHARA_XIAO ? NowWeapon : nullptr, UserStatus->cur_chara,
+                    fx >= 0.0f ? fx : shortAtraEffect.motion_type.state.time);
     PlayerAtlaHold();
     if (g_atla_player_slide <= 0) {
         return;
@@ -1170,9 +1179,14 @@ void LogAtlaFly(int opener, bool here, int tick) {
     const float sx = body[0] - fx->pos[0];
     const float sz = body[1] - fx->pos[2];
 
-    std::fprintf(stderr, "coop-atlafly: player %d's Atla on p%d (%s) tick %d frame %.1f light (%.1f %.1f %.1f) body (%.1f %.1f) %.1f from the ball: light to body %.1f, from ball %.1f\n",
+    // (coop-xiaoatla: the opener body's motion and its frame, against the effect's)
+    const Partner *other = opener >= 2 && opener <= kMaxPlayers ? &g_bodies[PlayerSlot(opener)] : nullptr;
+    CCharacter    *posed = opener == ActorNumber(0) ? &CharaMain : other != nullptr ? other->chara : nullptr;
+
+    std::fprintf(stderr, "coop-atlafly: player %d's Atla on p%d (%s) tick %d frame %.1f light (%.1f %.1f %.1f) body (%.1f %.1f) %.1f from the ball: light to body %.1f, from ball %.1f; motion %d at %.2f\n",
                  opener, coop::OwnPlayer().or_host().n(), here ? "opener" : "other", tick, fx->motion_type.state.time, at[3][0], at[3][1], at[3][2],
-                 body[0], body[1], sqrtf(sx * sx + sz * sz), sqrtf(dx * dx + dz * dz), sqrtf(bx * bx + bz * bz));
+                 body[0], body[1], sqrtf(sx * sx + sz * sz), sqrtf(dx * dx + dz * dz), sqrtf(bx * bx + bz * bz), posed != nullptr ? posed->motion_no : -1,
+                 posed != nullptr ? posed->GetNowTime() : -1.0f);
 }
 
 void OthersAtlaFxEnd(coop::MaybePlayer opener) {
@@ -1273,6 +1287,7 @@ bool PartnerPresentStep(int kind, int ticks, bool others) {
             CurBody().pos[2] = AtlaOf().slide_from[1] + (AtlaOf().slide_to[1] - AtlaOf().slide_from[1]) * t;
             CurBody().chara->frame->SetPosition(CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
         }
+        AtlaGrabToChime(CurBody().chara, nullptr, CurBody().loaded_chara, AtlaWorldFrame(ticks)); // coop-xiaoatla
         if (ticks == 6) { // coop-actorswap: where her grab stands a few ticks in (r-chest-motion reads it)
             float now = 0.0f;
             int   start = 0, end = 0;
@@ -1282,7 +1297,12 @@ bool PartnerPresentStep(int kind, int ticks, bool others) {
             }
         }
         // coop-atlaswap: Toan's pose from the effect's end (frame 129.5, its tick), as retail's step 1 sets it (motion_no 0x2F)
-        if (ticks == kAtlaEndTick && AtlaOf().pose) {
+        // coop-xiaoatla: from his pose's frame 129 (retail's PAL rule, the game's player's: StepWorld), not a tick count (twin: tick 130)
+        float pose_now = 0.0f;
+        int   pose_start = 0, pose_end = 0;
+
+        if (AtlaOf().pose && CurBody().motion == kAtlaPose &&
+            (Mutated("atla_tick_clock") ? ticks == kAtlaEndTick : ChestMotionAt(kAtlaPose, &pose_now, &pose_start, &pose_end) && pose_now >= 129.0f)) {
             PlayMotion(kAtlaPoseEnd, ChestPlayFlags(0));
         }
         return false;

@@ -32,7 +32,8 @@ const char *PlayerAtlaPack(const char *retail);
 bool        PlayerAtlaStance(const float *ball, const float *stood, float *turn);
 bool        PlayerAtlaPosed();
 bool        PlayerAtlaPackFits(); // coop-atlaswap: the pose pack loaded is her own member's (step 0's load)
-void        PlayerAtlaStep();
+float       AtlaWorldFrame(int ticks); // coop-xiaoatla: the Atla effect's frame at a tick of its presentation, the world's count
+void        PlayerAtlaStep(float fx = -1.0f); // (fx: the effect's frame by the world's clock, -1 retail's own task's)
 float       PlayerAtlaEndTurn();
 void KeyDoorTest();
 // coop-six6 test hook (DC_COOP_TEST_SEAT_GATEKEY=<player 3-6>): in that player's body's walk (its BodyScope), once its body is loaded and

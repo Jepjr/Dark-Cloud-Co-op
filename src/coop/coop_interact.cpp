@@ -17,6 +17,7 @@
 #include <vector>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -970,7 +971,56 @@ void CarryInWorld(const float *carry, float face, float *world) {
 }
 constexpr int kAtlaPose = 0x2E;    // BtAtraGetShort_Loop's pose for Toan (his pack, c01d_ex00.chr)
 constexpr int kAtlaPoseEnd = 0x2F; // ... and the one from the effect's end (frame 129.5)
-constexpr int kAtlaEndTick = 130;   // coop-opt7: that frame's tick of her presentation (coop_opener.cpp's kAtlaNameTick)
+constexpr int kAtlaEndTick = 130;   // coop-opt7: its tick as it was counted (the twin atla_tick_clock's; the effect is there at 81.6)
+// coop-xiaoatla (Jep's v0.4 split playtest 12-10: "the animation timing for when xiao touches the atla and the atla effects might be
+// misaligned"): retail's Atla effect (saget.chr, its info.cfg KEY 30, 130, 0.4) and Toan's pose (c01d_ex00.chr's 0x2E: 30 to 130 at
+// 0.4) are one clip made together: his hand is held out on the ball through the effect's chime (BtAtraGetShort_Loop step 1, frame 53,
+// 57.5 ticks in) and his end pose comes at its frame 129.5 (249 ticks in). Retail lets Toan alone take an Atla (DunMoveChara:
+// NotGetAtraMes for the others); a member's stand-in is her big chest's grab (0x2C: 10 to 80 at 0.5), which was played from the press
+// as it is: her reach is at its top 22 to 38 ticks in (Xiao: frame 28, 36 ticks) and her hands are down again when the chime sounds.
+// The partner's Toan took his end pose at tick 130 (the effect at 81.6, his hands still rising). Both now go by the effect's clock as
+// the world counts it (every copy alike: the frame the others' effect stands at that tick): her grab holds at her reach's top until
+// the chime, then goes on; Toan's end pose from his pose's frame 129 (retail's PAL rule, as the game's player's). Every member, players
+// 1-6 (the game's player's own Atla too, PlayerAtlaStep). DC_COOP_MUTATE=atla_tick_clock (twin): as before.
+constexpr float kAtlaFxStart = 30.0f;
+constexpr float kAtlaFxSpeed = 0.4f;
+constexpr float kAtlaChime = 53.0f;
+// Each member's grab's top of reach: the frame its hands' and held item's highest point is highest (debug\scratch\xiaoatla\peaks.py
+// on the disc's dun\mainchara\c??_ex00.chr, motion 0x2C). By member (Toan's is the twin atlaswap_toangrab's).
+constexpr float kAtlaTouch[6] = {21.0f, 28.0f, 26.0f, 27.0f, 29.0f, 22.0f};
+
+// The effect's frame at a tick of the presentation (1 the press's), the world's count of it.
+float AtlaFxFrame(int ticks) {
+    return kAtlaFxStart + kAtlaFxSpeed * (float) (ticks - 1);
+}
+
+// A body's grab (chara, and weapon when one plays its motion with it: the game's player's Xiao) held at member's top of reach while the
+// effect (fx, its frame) is short of the chime, let go on the tick it gets there.
+void AtlaGrabToChime(CCharacter *chara, CCharacter *weapon, int member, float fx) {
+    if (Mutated("atla_tick_clock") || chara == nullptr || chara->motion_no != kAtlaGrab || member < 0 || member >= 6) {
+        return;
+    }
+    int             index = -1;
+    tagMOTION_TYPE *type = chara->GetMotionParam(kAtlaGrab, &index, nullptr, nullptr, nullptr);
+
+    if (type == nullptr || index < 0) {
+        return;
+    }
+    const bool hold = fx < kAtlaChime && type->state.time >= kAtlaTouch[member];
+    const bool go = fx >= kAtlaChime && fx - kAtlaFxSpeed < kAtlaChime; // (that tick alone: a hold another rule set stays its)
+
+    for (CCharacter *c : {chara, weapon}) {
+        if (c != nullptr && hold) {
+            c->motion_flags |= 1;
+        } else if (c != nullptr && go) {
+            c->motion_flags &= ~1;
+        }
+    }
+    if (go) {
+        std::fprintf(stderr, "coop-xiaoatla: member %d's grab goes on from frame %.1f at the effect's chime (frame %.1f)\n", member,
+                     type->state.time, fx);
+    }
+}
 
 // coop-atlalight: how many pictures the texture table holds in the effect's block, and the first one's name. (Its name, not its
 // pixels: another block's load compacts the staging buffer, CleanUpBuffer, and moves them.)

@@ -998,7 +998,7 @@ static bool StepWorld(int opener, bool resident) {
         if (BtActStatus.motion_no == 0x2E && CharaMain.GetNowTime() >= 129.0f && !PlayerAtlaPosed()) {
             BtActStatus.motion_no = 0x2F;
         }
-        PlayerAtlaStep();
+        PlayerAtlaStep(AtlaWorldFrame(p.ticks)); // (coop-xiaoatla: her grab to the effect's chime, by the world's clock)
         if (!here) {
             OthersAtlaFxStep(opener); // coop-pt1111b (item 12)
         }
