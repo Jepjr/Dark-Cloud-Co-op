@@ -37,6 +37,7 @@
 #include "coop/coop_pause.hpp"
 #include "coop/coop_party.hpp"
 #include "coop/coop_player.hpp" // coop-menuresident: ResidentPlayer, DownOf
+#include "coop/coop_roles.hpp"  // coop-scopecrash2: the hand-over's test poke (COOP_ROLE_MOVER)
 #include "itemdata.hpp" // coop-localmenu: the equip hook's Baselard
 #include "coop/coop_prompt.hpp"
 #include "coop/coop_wheel.hpp" // coop-wheelcrash
@@ -531,19 +532,25 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // (inside her menu's view, the twin's, his member is the one OwnerViewBegin kept)
     const int his = g_full.player_chara >= 0 ? g_full.player_chara : UserStatus->cur_chara;
 
-    if (player == 1) {
-        // (coop-sametrade: a member any other player holds is asked of them, as player 2's was. R3 S11, Jep 11-28: player 2's member by
-        // number, the one this read in no scope: a command's handler runs in none)
-        if (PromptTradeHolder(picked, 0) < 1) { // (coop-onepath S5: any holder alike; player 2's body by number went)
-            std::printf("coop-localmenu: player 1's pick of member %d: not carried by a command yet\n", picked);
-            return;
-        }
-        AskSwap(0, picked);
-        std::printf("coop-localmenu: player 1's pick of member %d applied at link tick %lld\n", picked, (long long) tick);
+    if (player < 1 || player > kMaxPlayers || (player >= 3 && Mutated("pick_partner_only"))) {
+        std::printf("coop-localmenu: player %d's pick of member %d: not carried by a command yet\n", player, picked);
         return;
     }
-    if (player > kMaxPlayers || (player >= 3 && Mutated("pick_partner_only"))) {
-        std::printf("coop-localmenu: player %d's pick of member %d: not carried by a command yet\n", player, picked);
+    const int slot = player - 1;
+    // coop-scopecrash2: the pick of a player whose slot holds no body here, the game's player (player 1 together; since coop-walkinred a
+    // copy whose player 1 closes plays on as its own player, the game's), as player 1's always was: a member another player holds is asked
+    // of them, any other is the game's own change. Its slot was opened as a body for any player but 1 (the scope LINT's "resident's body").
+    PlayerBodyScope body(player);
+
+    if (!body) {
+        // (coop-sametrade: a member any other player holds is asked of them, as player 2's was. R3 S11, Jep 11-28: player 2's member by
+        // number, the one this read in no scope: a command's handler runs in none)
+        if (PromptTradeHolder(picked, slot) < 0) { // (coop-onepath S5: any holder alike; player 2's body by number went)
+            std::printf("coop-localmenu: player %d's pick of member %d: not carried by a command yet\n", player, picked);
+            return;
+        }
+        AskSwap(slot, picked);
+        std::printf("coop-localmenu: player %d's pick of member %d applied at link tick %lld\n", player, picked, (long long) tick);
         return;
     }
     // coop-foldmenus (v0.3 same rules: one path for players 2-6): player 2's pick and players 3-6's were two paths with two rules: hers
@@ -552,9 +559,6 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // left). Now each player's pick is one rule, its own body in scope: the member it plays already, nothing; one another player
     // plays, that player asked (his by the member his menu's view kept); else Pickable and free, taken (SetPick), or refused out loud.
     // (Its twin pick_paths_two, player 2's old path, went with coop-onepath S5.)
-    const int slot = player - 1;
-    BodyScope body(BodySlotOf(player));
-
     if (picked == CurBody().loaded_chara) {
         std::printf("coop-localmenu: player %d's pick of member %d: its own already at link tick %lld\n", player, picked, (long long) tick);
         return;

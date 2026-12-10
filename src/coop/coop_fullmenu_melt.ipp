@@ -401,14 +401,22 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
     // 3-6's menu write in town went to player 1's member's view (an equip landed on his member's weapon slot). DC_COOP_MUTATE=
     // town_view_p2_only (twin): on a floor alone, as before.
     // (coop-sixlintdown: player 2's view by the same rule, her own body's slot; the twins keep players 3-6 out)
-    const bool other_view = player >= 2 && player <= kMaxPlayers &&
-                            !(player >= 3 && ((mode == 2 && Mutated("town_view_p2_only")) || Mutated("poke_view_p2_only")));
+    // coop-scopecrash2 (v0.4 soak 12-10, seed 20261210401: the scope LINT here, on player 3's copy, its own write as player 1 left): a
+    // player 2-6's write lands in its body's view only where its slot holds a body (PlayerBodyScope). The game's player's own write (since
+    // coop-walkinred a copy whose player 1 closes plays on as its own player, the game's) is the game's status as it is, as player 1's is:
+    // its slot is no body, and its member was read there. DC_COOP_MUTATE=sender_resident_body (twin): its slot read, as before.
+    PlayerBodyScope writer(player >= 2 && !(player >= 3 && ((mode == 2 && Mutated("town_view_p2_only")) || Mutated("poke_view_p2_only"))) ? player : 0);
+    const bool      other_view = (bool) writer;
     // (R3 S11, Jep 11-28: otherwise player 2's record by number, slot 1, the one it read outside any scope: player 1's own pokes and the
     // twins' players 3-6 use no view, view_swapped below)
-    BodyScope  view_body(other_view ? BodySlotOf(player) : coop::BesidePlayer().slot()); // (coop-onepath S5: BesidePlayer's, was player 2's by number)
+    std::optional<BodyScope> beside;
+
+    if (!other_view) {
+        beside.emplace(coop::BesidePlayer().slot()); // (coop-onepath S5: BesidePlayer's, was player 2's by number; no read of it here)
+    }
 
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
-    int view_member = CurBody().loaded_chara;
+    int view_member = other_view ? CurBody().loaded_chara : -1;
 
     if (mode == 2) {
         view_member = -1;
@@ -896,3 +904,24 @@ void StepSecond() {
         std::printf("coop-fullmenu: player %d's second menu closes after %d ticks at page %d\n", g_second.owner, g_second.ticks, page);
     }
 }
+
+// coop-scopecrash2 test hook (DC_COOP_TEST_POKE_AT_HANDOVER=<player>): as the roles hand this copy's game to that player while its menu is
+// open (player 1's game closed: the drop's apart in place, before its menu's stay hands it back), a write of that menu's applies: status
+// word 0 at the value it holds, so nothing changes but the poke's own reads. The v0.4 soak's seed 20261210401 met it as player 3's menu
+// step sent a write in that window (its LINT in ApplyPoke); this sets the window's write at once, every run.
+void TestPokeAtHandOver(const RoleChange &change) {
+    COOP_TEST_SWITCH(int, player, TestEnvPlayer("DC_COOP_TEST_POKE_AT_HANDOVER", 0)); // (at this run's seats)
+
+    if (player <= 0 || change.to != player || !g_local.live || g_local.owner != player || UserStatus == nullptr) {
+        return;
+    }
+    NetCommand command;
+
+    command.kind = kCmdPoke;
+    command.b = 0;
+    command.c = StatusWords()[0];
+    std::fprintf(stderr, "coop-localmenu: test: player %d's menu write as the game passes to it (%s)\n", player, change.why);
+    ApplyPoke(player, command, NetplayLinkTick());
+}
+COOP_ROLE_MOVER(test_handover_poke, TestPokeAtHandOver);
+COOP_CONST(coop_role_mover_test_handover_poke, "the roles' mover's registration (code, not game state)");

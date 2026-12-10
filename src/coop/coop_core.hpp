@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 #include "character.hpp"
 #include "collision.hpp"
@@ -376,6 +377,23 @@ public:
 private:
     Partner *body_;
     Combat  *combat_;
+};
+
+// coop-scopecrash2 (v0.4 soak 12-10, seed 20261210401: the scope LINT's "resident's body read in its own scope" in ApplyPoke on player 3's
+// copy as player 1 left): player p's body scope, opened only where p's slot holds a body on this copy: never for the player whose slot
+// holds none (ResidentSlotPlayer: the game's player, its member the globals'), nor for a number that names no player. A command's sender
+// or a menu's owner taken as "any player but 1, a body" read the game's own player's slot once player 1 left: since coop-walkinred a copy
+// whose player 1 closes plays on as its own player, the game's player. Players 1-6 alike. The way to open a player's body scope by its
+// number: sixlint's body_by_number (BodyScope on BodySlotOf / PlayerSlot / .slot() / p - 1) only goes down. True while open.
+class PlayerBodyScope {
+public:
+    explicit PlayerBodyScope(int player);
+    explicit operator bool() const {
+        return open_.has_value();
+    }
+
+private:
+    std::optional<BodyScope> open_;
 };
 
 bool Enabled();

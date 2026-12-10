@@ -190,6 +190,13 @@ int ResidentSlotPlayer() {
     return ResidentPlayer();
 }
 
+// coop-scopecrash2: DC_COOP_MUTATE=sender_resident_body (twin): any player 2-6's slot opened, the game's player's too, as before.
+PlayerBodyScope::PlayerBodyScope(int player) {
+    if (player >= 1 && player <= kMaxPlayers && (player != ResidentSlotPlayer() || (player >= 2 && Mutated("sender_resident_body")))) {
+        open_.emplace(BodySlotOf(player));
+    }
+}
+
 bool PlaysAsBody(coop::MaybePlayer player) {
     return player.has() && player != coop::Resident() && PlayerBodyPlays(player);
 }

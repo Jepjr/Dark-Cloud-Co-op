@@ -234,10 +234,13 @@ void LockPlayer(bool lock) {
 // trade3: whether a player is in an action (his: the game's BtActStatus; hers: her swing, charge or throw), and whether the swap
 // question therefore leaves them unheld (see StepPrompt). Reads the simulation only, every copy alike.
 bool SwapInAction(int port) {
-    if (port == 0) {
+    // (coop-six6: players 2-6's own bodies. coop-scopecrash2: the game's player's the game's BtActStatus, whoever it is: player 1 together,
+    // its own player on a copy whose player 1 left, a group's leader apart; port 0 was the globals and any other port a body)
+    PlayerBodyScope body(port + 1);
+
+    if (!body) {
         return BtActStatus.action_on != 0;
     }
-    BodyScope body(BodySlotOf(port + 1)); // (coop-six6: players 3-6's own bodies; the partner's as before)
 
     return CurBody().attacking || CurCombat().charging || BodyAct().action_on == 2 || BodyAct().action_on == 3; // (root1 step 9: its throw, drink)
 }
