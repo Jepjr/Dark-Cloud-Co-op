@@ -12425,6 +12425,14 @@ static bool WalkerOwnRoomEvent() {
     return anyones;
 }
 
+// coop-closetcam (Jep's 12-10 playtest, split screen: "P1s camera overtakes P2s when P1 opens the closet door in the mayors house"): a room
+// event that is its starter's own (WalkerOwnRoomEvent: player 1's, or the group's walker's, at a point anyone may start; or players 2-6's
+// own, the live talker's), drawn out of sight on every other copy, each of them on its own camera. The split screen's story scene key
+// (CoopWorldsStorySceneKey) counted it a scene every split player's game plays and showed the opener's view across the window.
+bool CoopTownOwnRoomEventRuns() {
+    return WalkerOwnRoomEvent() || CoopTownHerRoomEventOn();
+}
+
 // coop-openertext: once a drawn frame (the fade's draw), player 1's own room event's frames drawn out of sight and in sight on this copy, said
 // as it ends (the row's line).
 static void WalkerOwnRoomEventCount(bool hidden) {

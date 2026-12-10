@@ -19804,9 +19804,12 @@ unsigned CoopWorldsStorySceneKey() {
     // coop-walkinnojoin (Jep 12-09: no join unless the players are together): a copy apart is in no lockstep group, so it shares no
     // scene; its group read 0, as player 1's group does, so two copies apart, each in a scene of their own (any two houses, two floors
     // of one dungeon), had one key. DC_WORLDS_MUTATE=apart_scene_key (twin): an apart copy keyed as before.
+    // coop-closetcam (Jep 12-10: P1's closet showed across the window over player 2's pane): a room event that is one player's own is no
+    // story scene (CoopTownOwnRoomEventRuns: its starter's alone, every other copy on its own camera). DC_WORLDS_MUTATE=own_room_event_scene
+    // (twin): keyed as a scene, as before.
     const bool together = NetplayLinkUp() && !CoopWorldsApart();
     const unsigned kind = !together && !Mutated("apart_scene_key") ? 0u
-                          : SceneIndoors()                          ? 1u
+                          : SceneIndoors()                          ? (CoopTownOwnRoomEventRuns() && !Mutated("own_room_event_scene") ? 0u : 1u)
                           : SceneOutdoors()                         ? 2u
                           : DungeonStoryScene()                     ? 3u
                                                                     : 0u;

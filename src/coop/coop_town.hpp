@@ -188,6 +188,8 @@ void        CoopTownHerTalkStepOut();
 int         CoopTownTestTalkShop(int result); // coop-p1parts: test hook DC_COOP_TEST_HERTALK_SHOP
 void        CoopTownHerTalkEnd(int result, int event_no);
 bool CoopTownHerRoomEventOn();
+// coop-closetcam: a room event one player started that is that player's own (drawn out of sight on every other copy): no story scene
+bool CoopTownOwnRoomEventRuns();
 // coop-closetglow: the room's key mode for this step (edit_in.cpp's EditInLoop): retail's lock while a message is up or the bag
 // overflows, but not on the room's walk for a message that is player 2's.
 int CoopTownRoomKeyMode(bool message, bool overflow);
