@@ -257,7 +257,9 @@ static std::uint32_t BagSum(int p) {
     sum.Bytes(bytes.data(), bytes.size());
     return sum.value;
 }
-COOP_SHARED_SUM(g_bags, BagSum, COOP_IMAGE_ONLY, "InventoryRead puts every joiner's bag from the resync's state (InventoryWrite)");
+// Carried whole by a resync, a checkpoint and a start: InventoryRead puts player 2's bag alone, so after a resync players 3-6's bags on every
+// copy but the host's were still the ones from before it (the host's loaded save's never came). DC_COOP_MUTATE=not_carried=g_bags (twin).
+COOP_SHARED_SUM(g_bags, BagSum, COOP_IMAGE_ONLY, carried);
 
 // Player p+1's bag (p 1 up) as the checksum reads it, when its copy plays in the lockstep (the copy set at this tick, every copy's alike).
 void MoreBagBytes(coop::PlayerNum player, std::vector<unsigned char> &bytes) {
