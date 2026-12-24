@@ -363,6 +363,9 @@ bool ItemsReceive(int from, const void *data, int size) {
     if (msg.list < 0 || msg.list > kPurses || msg.words < 0 || msg.words > kWords || msg.uid == 0) {
         return true;
     }
+    if (msg.kind == kTold && msg.gone == 0 && !RecordFits(msg.list, msg.record, (std::size_t) msg.words)) {
+        return true; // (coop-netleft: neither known here nor told on)
+    }
     const std::uint8_t         theirs = (std::uint8_t) (1u << (from - 1));
     std::vector<std::uint32_t> record(msg.record, msg.record + msg.words);
 

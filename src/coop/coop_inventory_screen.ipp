@@ -16,6 +16,9 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
         return;
     }
 
+    if (const std::int16_t sent = (std::int16_t) command.b; !ItemRecordFits(RecordKind::Item, &sent, sizeof sent, "a sent item")) { // coop-netleft
+        return;
+    }
     const int  item = command.b;
     const int  volume = (s16) (command.c & 0xFFFF);
     const int  slot = (int) (command.c >> 16) - 1;

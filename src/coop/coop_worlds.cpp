@@ -467,6 +467,9 @@ bool ProgressFits(const std::int32_t w[5]) {
             break;
         case kWhatGive:
             read.within(d, 1, coop::kMaxPlayers, "sender");
+            if (const std::int16_t item = (std::int16_t) b; read.fits(item == b, "item", b)) { // coop-netleft
+                return coop::ItemRecordFits(coop::RecordKind::Item, &item, sizeof item, "an item from apart");
+            }
             break;
         case kWhatFloorKeep: // coop-joinmap
             read.index(a >> 16, 7, "dungeon");
@@ -480,6 +483,7 @@ bool ProgressFits(const std::int32_t w[5]) {
             read.fits(d != 1 || b != 1 || (a >= 0 && c >= 0), "member traded", a < 0 ? a : c);
             break;
         default:
+            read.within(w[0], 0, kWhatFloorKeep, "kind"); // (coop-netleft: the last one; 0 carries nothing)
             break;
     }
     return read.ok();
@@ -502,9 +506,38 @@ Progress ProgressRead(const void *data) {
 }
 
 // A presence as it came: its places are numbers, its members the game's six (or none).
+// coop-netleft: and its own words what a copy says of itself, else none of it is taken (kind 0). Only its members and numbers were looked at: one of
+// random words was player 2's place (mode -1270788785) under a sequence number no honest presence of theirs reached again, so each was dropped as an
+// old one, and player 2's copy, out to catch up after a desync, was never seen to be back: it played apart to the end.
 Message MessageRead(const void *data, std::size_t size) {
     Message message{};
     std::memcpy(&message, data, std::min(sizeof message, size));
+    if (message.kind == kPresence) {
+        coop::WireReader read("a presence", data, size);
+
+        for (const std::int32_t m : {message.mode, message.heard_mode}) {
+            read.within(m, -1, 63, "mode");
+        }
+        for (const std::int32_t m : {message.map, message.heard_map}) {
+            read.within(m, -1, 999, "map");
+        }
+        for (const std::int32_t f : {message.floor, message.heard_floor}) {
+            read.within(f, -2, 9000, "floor"); // (a building's number: InteriorId)
+        }
+        for (const std::int32_t h : {message.half, message.heard_half}) {
+            read.within(h, 0, 1, "half");
+        }
+        for (const std::uint32_t yes : {message.heard, message.floor_rand_set, message.floor_hold}) {
+            read.within(yes, 0, 1, "yes or no");
+        }
+        read.within(message.ready, 0, 2, "ready word");
+        read.within(message.has_pos, 0, 2, "place's kind");
+        read.within(message.busy, 0, 4, "busy word");
+        read.within(message.walk_role, 0, 2, "walk-in's part");
+        if (!read.ok()) {
+            return Message{};
+        }
+    }
     const auto member = [](auto &m, int none) { m = m >= none && m <= 5 ? m : static_cast<std::remove_reference_t<decltype(m)>>(-1); };
 
     if (!std::isfinite(message.pos[0]) || !std::isfinite(message.pos[1]) || !std::isfinite(message.pos[2]) || !std::isfinite(message.yaw)) {
@@ -7883,6 +7916,28 @@ void SendTo(int player) {
 
 // coop-six wave 4 (4g, the rejoin): the host linked: each player apart from its group, its characters now as its copy last said (its presence's
 // word), for its rejoin (StarBackNow).
+// coop-netleft: such a word as it came (kind 0: not taken). As a presence's, one of random words outranked every honest one after it by its sequence
+// number: the player's copy never heard the others' characters again, and so accepted no meeting.
+static NowMsg NowRead(const void *data) {
+    NowMsg msg;
+
+    std::memcpy(&msg, data, sizeof msg);
+    if (msg.kind == kCharaNow) {
+        coop::WireReader read("a word of the characters", data, sizeof msg);
+
+        read.within(msg.chara, -1, 5, "member");
+        read.index(msg.changed, 1u << 6, "changed members");
+        read.within(msg.loaded, 0, 1, "yes or no");
+        for (const Now &now : msg.now) {
+            read.within(now.hp, -999, 9999, "life");
+            read.fits(now.water_now >= -999.0f && now.water_now <= 9999.0f, "water", (long long) (std::isfinite(now.water_now) ? now.water_now : -1.0f));
+            read.fits(std::isfinite(now.thirst_damage), "thirst", 0);
+        }
+        msg.kind = read.ok() ? msg.kind : 0;
+    }
+    return msg;
+}
+
 NowMsg g_star_now[coop::kMaxPlayers] = {};
 COOP_LOCAL(g_star_now, "the zones' link: each player's characters as its copy last said (heard by this copy)");
 bool   g_star_now_set[coop::kMaxPlayers] = {};
@@ -7909,10 +7964,7 @@ bool StarTakeRaw(int player, const void *data, int size) {
     if (size != (int) sizeof(NowMsg)) {
         return false;
     }
-    NowMsg msg;
-
-    std::memcpy(&msg, data, sizeof msg);
-    return StarTake(player, msg);
+    return StarTake(player, NowRead(data));
 }
 
 void Pack(int c, int part, const Now &now, std::int32_t delta[5]);
@@ -7965,9 +8017,8 @@ bool Receive(PeerIx px, const void *data, int size) {
         return false;
     }
 
-    NowMsg msg;
+    const NowMsg msg = NowRead(data);
 
-    std::memcpy(&msg, data, sizeof msg);
     // coop-six wave 4 (4g): the host linked, its pair partner apart from its group; (the host-less group H3): its leader, the host apart.
     // R3 S9a: by its sender (the link's own peer; a star joiner's come by CoopWorldsStarReceive), not its word's role (every joiner says 2).
     if (StarTake(Sender(px), msg)) {

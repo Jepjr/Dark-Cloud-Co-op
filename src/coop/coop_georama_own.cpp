@@ -41,6 +41,7 @@
 #include "editloop.hpp"
 #include "editmapscript.hpp"
 #include "editmenu.hpp"
+#include "coop/wire_reader.hpp"
 #include "menuitemstep.hpp" // coop-016: the bag's melt timer (CoopGeoramaPartsMenuOpen)
 #include "dun/gameloop.hpp"  // coop-016: ItemVolumeStep
 #include "editloop3.hpp"
@@ -1969,6 +1970,16 @@ static int GamePadMenuThreshold() {
 }
 
 static void ApplyPartsMenuClose(int player, const NetCommand &command, std::int64_t tick) {
+    // coop-netleft: a part to place is one of the board's 24 (or none): the game reads any other through nothing as it draws the cursor.
+    coop::WireReader read("a parts menu's close", &command, sizeof command);
+
+    read.within((int) (std::int8_t) command.a, EDIT_MENU_MODE_CLOSED, EDIT_MENU_MODE_EVENT, "mode");
+    if ((std::int8_t) command.a == EDIT_MENU_MODE_PLACE) {
+        read.within((int) command.b - 1, -1, 23, "part");
+    }
+    if (!read.ok()) {
+        return;
+    }
     if (player == coop::ResidentPlayer()) {
         // coop-p1parts: his (coop-sixfold: the game's player's, its editor the globals): what it handed back on this copy too; retail's close runs in the town's step.
         if ((g_own.swapped ? g_own.town_mode : (int) GameMode) != ED_MODE_GEORAMA_MENU) {

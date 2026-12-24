@@ -72,6 +72,7 @@ struct Held {
 const Held  &Lists();
 CUserStatus *Party();
 int          ListWords(int list);
+bool         RecordFits(int list, const std::uint32_t *record, std::size_t words); // coop-netleft: a told thing's record, for that list
 int          Room(const CUserStatus *party, int list); // the places a thing may be put in
 bool         Read(const CUserStatus *party, int list, int i, std::uint32_t *out); // the thing in a place and its record; false: an empty place
 void         Look(const CUserStatus *party);

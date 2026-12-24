@@ -5,6 +5,7 @@
 #include "coop/coop_townmenu.hpp" // coop-stage4: CoopTownMenuRunsLocalHere
 #include "coop/coop_inventory.hpp"
 #include "coop/coop_interact.hpp" // coop-oilvisit: UraVisitEnds
+#include "coop/coop_items.hpp" // coop-netleft: ItemRecordFits
 #include "coop/coop_actor.hpp" // coop-eventslots: kMaxPlayers
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_worlds.hpp" // coop-dungeonp2

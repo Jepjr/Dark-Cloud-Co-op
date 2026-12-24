@@ -494,6 +494,33 @@ bool FrameFits(const CatchRef &cx, std::uint32_t frame, coop::MaybePlayer from) 
     return (std::int64_t) frame + kRing / 2 >= g_link.tick;
 }
 
+// coop-netleft: a tick packet as a whole, by its own words alone (so on the reader's thread too), before anything of it is used or passed on.
+// Every sender fills its pads one way: entry i is the frame newest - i, or none. Each pad was judged by itself (FrameFits), so a message of random
+// words with one frame a few seconds ahead left a pad in that frame's slot; the copy that came to the frame before the sender's own pad did played
+// it (Start, Select, L3 and R3 at once: the debug picker, open on that copy alone), OUT OF SYNC. Its newest pad lies at most a ring past the tick
+// it was sent at (the input delay), its set of copies and its trips in what they count.
+bool TickFits(const Packet &packet) {
+    coop::WireReader read("a tick packet", &packet, sizeof packet);
+    std::int64_t     newest = -1;
+
+    read.within(packet.player, 1, coop::kMaxPlayers, "player");
+    for (int i = 0; i < kResend; i++) {
+        if (packet.entries[i].frame == kNone) {
+            continue;
+        }
+        const std::int64_t top = (std::int64_t) packet.entries[i].frame + i;
+
+        read.fits(newest < 0 || top == newest, "pad's tick", packet.entries[i].frame);
+        newest = top;
+    }
+    read.fits(newest < 0 || packet.send_tick == kNone || newest - (std::int64_t) packet.send_tick <= kRing, "newest pad's tick", newest);
+    read.index(packet.link_copies, 1u << coop::kMaxPlayers, "copies");
+    for (const std::int8_t trip : packet.trip) {
+        read.within(trip, 0, kSlackNone, "trip");
+    }
+    return read.ok();
+}
+
 // A joiner: another joiner's tick packet, relayed by the host, fills that player's ring (true); false for one that is not.
 bool RelayedReceive(const CatchRef &cx, PeerIx px, const Packet &packet) {
     const int p = (int) packet.player;
@@ -640,6 +667,21 @@ RelayPlan RelayPlanNow() {
     return plan;
 }
 
+// coop-netleft test hook (DC_NETPLAY_TEST_FAR_PAD=P:N): the host's reader hears player P's Nth tick packet in a group without the host with one pad's
+// tick wrong, a million ahead (once).
+void TestFarPad(const RelayPlan &plan, Packet &packet, coop::PlayerNum said_by) {
+    static const char *const                    spec = TestEnv("DC_NETPLAY_TEST_FAR_PAD");
+    static const int                            who = spec != nullptr ? std::atoi(spec) : 0;
+    static const int                            nth = spec != nullptr && std::strchr(spec, ':') != nullptr ? std::atoi(std::strchr(spec, ':') + 1) : 0;
+    COOP_LOCAL_FN(test) static std::atomic<int> heard{0};
+
+    if (nth <= 0 || (int) packet.player != who || (plan.hostless & CopyBit(said_by)) == 0 || heard.load() >= nth || ++heard != nth) {
+        return;
+    }
+    packet.entries[1].frame = packet.entries[0].frame + 1000000;
+    std::fprintf(stderr, "netplay: test: player %d's tick packet heard with a pad for tick %lld\n", (int) packet.player, (long long) packet.entries[1].frame);
+}
+
 // The relay of one tick packet from peer from_peer by plan: false when the plan does not take it as a joiner's own (not relayed).
 // On the socket reader's thread (or the game thread under the twin): it reads the plan and sends, nothing else.
 bool RelayBy(const RelayPlan &plan, Packet packet, int from_peer) {
@@ -647,6 +689,10 @@ bool RelayBy(const RelayPlan &plan, Packet packet, int from_peer) {
 
     if (!plan.on || from_peer < 0 || from_peer >= kNetSocketPeers || !said_by.joiner() || plan.peer_player[from_peer] != said_by ||
         !plan.peer_linked[from_peer] || packet.session != plan.peer_session[from_peer] || plan.peer_of[said_by.get().slot()] != from_peer) {
+        return false;
+    }
+    TestFarPad(plan, packet, said_by.get());
+    if (!TickFits(packet)) {
         return false;
     }
     HoldFilterBy(plan.holds, packet); // (as ReceivePass filters it for the lockstep: a held player's pads of its hold go on as none)
@@ -1471,6 +1517,9 @@ void StartHold(const CatchRef &cx, PeerIx px, std::int64_t tick) {
 namespace {
 
 void ReceiveTick(const CatchRef &cx, PeerIx px, const Packet &packet) {
+    if (!TickFits(packet)) {
+        return;
+    }
     if (SeatsReceive(packet)) { // coop-six wave 2b (tests): a test seat's pads
         return;
     }

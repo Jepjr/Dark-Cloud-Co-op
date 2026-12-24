@@ -35,6 +35,28 @@
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/netplay_socket.hpp"
+#include "coop/wire_reader.hpp"
+
+bool coop::ItemRecordFits(RecordKind kind, const void *record, std::size_t size, const char *what) {
+    WireReader read(what, record, size);
+    const auto of = [&read](int item, int wanted, const char *name) { // (wanted -1: any kind)
+        const COM_ITEM_INFO *info = GetCommonItemInfo(item);
+
+        read.fits(item <= 0 || (info != nullptr && (wanted < 0 || info->kind == wanted)), name, item);
+    };
+
+    if (kind != RecordKind::Weapon) {
+        of(read.take<std::int16_t>("item"), kind == RecordKind::Item ? ITEMKIND_ITEM : ITEMKIND_ATTACH, "item");
+        return read.ok();
+    }
+    const auto weapon = read.take<WEAPON_HAVE>("weapon");
+
+    of(weapon.item_no, ITEMKIND_WEAPON, "weapon");
+    for (const ATTACH_LIST &set : weapon.attach) {
+        of(set.item_no, -1, "attachment");
+    }
+    return read.ok();
+}
 
 namespace coop::items {
 
@@ -72,6 +94,13 @@ int ListWords(int list) {
         return 1; // (an item and its uses)
     }
     return IsTown(list) ? (int) sizeof(SV_GRD_PART) / 4 : list == 0 ? (int) sizeof(DNG_CONSUMABLE) / 4 : list == kEquipped ? 2 : (int) sizeof(WEAPON_HAVE) / 4;
+}
+
+bool RecordFits(int list, const std::uint32_t *record, std::size_t words) {
+    if (IsTown(list) || list == kEquipped || list == kPurses) { // (no item: the town's own part lookup, an id, a sum)
+        return true;
+    }
+    return ItemRecordFits(list >= kBags ? RecordKind::Item : list == 0 ? RecordKind::Attachment : RecordKind::Weapon, record, words * 4, "a told item");
 }
 
 // v04 itemsbyid: a bag's (its size), the ring's (coop-worldkeys: only while the ring is on), the rest the list's own
@@ -399,7 +428,7 @@ static void Put(int player, const Staged &staged, std::int64_t tick) {
     Staged        s = staged;
 
     std::memcpy(&uid, s.words, sizeof uid);
-    if (party == nullptr || s.list < 0 || s.list > kPurses || uid == 0) {
+    if (party == nullptr || s.list < 0 || s.list > kPurses || uid == 0 || (s.gone == 0 && !RecordFits(s.list, s.words + 2, kWords))) {
         return;
     }
     if (s.list == kPurses) { // v04 itemsbyid: a change to a purse, once

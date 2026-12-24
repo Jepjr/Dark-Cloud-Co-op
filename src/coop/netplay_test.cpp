@@ -646,6 +646,7 @@ void PoisonAt(std::int64_t tick) {
 
 // coop-localmenu test hook (DC_NETPLAY_TEST_COMMAND=P:K[,P:K...], both copies): at link tick K, player P's copy queues a test
 // command (a = P, c = K); every copy logs it as it applies it ("netplay: command 1 ... from player P applied at tick T").
+// coop-netleft: P:K:KIND:A:B:C queues that command instead, its words as given (one no copy of ours would make).
 // coop-question418: K = take: the host (P 1) queues it on its state set's take's tick (c = that tick), so a player of its group
 // can time a press after the take by its own log ('@event ...command 1 (a 1 ...'), whatever the load: the take waits for
 // its preparation in wall time, so no link tick or frame count puts a press after it (DCO-418's test, red 2 of 2 on a loaded PC-02).
@@ -692,6 +693,9 @@ void TestCommands(PeerIx px, std::int64_t tick) {
             command.kind = kCmdTest;
             command.a = (std::uint8_t) player;
             command.c = (std::uint32_t) tick;
+            if (int kind = 0, a = 0, b = 0, words = 0; std::sscanf(at, "%*d:%*d:%d:%d:%d:%d", &kind, &a, &b, &words) == 4) {
+                command = NetCommand{(std::uint8_t) kind, (std::uint8_t) a, (std::uint16_t) b, (std::uint32_t) words};
+            }
             std::fprintf(stderr, "netplay: test: player %d queues a test command at tick %lld\n", player, (long long) tick);
             NetplayQueueCommand(command);
         }

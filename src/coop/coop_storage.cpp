@@ -37,6 +37,7 @@
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_core.hpp"
 #include "coop/coop_fullmenu.hpp"
+#include "coop/coop_items.hpp" // coop-netleft: ItemRecordFits
 #include "coop/coop_townmenu.hpp"
 #include "coop/coop_worlds.hpp" // (CoopWorldsBagDump: the tests' storage lines)
 #include "coop/netplay.hpp"
@@ -74,6 +75,12 @@ int PageCount(int page) {
 
 int RecordSize(int page) {
     return page == kPageItem ? 4 : page == kPageWeapon ? (int) sizeof(WEAPON_HAVE) : (int) sizeof(ATTACH_LIST);
+}
+
+// coop-netleft: a record from another copy is of an item the game has, of its page's kind.
+bool RecordFits(int page, const void *data) {
+    return ItemRecordFits(page == kPageItem ? RecordKind::Item : page == kPageWeapon ? RecordKind::Weapon : RecordKind::Attachment, data, (std::size_t) RecordSize(page),
+                          "a storage record");
 }
 
 const char *PageName(int page) {
@@ -181,7 +188,7 @@ void Landed(int player, bool granted, int page, int slot, int purpose, const voi
 int ApplyPut(int player, int page, int slot, const void *data, const char *how) {
     CStockItem *board = Board();
 
-    if (board == nullptr || page < 0 || page > 2) {
+    if (board == nullptr || page < 0 || page > 2 || !RecordFits(page, data)) {
         return -1;
     }
     // (a cell taken by the time the put lands: the page's first free one, nobody told.
@@ -214,7 +221,7 @@ bool ApplyClaim(int player, int page, int slot, int expected, int purpose, const
     CStockItem *board = Board();
     char        line[256];
 
-    if (board == nullptr || page < 0 || page > 2 || slot < 0 || slot >= PageCount(page)) {
+    if (board == nullptr || page < 0 || page > 2 || slot < 0 || slot >= PageCount(page) || (swap != nullptr && !RecordFits(page, swap))) {
         return false;
     }
     const int now = CellItem(board, page, slot);
@@ -587,7 +594,7 @@ StorageMsg Answer(const StorageMsg &ask, const char *how) {
 }
 
 // The asker: the host's answer lands.
-void AnswerLands(const StorageMsg &answer) {
+void AnswerLands(StorageMsg answer) {
     auto it = g_asks.find(answer.id);
 
     if (it == g_asks.end() || (it->second.msg.run != answer.run && !Mutated("storage_old_answers"))) {
@@ -595,6 +602,9 @@ void AnswerLands(const StorageMsg &answer) {
     }
     const StorageMsg ask = it->second.msg;
 
+    if (answer.len > 0 && !RecordFits(ask.page, answer.bytes)) { // (coop-netleft: what the host hands back goes into a hand or a bag here)
+        answer.result = kRefused;
+    }
     g_asks.erase(it);
     const int player = (int) answer.to;
 

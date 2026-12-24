@@ -29,6 +29,10 @@ std::vector<unsigned char> ItemsBytes(); // with the load a joining player start
 void ItemsTake(const unsigned char *data, std::size_t size);
 void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's J: the host's ids with its town's list; what this copy knows kept
 bool ItemsReceive(int from, const void *data, int size);
+// coop-netleft: whether a record another copy sent (a bag's or ring's item, an attachment, a weapon with what is set in it) is of an item the
+// game has, of the kind that list holds, or empty. False: said as refused; the game's menus look such a number up and read through nothing.
+enum class RecordKind { Item, Attachment, Weapon };
+bool ItemRecordFits(RecordKind kind, const void *record, std::size_t size, const char *what);
 void ItemsSay(long long tick); // pt0305: at a desync, the ids' state (world, chain, gone, each list's ids) on stderr
 
 } // namespace coop
