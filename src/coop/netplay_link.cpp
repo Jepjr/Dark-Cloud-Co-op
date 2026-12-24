@@ -1975,7 +1975,10 @@ void HelloTripTake(PeerIx px) {
         // every star join of the town's merges crawled): a Hello waits unread while its copy's game thread is held (a load), on either end, and
         // that wait counted as trip. A held read only adds to a trip, so the least of its last few is the link's: the Hellos go every 500 ms,
         // the last ~3 s. DC_NETPLAY_MUTATE=hello_trip_last (twin): the last one, as before.
-        if (trip >= 0.0 && trip < 10000.0) {
+        // (a test's, DC_NETPLAY_TEST_HELLO_TRIP_UNKNOWN=P: player P's trip is not read from its Hellos here, as when it linked on its first ones)
+        static const int untold = TestEnvInt("DC_NETPLAY_TEST_HELLO_TRIP_UNKNOWN", 0);
+
+        if (trip >= 0.0 && trip < 10000.0 && (int) hello.player != untold) {
             Peer &peer = LinkPeer(px);
 
             peer.hello_trips[peer.hello_trip_next] = trip;

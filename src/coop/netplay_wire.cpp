@@ -284,8 +284,12 @@ double PeerRttMs(const Peer &peer) {
 }
 
 // coop-six wave 3 (T11): the host: the slowest round trip of the joiners in the lockstep but peer `but` (-1: every one); -1: none measured.
+// One not known yet counts as the slowest known, `but`'s own too, as at the link's start (StarStartDelay's rule): said as 0, the joiner read a path
+// of its own leg alone and lowered its delay a quarter second in, below what the other's buttons need.
+// DC_NETPLAY_MUTATE=unknown_trip_none (twin): no trip, as before.
 double StarSlowestRtt(int but) {
     double slowest = -1.0;
+    bool   unknown = false;
 
     for (const coop::PlayerNum p : coop::Joiners()) {
         if (!(g_link.player.host())) {
@@ -295,7 +299,11 @@ double StarSlowestRtt(int but) {
 
         if (k >= 0 && k != but && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
             slowest = std::max(slowest, PeerRttMs(g_link.peers[k]));
+            unknown |= PeerRttMs(g_link.peers[k]) < 0.0;
         }
+    }
+    if (unknown && but >= 0 && !NetplayMutated("unknown_trip_none")) {
+        slowest = std::max(slowest, PeerRttMs(g_link.peers[but]));
     }
     return slowest;
 }
@@ -1504,9 +1512,18 @@ void StartHold(const CatchRef &cx, PeerIx px, std::int64_t tick) {
     }
     const auto began = std::chrono::steady_clock::now();
     const auto until = began + std::chrono::milliseconds(g_link.start_hold_ms);
+    auto       sent = began;
 
     while (std::chrono::steady_clock::now() < until && g_link.up) {
         Receive(cx, px);
+        // coop-redsB (a 100 ms star of three, 12-20 and 12-21: player 2 waited 102 ms for player 3's buttons at tick 15): the start set goes beside the
+        // link Hello, and a copy that reads both at once is still listening at the first, so it drops the second (Listen: "the host's start set
+        // came before this copy linked"). The next went only once this hold was over, so that copy began tick 0 half a round trip late. It goes on
+        // through the hold now, every 5 ms. DC_NETPLAY_MUTATE=start_set_once (twin): once, as before.
+        if (const auto now = std::chrono::steady_clock::now(); now - sent >= std::chrono::milliseconds(5) && !NetplayMutated("start_set_once")) {
+            sent = now;
+            Send(cx, px);
+        }
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
     std::fprintf(stderr, "netplay: tick 0 held %.0f ms after the start set (half the round trip)\n",
@@ -2519,6 +2536,15 @@ void ReceivePass(const CatchRef &own, PeerIx px, std::chrono::steady_clock::time
             // coop-natsplitflake: which of its messages said so, once per session of its, for the logs.
             COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
+            if (Packet early; magic == kMagic && got == (int) sizeof early) { // (coop-redsB: StartHold)
+                COOP_LOCAL_FN(log) static std::uint32_t told = 0;
+
+                std::memcpy(&early, buffer, sizeof early);
+                if (early.link_copies != 0 && told != session) {
+                    told = session;
+                    std::fprintf(stderr, "netplay: the host's start set came before this copy linked: dropped (copies %02x) [t %lld]\n", (unsigned) early.link_copies, LogMs());
+                }
+            }
             if (said != session) {
                 said = session;
                 std::fprintf(stderr, "netplay: the other copy's link traffic heard while listening (magic %08x, %d bytes, session %08x)\n",

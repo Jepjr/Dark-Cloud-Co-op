@@ -761,7 +761,12 @@ void NetplayTick() {
     {
         CostScope sent{g_costs.send_ms}; // coop-ws5left
         CatchSend(RootCatch(), RootPeer()); // the last blob, until the joiner holds it
-        Send(RootCatch(), RootPeer());
+        // (coop-redsB test hook DC_NETPLAY_TEST_START_SET_LOST=1: the host's first packet of tick 0 never sent, as one dropped by a copy still linking)
+        if (static const bool lost = TestEnvOn("DC_NETPLAY_TEST_START_SET_LOST"); lost && tick == 0 && g_link.start_hold_ms > 0) {
+            std::fprintf(stderr, "netplay: test: the start set's first packet is lost\n");
+        } else {
+            Send(RootCatch(), RootPeer());
+        }
         StartHold(RootCatch(), RootPeer(), tick); // coop-v04-firsttick
         // coop-joinpads (12-03): a joiner plays the group's pads from its J on, some as old as the input delay and older than a packet's newest
         // kResend on a slow link: they went only once someone waited, so it stood 1.2 s at J and the group then stood for it. While its own pads
