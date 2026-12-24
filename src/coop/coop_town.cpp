@@ -16837,7 +16837,15 @@ void CoopTownSyncApply() {
     // Only a file that showed her, with co-op on: a single-player town file (town-single, co-op off) carries her place too
     // (the take loads her, unshown), and loading her there drew her in a game with none (f-interp-parts, d-solo-town: saved
     // DIFFERENT, train 52 45d20b26).
-    g_join_place = hers.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !Mutated("join_place_late");
+    // coop-redsB (test_apart's host outage of three, OUT OF SYNC on g_stands[1] 1 run in 4, 12-08 and 12-21): a partner out of the group at the
+    // take (gone) has its body in the set, but no copy of the group has it loaded: they all load it at its own return's tick, at its stand, which
+    // that load spends. Player 3 back just before player 2 kept the set's place for that load, and player 2's stand stayed set on player 3's copy
+    // alone. Loaded here as the group's copies load it. (This copy's own player is out at its own take, always: its place is the set's.)
+    // DC_COOP_MUTATE=join_place_of_gone (twin): kept, as before.
+    const coop::MaybePlayer pair_player = coop::BodyPlayerNo(); // (the pair scope above)
+    const bool              pair_gone = !NetplayStateFileApplying() && pair_player != coop::LinkPlayer() && (g_town_sync.gone & 1u << pair_slot) != 0 &&
+                           !Mutated("join_place_of_gone");
+    g_join_place = hers.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !pair_gone && !Mutated("join_place_late");
     g_join_place_slot = coop::CurSlot();
     g_join_yaw = hers.yaw;
     // coop-train52 (p-p2-absent-town: a host alone loads town-both, saved with her shown and counted): an online copy with no
