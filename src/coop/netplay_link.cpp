@@ -26,6 +26,23 @@ void CloseGroupOver(const CatchRef &cx, PeerIx px, const char *why, bool forget)
     Close(cx, px, why, how);
 }
 
+// coop-leaveheld test hook (DC_NETPLAY_TEST_SLOW_EXIT_MS=N): a closing copy holds its Leave back N ms, once, as a loaded PC's teardown did before
+// coop-leavefirst (PC-02's landing: over 750 ms, so the other copies held this one, or went apart from it, before its Leave came). Silent whole: the
+// network threads, which that teardown had joined, still run here, and their words kept it from being held. (coop-redsB, the 12-21 landing: also
+// where a stop ends a wait of the link, QaStopInWait, which says the Leave there and then, before the exit.)
+// DC_NETPLAY_TEST_EXIT_HEARD_MS=N (20 without it): the network back that long before the Leave, so its beats (one each 20 ms) come first.
+void ExitSlowTest() {
+    COOP_LOCAL_FN(test) static bool done = false;
+
+    if (const int slow = TestEnvInt("DC_NETPLAY_TEST_SLOW_EXIT_MS", 0); slow > 0 && !done) {
+        done = true;
+        std::fprintf(stderr, "netplay: test: this copy's exit waits %d ms before its Leave\n", slow);
+        std::fflush(stderr);
+        NetSocketBlackout(slow);
+        std::this_thread::sleep_for(std::chrono::milliseconds(slow + std::max(TestEnvInt("DC_NETPLAY_TEST_EXIT_HEARD_MS", 20), 1))); // (past the blackout's end)
+    }
+}
+
 // coop-leavefirst (the 3-copy close row red 1 run in 3 on PC-02, coop-p3close: player 1's exit joined netplay's threads, flushed the
 // partner log and pinned the GL driver, ~900 ms, before this said its Leave; his joiners went apart from his silence at 750 ms first):
 // a closing copy's words, its Leave and its worlds "closed its game", said first, as the game's loop ends (NetplayStopThreads, before
@@ -39,13 +56,7 @@ void NetplayExitSay() {
         return;
     }
     done = true;
-    // coop-leaveheld test hook (DC_NETPLAY_TEST_SLOW_EXIT_MS=N): the exit holds its Leave back N ms, as a loaded PC's teardown did before
-    // coop-leavefirst (PC-02's landing: over 750 ms, so the other copies held this one, or went apart from it, before its Leave came).
-    if (const int slow = TestEnvInt("DC_NETPLAY_TEST_SLOW_EXIT_MS", 0); slow > 0) {
-        std::fprintf(stderr, "netplay: test: this copy's exit waits %d ms before its Leave\n", slow);
-        std::fflush(stderr);
-        std::this_thread::sleep_for(std::chrono::milliseconds(slow));
-    }
+    ExitSlowTest();
     NetplayExitSaySends();
     SayLeaving(RootPeer()); // (the exit's: no scope is open)
     // coop-v04-answered: the Leave answered before the copy goes (it went 3 times blind): at most 1 s, 0.2 s at a test's --frames end
@@ -219,6 +230,9 @@ static bool JoinerForgetsGoneHost() {
 }
 
 void SilentApartTick() {
+    if (g_link.up) {
+        g_silent_relink = {}; // (linked back: a later close's word is the link's own)
+    }
     if (!g_silent.on) {
         return;
     }
@@ -271,8 +285,13 @@ void SilentApartTick() {
 // the host's Leave under the link this copy went apart from is his close's word, read as a linked copy reads it (drop-detect-probe: the
 // close notice wins over the silence). Every joiner alike (players 2-6: the joiner's silent apart). Not a split's Leave (its tick: the pair
 // plays on apart) nor a given-up catch-up's. DC_NETPLAY_MUTATE=silent_apart_leave_unread (twin): dropped, as before.
+// coop-redsB (that close row red on PC-02, 12-21): any word of his before that Leave (one beat, his network back 20 ms before he closed) was
+// "heard again", and the Leave after it dropped: nobody was told he left. Till this copy links back with him (g_silent_relink) his close's word
+// is still read. DC_NETPLAY_MUTATE=leave_after_heard_again_unread (twin): dropped, as before.
 bool SilentApartLeaveHeard(PeerIx px, std::uint32_t session, const void *data) {
-    if (!g_silent.on || g_silent.gone || px != RootPeer() || NetplayMutated("silent_apart_leave_unread")) {
+    const bool heard_again = !g_silent.on && !g_link.up && g_silent_relink != std::chrono::steady_clock::time_point{} && !NetplayMutated("leave_after_heard_again_unread");
+
+    if ((!g_silent.on && !heard_again) || g_silent.gone || px != RootPeer() || NetplayMutated("silent_apart_leave_unread")) {
         return false;
     }
     Busy leave;
@@ -285,6 +304,12 @@ bool SilentApartLeaveHeard(PeerIx px, std::uint32_t session, const void *data) {
         std::fprintf(stderr, "netplay: a Leave heard apart from the host's silence, not his close's (session %08x, the link's %08x, player %u, word %08x)\n",
                      (unsigned) session, (unsigned) LinkPeer(px).last_peer_session, (unsigned) leave.player, (unsigned) word);
         return false;
+    }
+    if (heard_again) { // (apart from his silence as before that word: SilentApartTick names him left)
+        g_silent = SilentApart{};
+        g_silent.on = true;
+        g_silent.host = coop::kHost; // (a joiner's link: the host's)
+        g_silent.began = g_silent.quiet_from = g_silent_relink;
     }
     g_silent.left = true;
     g_silent.left_word = word;
@@ -1673,7 +1698,12 @@ bool QaStopSeen() {
 
 // The link's waits inside a frame (coop-stophang): the stop file ends them.
 bool QaStopInWait() {
-    return QaStopSeen();
+    const bool stop = QaStopSeen();
+
+    if (stop && g_link.up) {
+        ExitSlowTest();
+    }
+    return stop;
 }
 } // namespace netplay_internal
 namespace {
