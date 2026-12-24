@@ -461,6 +461,7 @@ void CopiesCommit(PeerIx px, std::int64_t tick) {
                      (unsigned) MembersNext());
         CopiesSet(MembersNext(), MembersNextFrom());
     }
+    PairPartnerPeerZero(tick);
 }
 } // namespace netplay_internal
 namespace {

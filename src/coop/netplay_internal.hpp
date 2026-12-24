@@ -2183,6 +2183,7 @@ extern std::int64_t g_test_state_set_from;
 extern std::int64_t g_test_copies_from[]; // coop-jointick (netplay_members.cpp)
 extern std::int64_t g_test_copies_back[]; // (netplay_members.cpp: NetplayTestCopiesBack)
 void CopiesCommit(PeerIx px, std::int64_t tick);
+void PairPartnerPeerZero(std::int64_t tick); // the pair's partner back on peer 0 when the lockstep is the pair's alone (netplay_join.cpp)
 
 void CompareChecksum(const CatchRef &cx, const Roster &at, std::uint32_t theirs, coop::MaybePlayer from); // (below; at: the sum's tick's Roster; from: whose sum)
 void SayOwnPartsAt(const CatchRef &cx, std::int64_t frame, const char *why);

@@ -1222,6 +1222,20 @@ bool StarJoinWant(const CatchRef &cx, PeerIx px, int from) {
 } // namespace netplay_internal
 namespace {
 
+// Peer k's copy takes peer 0, the link's own, each join under way going with its peer.
+void StarTakesPeerZero(int k, const char *whose) {
+    std::swap(g_link.peers[0], g_link.peers[k]);
+    NetSocketSwapPeers(0, k);
+    std::swap(g_sjs[0], g_sjs[k]);
+    for (const int at : {0, k}) {
+        if (g_sjs[at].on) {
+            g_sjs[at].peer = at;
+        }
+    }
+    std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own (%s goes to peer %d) [link tick %lld]\n", (int) g_link.peers[0].peer_hello.player, whose, k,
+                 (long long) g_link.tick);
+}
+
 coop::MaybePlayer StarJoiner(const StarJoin &sj) {
     return coop::PlayerFromWire(sj.player);
 }
@@ -1234,23 +1248,38 @@ void StarJoinEnd(PeerIx px, StarJoin &sj, const char *why, bool joined) {
     g_star_join_player = 0;
     CoopWorldsJoinerLinks(sj.player, false, joined); // coop-joinparts
     const int k = sj.peer;
-    const int back = sj.player;
 
     sj = StarJoin{};
     // coop-netrejoin (R2): peer 0's player dropped (StarPeerZeroDropped) and this one back in the lockstep: it takes peer 0, the link's own, as a
     // joiner still here does at a drop (StarDrop). Left on the dropped player, the link's own wait held it from the next tick and closed the whole
     // link on its new session's Hellos (player 3 dropped at the host's outage, player 2 back first).
     if (joined && k > 0 && k < kNetSocketPeers && StarPeerZeroDropped()) {
-        std::swap(g_link.peers[0], g_link.peers[k]);
-        NetSocketSwapPeers(0, k);
-        std::swap(g_sjs[0], g_sjs[k]);
-        if (g_sjs[k].on) {
-            g_sjs[k].peer = k;
-        }
-        std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own (the dropped player's goes to peer %d) [link tick %lld]\n", back, k,
-                     (long long) g_link.tick);
+        StarTakesPeerZero(k, "the dropped player's");
     }
 }
+
+} // namespace
+namespace netplay_internal {
+
+// The host, at each tick's start: a lockstep of the pair alone is served by peer 0 (Send's packets, the wait, who a drop names), so the pair's
+// partner sits there whenever no star's copy plays. A drop or a silence gives peer 0 to another joiner (StarDrop), who may leave the lockstep in
+// turn (into a house, or its own silence) before the partner is back: the host then sent the partner none of its ticks, waited 5 s, closed the
+// link and named the other joiner gone. DC_NETPLAY_MUTATE=pair_partner_any_peer (twin): left where it was, as before.
+// A partner held is silent too and may be on its way out (the host's own outage: both joiners dropped, a tick or more apart): moved then, the
+// joiner just out lost peer 0 and with it the link's own Hello, and came back a second later by a meeting. It is moved once its hold ends.
+void PairPartnerPeerZero(std::int64_t tick) {
+    if (!g_link.player.host() || !g_link.up || StarCopies() || NetplayMutated("pair_partner_any_peer")) {
+        return;
+    }
+    for (int k = 1; k < kNetSocketPeers; k++) { // (no star's copy plays: a joiner in the lockstep is the partner)
+        if (g_link.peers[k].player.joiner() && RosterNowOrNext().has(g_link.peers[k].player) && !HostHolds(g_link.peers[k].player.get(), tick)) {
+            StarTakesPeerZero(k, "the player's out of the lockstep");
+            return;
+        }
+    }
+}
+} // namespace netplay_internal
+namespace {
 
 void StarJoinStart(int k) {
     StarJoin &sj = g_sjs[k];
