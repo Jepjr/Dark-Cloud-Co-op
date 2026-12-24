@@ -1356,6 +1356,15 @@ bool ThereOwnHeld(const Zone &here) {
     return false;
 }
 
+// coop-redsA: this copy's way out did not happen (CoopWorldsTick: it walks where it was again): its place is said and numbered again. Its split had
+// numbered it where it was going (ThereSplit) and held its own place back till it was out of there, which never came: the others had it elsewhere
+// for good, and no merge took it while it stayed. DC_WORLDS_MUTATE=undone_way_still_gone (twin): held on, as before.
+void ThereWayUndone() {
+    if (g_there_going.set && !Mutated("undone_way_still_gone")) {
+        g_there_going.set = false;
+    }
+}
+
 // coop-v04-firstthere test hook (DC_WORLDS_TEST_PRESENCE_LOST=P:MS, on the copy that hears it): player P's presences in the MS after its change
 // of zone are lost on the way (a plain datagram, latest wins): the copies its arrival meets judge who was first without them. On the
 // receiving side: a copy the host's process starts (its local seats) may not hold the job's switches. The change of zone is the first one
@@ -9657,10 +9666,12 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         g_state.leaving_walk = plays ? g_state.leaving_walk + 1 : 0;
         if (g_state.leaving_walk >= 300) {
             g_state.leaving = false;
+            ThereWayUndone();
             Log("the way out did not happen: this copy plays on the floor again and may merge");
         }
     } else if (g_state.leaving && mode == GAME_MODE_EDIT && GameMode == ED_MODE_WALK && ++g_state.leaving_walk >= 120) {
         g_state.leaving = false;
+        ThereWayUndone();
         Log("the way out did not happen: this copy walks in the town again and may merge");
     } else if (g_state.leaving && GameMode != ED_MODE_WALK) {
         g_state.leaving_walk = 0;
