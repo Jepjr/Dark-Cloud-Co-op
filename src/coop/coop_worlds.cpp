@@ -134,6 +134,7 @@ extern int   EdMoveCharaRotCount; // ebattle.cpp (coop-doorcam: the town walk's 
 } // namespace dc::game
 
 void PickJoinMerged(); // coop-cutscenejoin (below)
+void FloorStartWaitMerged(); // coop-sceneleftwait (below)
 static bool g_prelink_drawn = false; // coop-localrace (CoopWorldsPrelinkSaid, below)
 COOP_LOCAL(g_prelink_drawn, "this copy's drawing: what it drew and how (presentation)");
 static bool g_prelink_spot = false;
@@ -8695,10 +8696,11 @@ void ScenePoseTick() {
         }
     } else if (saved.on) {
         saved.on = false;
+        std::fprintf(stderr, "worlds: scene view: this copy's player back where it stood (%.1f %.1f, from %.1f %.1f)\n", saved.pos[0], saved.pos[2],
+                     CharaMain.pos[0], CharaMain.pos[2]);
         CharaMain.SetPosition(saved.pos[0], saved.pos[1], saved.pos[2]);
         CharaMain.SetRotation(saved.rotation[0], saved.rotation[1], saved.rotation[2]);
         CharaMain.SetMotion(saved.motion, saved.flags);
-        std::fprintf(stderr, "worlds: scene view: this copy's player back where it stood\n");
         std::fflush(stderr);
     }
 }
@@ -9090,12 +9092,16 @@ void CoopWorldsKeepaliveApart() {
 }
 
 // Test hook (DC_WORLDS_TEST_APART_STALL=ms, coop-hostquit): apart, the first time this copy has heard the other, its game stops
-// for ms, as a long load or a slow PC's frame does (its keepalive thread goes on).
+// for ms, as a long load or a slow PC's frame does (its keepalive thread goes on). =ms:black (coop-sceneleftwait): in the black between
+// its walk down onto a floor and the floor's opening scene (some 6 frames: the other lands in it only if it is held there).
 static void ApartStallTest() {
-    static const int ms = TestEnvInt("DC_WORLDS_TEST_APART_STALL", 0);
+    static const int  ms = TestEnvInt("DC_WORLDS_TEST_APART_STALL", 0);
+    static const bool black = ms > 0 && std::strstr(TestEnv("DC_WORLDS_TEST_APART_STALL"), ":black") != nullptr;
     COOP_LOCAL_FN(test) static bool      done = false;
+    COOP_LOCAL_FN(test) static int       lit = 0; // (the ticks of its walk down it has shown)
 
-    if (ms <= 0 || done || !g_state.apart || !OtherRow().peer_heard || NetplayLinkUp()) {
+    lit += black && WalkInKey() != -1000 && CoopScreenBlack() < 128 ? 1 : 0;
+    if (ms <= 0 || done || !g_state.apart || !OtherRow().peer_heard || NetplayLinkUp() || (black && (lit < 100 || CoopScreenBlack() < 128))) {
         return;
     }
     done = true;
@@ -9301,6 +9307,7 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
     NetplayTestFloorMerged();
 
     PickJoinMerged(); // coop-cutscenejoin: a join from this copy's own arrival: its floor counts as started from here
+    FloorStartWaitMerged();
     Describe(Here(), where, sizeof where);
     g_state.merges++;
     g_state.merge_tick = tick; // coop-heldscene
@@ -21409,6 +21416,16 @@ struct FloorStartWait {
     std::chrono::steady_clock::time_point since{};
 };
 FloorStartWait g_floor_start_wait;
+
+// coop-sceneleftwait: joined into the other's opening scene, this copy waits for it no more. The wait was ended only when its floor's start asked again,
+// after the scene: apart again before that (a resync lands every player at their own floor menu, the other's game goes), it counted as held still,
+// and its window was black at its own menu, 2201 frames of it in a run that picked no floor (NetplayArrivalHold), and its next walk down was shown
+// from the other's view. DC_WORLDS_MUTATE=floor_wait_kept (twin): kept, as before.
+void FloorStartWaitMerged() {
+    if (!Mutated("floor_wait_kept")) {
+        g_floor_start_wait.on = false;
+    }
+}
 
 bool CoopWorldsHoldFloorStart() {
     constexpr int   kWaitMs = 5 * 60 * 1000;
