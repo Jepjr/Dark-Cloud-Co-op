@@ -298,8 +298,8 @@ namespace coop {
 // moves the partner, even after a real absence; it comes back where it was left. Counted in calls (one a
 // tick of play), so linked copies count alike.
 //
-// DC_COOP_MUTATE=presence shows the partner always (twin of the gate). DC_COOP_MUTATE=blip drops the
-// latch and puts a returning partner beside the player, as before (twin of p2-blip-stays-put).
+// DC_COOP_MUTATE=presence shows the partner always (twin of the gate). DC_NETPLAY_MUTATE=quit_mark_kept puts
+// one who quit and is back beside the player again on the copy that remembers it (twin, coop-rejointwin).
 // DC_COOP_BLIP=start,ticks (test hook): pad 2 or the link reads as absent for that many calls from the
 // start'th. Logs each join and leave.
 namespace {
@@ -393,7 +393,7 @@ bool StepPresence(coop::MaybePlayer who, bool *rejoined) {
     // session reset unloaded her body as the link went down, the latch still counted her for kAbsentTicks, and the next step loaded her
     // again beside him (by her pick, the floor checkpoint's) for 5 s. Her Leave (a closed game) and a drop the same: a link down is no blink.
     // DC_NETPLAY_MUTATE=gone_latched (twin): latched, as before.
-    bool latch = !Mutated("blip") && !(NetplayConfigured() && NetplayLinkGone(who));
+    bool latch = !(NetplayConfigured() && NetplayLinkGone(who));
 
     int &was = g_presence_was[slot];
     int &absent = g_presence_absent[slot];
@@ -408,8 +408,8 @@ bool StepPresence(coop::MaybePlayer who, bool *rejoined) {
             std::fflush(stdout); // coop-p2absent: the tests stop an online host by its PID
         }
 
-        // The old behaviour, for the twin only: back again beside the player.
-        if (counted && was == 0 && !latch && rejoined != nullptr) {
+        // The twin's alone (coop-rejointwin): the latch is this copy's own, so no body is placed by it: the others would not place theirs.
+        if (counted && was == 0 && !latch && rejoined != nullptr && NetplayMutated("quit_mark_kept")) {
             *rejoined = true;
         }
 

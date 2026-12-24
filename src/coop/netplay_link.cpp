@@ -941,8 +941,14 @@ void LinkMember(const coop::Transition &t) {
     }
     const PeerIx px = g_link_return.px;
 
+    // coop-rejointwin: the link's own players, by the return and this copy, not by its lockstep's set alone: a pair's catch-up empties that set till
+    // J (Begin, MembersBegin(0)), so a player 2 who quit and joined again stayed one who quit on player 1's copy for the whole link. Their body was
+    // placed beside player 1 again on that copy alone at J (StepPresence; OUT OF SYNC once he had walked), and a later drop was a second quit,
+    // their member freed. DC_NETPLAY_MUTATE=quit_mark_kept (twin): by the set alone, as before.
     if (g_link_return.quit_back) {
-        g_quit_out &= (std::uint8_t) ~(g_link_return.star ? t.players : MembersNow());
+        const std::uint8_t pair = NetplayMutated("quit_mark_kept") ? (std::uint8_t) 0 : (std::uint8_t) (t.players | CopyBit(g_link.player));
+
+        g_quit_out &= (std::uint8_t) ~(g_link_return.star ? t.players : (std::uint8_t) (MembersNow() | pair));
     }
     if (g_link_return.star ? g_link_return.seat : g_link.player.host() && !g_link_return.lone) {
         coop::lobby::LateJoin(LinkPeer(px).peer_hello.player_id, g_link_return.star ? g_link_return.seat_player : LinkPeer(px).player.n());

@@ -27,7 +27,7 @@
 #include <cstdint>
 #include <new>
 #include <system_error>
-
+#include "coop/netplay_test.hpp" // coop-rejointwin: NetplayMutated (on a blank line: as <chrono> above)
 #include "btactstatus.hpp"
 #include "text/caption_text.hpp"
 #include "rect.hpp"
