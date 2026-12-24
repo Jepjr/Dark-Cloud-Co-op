@@ -42,6 +42,7 @@ bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor); // c
 bool CoopWorldsStarThereFirst(int player); // coop-stayer36: the host: player p apart was in its group's zone before the group came
 bool CoopWorldsStarPeerFirst(coop::PlayerNum player); // (the same, the host alone)
 bool CoopWorldsPairElsewhereStarHere(int player); // coop-stayer36b (R2): peer 0 elsewhere, player p apart last heard here
+void CoopWorldsPeersTraded();                    // coop-lesson3: two peers traded places (PeersTradePlaces)
 void CoopWorldsPairRowFrom(int player);          // coop-stayer36b (R2): player p takes the link's own peer
 bool CoopWorldsStarBackReady(int player); // coop-six wave 4 (4g): the host: player p apart is back in its group's zone, ready
 void CoopWorldsHostlessTradeSend(int step, int offer, int wanted, int asker); // coop-six wave 4 (the host-less group, b1)

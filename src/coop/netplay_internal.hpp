@@ -441,6 +441,12 @@ constexpr int kCtlWaiting = 0, kCtlAnswered = 1, kCtlGone = 2;
 CtlTicket CtlSend(PeerIx px, const void *word, std::size_t size, bool lose_first = false);
 int       CtlState(CtlTicket ticket);    // kCtlWaiting, kCtlAnswered, kCtlGone (its outbox gone: say it again if still meant)
 void      CtlWithdraw(CtlTicket ticket); // a word no longer meant: it goes on as a void word, taken as nothing
+struct CtlReady { // a word the channel delivered, till the receive pass reads it (CtlNext)
+    int                        peer; // (the peer it came from: moved by PeersTradePlaces)
+    std::vector<unsigned char> bytes;
+};
+extern std::deque<CtlReady> g_ctl_ready;
+void CtlPeersTraded(int a, int b);
 void CtlTick();                // each Receive's end: answers due, words due again
 bool CtlFlush(int wait_ms);     // a quit or an exit: every word out answered, or wait_ms; true: all answered
 // The receive pass's: a Ctl from peer `from_peer` (as read, -1 none) is taken (its words, in order, wait for CtlNext); true: taken
@@ -644,6 +650,27 @@ class PieceSendThread {
         wake_.notify_one();
     }
 
+    // coop-lesson3 (PeersTradePlaces): the sockets' peers a and b trade places with no piece on its way out, and every job goes with its peer, the
+    // one in hand too: its pieces not sent yet went on to the peer's number, another player's copy from the trade on. (jobs false, the twin
+    // trade_tables_left: the sockets' alone, as before)
+    void Trade(int a, int b, bool jobs) {
+        std::lock_guard<std::mutex> sending(peer_lock_);
+        std::lock_guard<std::mutex> hold(lock_);
+
+        NetSocketSwapPeers(a, b);
+        for (Job &job : jobs_) {
+            job.peer = !jobs ? job.peer : job.peer == a ? b : job.peer == b ? a : job.peer;
+        }
+        in_hand_ = !jobs ? in_hand_ : in_hand_ == a ? b : in_hand_ == b ? a : in_hand_;
+    }
+
+    // (PeersTradeTest: where the last job pushed goes)
+    int LastPeer() {
+        std::lock_guard<std::mutex> hold(lock_);
+
+        return jobs_.empty() ? in_hand_ : jobs_.back().peer;
+    }
+
     // coop-cand58: the thread ends (its unsent pieces dropped: the game is ending, its Leave tells the other) and is joined.
     // True when it ran.
     bool Stop() {
@@ -682,19 +709,24 @@ class PieceSendThread {
                 }
                 job = std::move(jobs_.front());
                 jobs_.pop_front();
+                in_hand_ = job.peer;
             }
             if (late_ms > 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(late_ms));
             }
             for (const Chunk &chunk : job.chunks) {
                 ExitCountSend();
+                std::lock_guard<std::mutex> sending(peer_lock_); // (its peer's number and its socket's row as one: Trade)
+
                 // (UDP: always true; Steam's sends never come here)
-                NetSocketSendTo(to_zero ? 0 : job.peer, &chunk, sizeof chunk);
+                NetSocketSendTo(to_zero ? 0 : in_hand_, &chunk, sizeof chunk);
             }
             pending_--;
         }
     }
+    std::mutex                     peer_lock_;    // (taken before lock_, never after it)
     std::mutex                     lock_;
+    int                            in_hand_ = 0; // the peer of the job being sent (written under lock_, by a trade under both)
     std::condition_variable        wake_;
     std::deque<Job>                jobs_;
     std::atomic<int>               pending_{0};
@@ -703,6 +735,9 @@ class PieceSendThread {
     std::thread                    thread_;
 };
 PieceSendThread &PieceSends();
+extern std::atomic<std::uint32_t> g_reader_hello[kNetSocketPeers];
+void PeersTradePlaces(int a, int b); // coop-lesson3: the one way two peers trade places (netplay_join.cpp)
+void PeersTradeTest();
 
 struct Busy {
     std::uint32_t magic;
@@ -1846,6 +1881,7 @@ struct JoinLoad {
     std::chrono::steady_clock::time_point began{};
     std::uint32_t                         beside_session = 0; // a joiner this host let link as before (the exception), by session
     int                                   to_peer = 0;        // coop-six wave 4 (4f): the peer it goes to (a joiner past player 2 while linked: its own)
+    bool                                  star = false;       // coop-lesson3: it goes beside the linked game, or while this copy is apart (JoinLoadStarTick), whatever peer it is now
     std::uint32_t                         star_wait = 0;      // coop-midjoin: that joiner's session, its star join held till it says it has loaded in
     // The joiner: the pieces of the host's load as they come, and whether it has loaded in.
     std::uint32_t                         from_session = 0;

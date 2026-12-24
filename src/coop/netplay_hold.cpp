@@ -472,8 +472,7 @@ void StarDrop(PeerIx px, coop::PlayerNum player, std::int64_t tick, const char *
     if (k == 0) {
         for (int to = 1; to < kNetSocketPeers; to++) {
             if (g_link.peers[to].player.has() && (left & CopyBit(g_link.peers[to].player)) != 0) {
-                std::swap(g_link.peers[0], g_link.peers[to]);
-                NetSocketSwapPeers(0, to);
+                PeersTradePlaces(0, to);
                 std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own\n", g_link.peers[0].player.n());
                 k = to;
                 break;
@@ -486,6 +485,7 @@ void StarDrop(PeerIx px, coop::PlayerNum player, std::int64_t tick, const char *
     if (k > 0) {
         NetSocketForgetPeer(k, said_leave);
         g_link.peers[k] = Peer{};
+        g_sjs[k].want = false; // (coop-lesson3: a join it asked for goes with it, not to who comes at this peer next)
     }
     coop::lobby::SeatFreed(player.n(), true, why); // coop-playseatfree: its seat free again (its owner may take it back while free)
 }
@@ -604,7 +604,7 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         }
         // (4f: a joiner's slack: at rest by agreement; coop-dropfreeze: a held one's check-in is HoldsTick's)
         if (PadSlot(p, tick).frame == tick || tick < g_link.live_from[p.slot()] || HostHolds(p, tick)) {
-            checks[k] = LinkCheck{};
+            checks[p.slot()] = LinkCheck{};
             continue;
         }
         [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
@@ -619,8 +619,8 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         // coop-dropfreeze: quiet for kHoldAfterMs, it is held (the host and every other joiner play on; its check-in goes on in
         // HoldsTick): its pad of this tick is the hold's, so the wait looks again. DC_NETPLAY_MUTATE=star_hold_off (twin): as before.
         if (quiet > SilenceHoldMs(px) && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) { // (coop-silencehold: its link's own silence time)
-            HoldBegin(p, tick, quiet, checks[k]);
-            checks[k] = LinkCheck{};
+            HoldBegin(p, tick, quiet, checks[p.slot()]);
+            checks[p.slot()] = LinkCheck{};
             return true;
         }
         // coop-joingiveup (Jep 12-03): a joiner at its first own tick that has not started since its join, or is far behind still: nobody waits for it,
@@ -629,25 +629,25 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         const bool  starting = tick > 0 && tick == g_link.live_from[p.slot()] && !NetplayMutated("joiner_busy_wait") && JoinNotLevel(p, tick);
 
         if (const long long waited = HeardQuietMs(g_wait_began, now); starting && waited > kJoinerHoldMs && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) {
-            HoldBegin(p, tick, quiet, checks[k], -1, waited);
-            checks[k] = LinkCheck{};
+            HoldBegin(p, tick, quiet, checks[p.slot()], -1, waited);
+            checks[p.slot()] = LinkCheck{};
             return true;
         }
         // coop-talkhold: or heard with no pad for this tick through kHoldAfterMs of the wait, not loading (twin talking_wait)
         if (const long long waited = HeardQuietMs(g_wait_began, now); // (coop-r3-holdrace: the wait as far as this copy listened)
             waited > kHoldAfterMs && !PeerLoading(px) && !NetplayMutated("talking_wait") && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) {
-            HoldBegin(p, tick, quiet, checks[k], -1, waited);
-            checks[k] = LinkCheck{};
+            HoldBegin(p, tick, quiet, checks[p.slot()], -1, waited);
+            checks[p.slot()] = LinkCheck{};
             return true;
         }
         // coop-dropfreeze2: or saying Busy through a wait past the longest real load (kBusyHoldMs)
         if (const long long waited = HeardQuietMs(g_wait_began, now);
             waited > BusyHoldMs() && !NetplayMutated("busy_wait_long") && !NetplayMutated("star_hold_off") && HoldAllowed(px, p, tick)) {
-            HoldBegin(p, tick, quiet, checks[k], waited);
-            checks[k] = LinkCheck{};
+            HoldBegin(p, tick, quiet, checks[p.slot()], waited);
+            checks[p.slot()] = LinkCheck{};
             return true;
         }
-        if (LinkedCheckIn(px, checks[k], tick, quiet, kCheckInAfterMs)) {
+        if (LinkedCheckIn(px, checks[p.slot()], tick, quiet, kCheckInAfterMs)) {
             StarDrop(px, p, tick, "it answered none of the check-in's probes");
             return true;
         }
@@ -828,7 +828,7 @@ static void HostlessOutSay(coop::PlayerNum q, const Busy &out) {
 }
 
 void HostlessWatch(PeerIx px) {
-    COOP_LOCAL_FN(own) static LinkCheck checks[kNetSocketPeers];
+    COOP_LOCAL_FN(own) static LinkCheck checks[coop::kMaxPlayers]; // (by player: peers trade places)
     const auto       now = std::chrono::steady_clock::now();
 
     if (NetplayMutated("hostless_watch_off")) {
@@ -859,7 +859,7 @@ void HostlessWatch(PeerIx px) {
             const auto      word = std::max(LinkPeer(px).peer_busy_at, LinkPeer(px).word_at);
             const long long quiet = HeardQuietMs(word, now);
 
-            if (LinkedCheckIn(px, checks[k], g_link.tick, quiet, kCheckInAfterMs)) {
+            if (LinkedCheckIn(px, checks[p.slot()], g_link.tick, quiet, kCheckInAfterMs)) {
                 why = "it answered none of the check-in's probes";
                 gone = true;
             }
@@ -905,7 +905,7 @@ void HostlessWatch(PeerIx px) {
                 coop::lobby::SeatFreed(p.n(), true, why); // (his own table, as a drop beside him: StarDrop's)
             }
         }
-        checks[k] = LinkCheck{};
+        checks[p.slot()] = LinkCheck{};
         const std::uint8_t group = HostlessGroupOf(p); // (coop-zonegroups: the rest of its own group hear it)
 
         g_link.hostless &= (std::uint8_t) ~CopyBit(p);

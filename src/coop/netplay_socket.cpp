@@ -967,7 +967,6 @@ struct Queued {
     std::vector<unsigned char> bytes;
     Address                    from{};
     std::uint64_t              from_steam = 0;
-    int                        peer = -1;     // (the peer it came from as it was read)
     int                        verdict = kNetRxStale; // (the relay plan's: NetSocketReceivedVerdict)
 };
 
@@ -1151,7 +1150,6 @@ bool Deliver(const unsigned char *data, int got, const Address &from, std::uint6
     q.bytes.assign(data, data + got);
     q.from = from;
     q.from_steam = from_steam;
-    q.peer = peer;
     q.verdict = verdict;
     g_reader.held += (std::size_t) got;
     g_reader.queue.push_back(std::move(q));
@@ -1241,7 +1239,7 @@ void NetSocketSetTaker(const NetSocketTaker *taker) {
 
         kept.swap(g_reader.queue);
         for (Queued &q : kept) {
-            if (q.verdict != kNetRxPassed && taker->take(q.bytes.data(), (int) q.bytes.size(), q.peer)) {
+            if (q.verdict != kNetRxPassed && taker->take(q.bytes.data(), (int) q.bytes.size(), PeerOf(q.from, q.from_steam))) { // (its peer now, by its address: peers trade places)
                 g_reader.held -= q.bytes.size();
             } else {
                 g_reader.queue.push_back(std::move(q));

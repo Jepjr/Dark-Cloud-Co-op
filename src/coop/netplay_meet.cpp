@@ -721,8 +721,7 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
         // At another peer, a lockstep of player 1 and it waited on peer 0's player, who was not in it: both stood for good.
         // DC_NETPLAY_MUTATE=relay_partner_any_peer (twin))
         if (kf != 0 && !NetplayMutated("relay_partner_any_peer")) {
-            std::swap(g_link.peers[0], g_link.peers[kf]);
-            NetSocketSwapPeers(0, kf);
+            PeersTradePlaces(0, kf);
             ka = ka == 0 ? kf : ka;
             kf = 0;
         }

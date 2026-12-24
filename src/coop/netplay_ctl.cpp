@@ -48,12 +48,12 @@ std::mutex g_ctl_lock;
 COOP_LOCAL(g_ctl_lock, "this copy's link: its control channel (transport)");
 std::uint32_t g_ctl_epochs = 0;
 COOP_LOCAL(g_ctl_epochs, "this copy's link: its control channel (transport)");
-struct CtlReady {
-    int                        peer;
-    std::vector<unsigned char> bytes;
-};
-std::deque<CtlReady> g_ctl_ready;
+} // namespace
+namespace netplay_internal {
+std::deque<CtlReady> g_ctl_ready; // (under g_ctl_lock)
 COOP_LOCAL(g_ctl_ready, "this copy's link: its control channel (transport)");
+} // namespace netplay_internal
+namespace {
 
 std::uint32_t NewEpoch() {
     if (g_ctl_epochs == 0) {
@@ -312,6 +312,15 @@ void CtlWithdraw(CtlTicket ticket) {
                 o.bytes.assign(12, 0);
             }
         }
+    }
+}
+
+// (PeersTradePlaces: a word delivered and not read yet stays its sender's)
+void CtlPeersTraded(int a, int b) {
+    std::lock_guard<std::mutex> hold(g_ctl_lock);
+
+    for (CtlReady &ready : g_ctl_ready) {
+        ready.peer = ready.peer == a ? b : ready.peer == b ? a : ready.peer;
     }
 }
 

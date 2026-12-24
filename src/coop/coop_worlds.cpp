@@ -302,8 +302,8 @@ struct OutProgress {
 // coop-v04-answered: a progress a copy could not take yet (not apart, its catch-up under way, a test's town wait): taken again twice a second
 // till it is (TakeHeld), from the player it came from (by its link's peer, px; or a star joiner's by its player).
 struct HeldProgress {
-    int      peer = -1; // (the pair's TakeProgress: its peer; -1 the host's star taking, TakeStarProgress)
-    int      player = 0; // (the star taking's: its player)
+    int      peer = -1; // (the pair's TakeProgress: its peer as it came; -1 the host's star taking, TakeStarProgress)
+    int      player = 0; // (its player: whose word it is however the peers trade places meanwhile, TakeHeld)
     Progress progress;
     bool     pair = false; // (the pair's own link's: a merge over it waits on it, LinkQueueEmpty)
 };
@@ -859,6 +859,7 @@ void Loaded();
 void Tick();
 void Send();
 void SendTo(int player); // coop-six wave 4 (4g)
+void PeersTraded();      // coop-lesson3
 void StarBackNow(int player); // coop-six wave 4 (4g)
 bool StarTakeRaw(int player, const void *data, int size); // coop-six wave 4 (4g)
 bool Receive(PeerIx px, const void *data, int size);
@@ -887,6 +888,8 @@ long long WalkInBegunMs(); // coop-entrance2 rule 3 (below)
 long long ClockMs();
 void WalkInTick();
 bool OwnWalkInRuns();
+bool WalkInKeepsFlag(int from, int what, int value, int kind, int flag); // coop-lessonlost (below)
+bool TestFlagForLinkedWalk(int from, int what);
 
 // coop-dungeonp2: player 2's copy apart, with separate bags, plays from her bag; together it is back.
 bool Mutated(const char *feature);
@@ -5466,7 +5469,13 @@ void TakeHeldIn(std::chrono::steady_clock::time_point now) {
     auto held = std::exchange(g_sync.held_in, {});
 
     for (const auto &[msg, who] : held) {
-        Take(msg, who.first, PeerIx::Of(who.second));
+        int k = who.second;
+
+        // (coop-lesson3: by the peer its sender's copy is now: peers trade places while a record is held. DC_WORLDS_MUTATE=held_by_peer (twin))
+        for (int q = 0; Sender(PeerIx::Of(who.second)) != who.first && !Mutated("held_by_peer") && q < kNetSocketPeers; q++) {
+            k = Sender(PeerIx::Of(q)) == who.first ? q : k;
+        }
+        Take(msg, who.first, PeerIx::Of(k));
     }
 }
 
@@ -6360,15 +6369,22 @@ int LinkQueuePlayer() {
 
 // onepath S7b: whether this copy's own link's progress is all acknowledged (a merge over that link waits for it: MergeReady).
 // coop-v04-answered: and none of the other's this copy holds untaken (its silence held the other's merge before: now this copy's own wait).
+// coop-lesson3: that link's player's alone, all of theirs: another player's (the pair's before the peers traded places, who may be the silent one it
+// left) held this merge back, and one queued to them before they were the pair's was not waited on. DC_WORLDS_MUTATE=former_pair_waits (twin): as before.
 bool LinkQueueEmpty() {
-    for (const std::vector<OutProgress> &queue : g_state.out) {
-        for (const OutProgress &o : queue) {
-            if (!o.fanned) {
+    const bool before = Mutated("former_pair_waits");
+    const int  with = LinkQueuePlayer();
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        const bool theirs = with >= 1 && (PlayerBit(p) & PlayerBit(with)) != 0;
+
+        for (const OutProgress &o : g_state.out[p.slot()]) {
+            if (before ? !o.fanned : theirs) {
                 return false;
             }
         }
     }
-    return std::none_of(g_state.held.begin(), g_state.held.end(), [](const HeldProgress &h) { return h.pair; });
+    return std::none_of(g_state.held.begin(), g_state.held.end(), [&](const HeldProgress &h) { return before ? h.pair : h.peer >= 0 && h.player == with; });
 }
 
 // coop-v04-answered: entries off a queue; one already on the channel is withdrawn there (its seq goes on as a void word).
@@ -6453,7 +6469,9 @@ void SendOut(std::chrono::steady_clock::time_point now) {
             OutErase(queue, [](const OutProgress &o) { return o.fanned; });
         }
         for (auto it = queue.begin(); it != queue.end();) {
-            const int state = it->sent ? NetplayCtlState(it->ticket) : -1;
+            // (DC_WORLDS_TEST_UNANSWERED=P, tests: player P's answers to this copy's progress never heard, as from a copy gone silent)
+            static const int unheard = TestEnvInt("DC_WORLDS_TEST_UNANSWERED", 0);
+            const int        state = !it->sent ? -1 : unheard == p.slot() + 1 ? 0 : NetplayCtlState(it->ticket);
 
             if (state == 1) {
                 std::fprintf(stderr, it->fanned ? "worlds: star: progress %u acknowledged by player %d\n" : "worlds: progress %u acknowledged by player %d\n",
@@ -6791,6 +6809,10 @@ bool TakeProgressNow(PeerIx px, const Progress &progress) {
     // was called, answered and told as player 2). This is the link's own peer's channel; a star joiner's comes by CoopWorldsStarReceive.
     const int from = Sender(px);
 
+    if (TestFlagForLinkedWalk(from, progress.what) || WalkInKeepsFlag(from, progress.what, progress.b, progress.c, progress.a)) {
+        return false; // coop-lessonlost: held till this copy's walk-in is over
+    }
+
     // coop-six wave 4 (4g, W4): the host linked in a star (its lockstep holds a copy past player 2, or she is apart from its group by a split):
     // her progress goes to every copy of its group on one tick by the lockstep's commands, its words with them (TakeStarProgress); a pair's
     // ways (her own record replayed by kCmdProgress, or dropped while linked) do not reach a third copy.
@@ -6978,11 +7000,14 @@ bool TakeProgressNow(PeerIx px, const Progress &progress) {
 // before, this copy's silence made the other say it again twice a second).
 void TakeProgress(PeerIx px, const Progress &progress) {
     if (!TakeProgressNow(px, progress)) {
-        g_state.held.push_back(HeldProgress{px.k(), 0, progress, PairWord(px)});
+        g_state.held.push_back(HeldProgress{px.k(), Sender(px), progress, PairWord(px)});
     }
 }
 
 // coop-v04-answered: what this copy holds untaken, tried again twice a second (the other's resend's pace before) till it is taken.
+// coop-lesson3: by its player, not the peer it came by: the host's pair can change while a word is held (player 3's copy takes peer 0, player 2's
+// goes to peer 1), and player 2's word was then tried as player 3's, its pair's: it held back the merge of players 1 and 3 on the stairs, and would
+// have been taken as player 3's. A former pair partner's goes the star's way. DC_WORLDS_MUTATE=held_by_peer (twin): by the peer, as before.
 void TakeHeld(std::chrono::steady_clock::time_point now) {
     if (g_state.held.empty() || now < g_state.held_due) {
         return;
@@ -6992,7 +7017,10 @@ void TakeHeld(std::chrono::steady_clock::time_point now) {
 
     held.swap(g_state.held);
     for (const HeldProgress &h : held) {
-        if (h.peer >= 0) {
+        // (the pair's still: the peer it came by is its player's copy yet; a joiner's one peer is its host's)
+        const bool pair = h.peer >= 0 && (MyRole() != LinkRole::Host || Sender(PeerIx::Of(h.peer)) == h.player || Mutated("held_by_peer"));
+
+        if (pair) {
             TakeProgress(PeerIx::Of(h.peer), h.progress);
         } else {
             TakeStarProgress(h.player, h.progress);
@@ -7096,6 +7124,10 @@ void TakeStarProgress(int player, const Progress &progress) {
             std::fflush(stderr);
         }
         g_state.held.push_back(HeldProgress{-1, player, progress, false}); // (coop-v04-answered: held here, taken again by TakeHeld)
+        return;
+    }
+    if (TestFlagForLinkedWalk(player, progress.what) || WalkInKeepsFlag(player, progress.what, progress.b, progress.c, progress.a)) { // coop-lessonlost: held till this copy's walk-in is over
+        g_state.held.push_back(HeldProgress{-1, player, progress, false});
         return;
     }
     // (onepath S7b: one table for every player, by player and id (TakeProgress's too), so one record reaching both ways is taken once)
@@ -7361,6 +7393,13 @@ void CoopWorldsPairRowFrom(int player) {
         row = kept;
     }
     Log("the pair row takes another player's copy (it takes the link's own peer): its zone from its star row; this copy arrived");
+}
+
+// coop-lesson3: two peers traded places: what this layer keeps of the link's own peer is told (its held words and records name their player).
+void CoopWorldsPeersTraded() {
+    if (On()) {
+        statsync::PeersTraded();
+    }
 }
 
 // coop-v04-catchupmeet: the leader's command takes a copy out of the lockstep to catch up alone (catchupone); that copy goes apart where it
@@ -7759,6 +7798,7 @@ struct Sync {
     bool          loaded = false;
     std::uint32_t seq = 0;
     bool          peer_set = false;
+    int           peer_from = 0; // coop-lesson3: whose word `peer` is (the link's own peer can become another player's copy: PeersTraded)
     NowMsg        peer{};
     long long     ticks = 0; // ticks of play apart (the test hook)
 };
@@ -7811,6 +7851,9 @@ void Begin() {
     for (int c = 0; c < 6; c++) {
         g_stats.split[c] = Read(party, c);
     }
+    static const int seq_from = TestEnvInt("DC_WORLDS_TEST_STATS_SEQ", 0); // (tests: as a copy apart for that many words already)
+
+    g_stats.seq = (std::uint32_t) seq_from;
     g_stats.set = true;
 }
 
@@ -8046,8 +8089,20 @@ bool Receive(PeerIx px, const void *data, int size) {
         (!g_stats.peer_set || msg.seq > g_stats.peer.seq)) {
         g_stats.peer = msg;
         g_stats.peer_set = true;
+        g_stats.peer_from = Sender(px);
     }
     return true;
+}
+
+// coop-lesson3: the link's own peer is another player's copy now: the word kept is the one before's, and its number hid the new one's (each copy
+// counts its own): the merge then gave the characters of a player who is not in it. None, till the new one's next presence brings its own.
+// DC_WORLDS_MUTATE=former_pair_stats (twin): kept, as before.
+void PeersTraded() {
+    if (g_stats.peer_set && g_stats.peer_from != Sender(PeerIx::Zero()) && !Mutated("former_pair_stats")) {
+        g_stats.peer_set = false;
+        g_stats.peer = NowMsg{};
+        Log("stats: the pair is another player's copy now: its characters' word is waited for");
+    }
 }
 
 // The merge waits for a word of the other's characters (its next presence brings one).
@@ -8588,6 +8643,13 @@ COOP_LOCAL(g_scene_seq, "the zones' link: this copy's scene view messages' seque
 // DC_WORLDS_MUTATE=scene_view_covered (proof): each view shown at the copy's own fade, as before.
 constexpr std::uint32_t kSceneViewDrawn = 1u;
 constexpr std::uint32_t kSceneViewCovered = 2u;
+constexpr std::uint32_t kSceneViewStory = 4u; // coop-lessonlost: of a scene of the floor's own, not of a plain walk down onto it (OwnFloorScene)
+
+// A scene of the floor's own plays here, not its plain walk-in (script 100; -1: none run yet).
+bool OwnFloorScene() {
+    return mode == GAME_MODE_DUNGEON && BtEventMode != 0 && BtGameModeFlag != BT_GAME_MODE_ENTRANCE_MENU && BtEventInfo.running_script_no >= 0 &&
+           (BtEventInfo.running_script_no != 100 || CoopWorldsArrivalPlaysScene());
+}
 
 // This copy, apart, on its way onto a floor it built (the floor's "go dungeon" not come yet) with a scene of that floor under
 // way, the other copy in this dungeon: its view, each tick. The other shows it only while its own floor start is held for
@@ -8626,7 +8688,7 @@ void SendSceneView() {
     const int black = CoopScreenBlack();
 
     view.drawn = (BtActStatus.player_visible != 0 && EdEventInfo.player_draw != 0 && (!JoinerSide() || !g_entry_hide) ? kSceneViewDrawn : 0u) |
-                 (black >= 128 ? kSceneViewCovered : 0u) | ((std::uint32_t) black << 8);
+                 (black >= 128 ? kSceneViewCovered : 0u) | (OwnFloorScene() ? kSceneViewStory : 0u) | ((std::uint32_t) black << 8);
     NetSocketSend(&view, sizeof view);
     CoopWorldsScenePicturesSend(kMagic, (int) WireSelf(), view.seq, built_map, built_floor); // coop-tutimages
 
@@ -8647,6 +8709,12 @@ const SceneView *FreshSceneView() {
         return nullptr;
     }
     return &g_scene_in.view;
+}
+
+// coop-lessonlost: the other plays a scene of this floor's own, by the last of its views heard since this copy set out for the floor.
+bool PeerPlaysFloorScene() {
+    return g_scene_in.set && UserStatus != nullptr && g_scene_in.view.map == selectMapNo && g_scene_in.view.floor == UserStatus->cur_floor &&
+           (g_scene_in.view.drawn & kSceneViewStory) != 0;
 }
 
 // Showing the other's scene, this copy's player (the game's Toan, which the dungeon loaded and which plays no part until the
@@ -14469,7 +14537,7 @@ void CallTick() {
     static const bool late = TestEnvOn("DC_WORLDS_TEST_CALLED_LATE");
     const bool        straight = yes && asked.floor == -1 && CallGoesStraight(asked.map, asked.to);
 
-    if (straight && !(late && g_state.apart)) {
+    if (straight && !(late && (g_state.apart || StarHosts()))) { // (coop-lesson3: the host called out of its group late too)
         std::fprintf(stderr, "worlds: gather: this copy (player %d) goes straight onto %s now, beside player %d's load of it: the two walk in together\n", Self(),
                      FloorName(asked.map, asked.to), asked.from);
         std::fflush(stderr);
@@ -21290,10 +21358,12 @@ void FloorArrivalUpdate() {
         // lands it on the other's floor before its floor starts.
         const bool setout = Mutated("arrive_setout");
         const bool onto = here >= 0 && (a.setting_out || a.was == -1 || (a.was >= 0 && here != a.was));
-        const bool opens = UserStatus != nullptr && PeerOpensFloor(UserStatus->cur_floor);
+        // (test hook DC_WORLDS_TEST_WALKIN_UNHEARD=setout, coop-lessonlost: the other's own set-out for it not heard either by then, its word lost)
+        const bool opens = UserStatus != nullptr && PeerOpensFloor(UserStatus->cur_floor) && !TestEnvIs("DC_WORLDS_TEST_WALKIN_UNHEARD", "setout");
 
         if (On() && g_state.apart && !setout && here == -2) {
             a.setting_out = true;
+            g_scene_in.set = false; // coop-lessonlost: (a view from an earlier way onto this floor)
             a.arriving = opens;
             a.at = std::chrono::steady_clock::now();
             a.by_half = false;
@@ -21573,10 +21643,55 @@ int WalkInGapNow(const WalkIn &w) {
 }
 
 // This copy's own floor walk-in, apart: the floor's entrance (script 100), not a scene of its own (B2's cat: the scene join).
-bool OwnWalkInRuns() {
-    return On() && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && BtEventMode != 0 && BtEventInfo.running_script_no == 100 &&
+bool WalkInRuns() {
+    return On() && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && BtEventMode != 0 && BtEventInfo.running_script_no == 100 &&
            BtGameModeFlag != BT_GAME_MODE_ENTRANCE_MENU && !g_state.floor_hold && g_floor_started_key != selectMapNo * 256 + UserStatus->cur_floor &&
            !CoopWorldsArrivalPlaysScene();
+}
+
+bool OwnWalkInRuns() {
+    return g_state.apart && WalkInRuns();
+}
+
+// coop-lessonlost: a game flag another player's play sets waits till this copy's walk down onto a floor is over. The walk's own script reads the flags
+// at its end for the floor's scene (B1's lesson, flag 103), and the first copy down sets that flag as its scene begins: come in the middle of this
+// copy's walk, it left the scene out here, this floor started, and the two coming together on it cut the other's lesson: gone for both, on any link
+// too slow to merge them on the stairs. Now this copy's walk plays the scene too. Not where this copy waits behind the other's scene and joins it
+// (CoopWorldsHoldFloorStart): its walk leaves the scene out for that. coop-lesson3: a linked group's walk too: its host keeps the
+// word of a player apart from it back, so no copy of the group has the flag before the walk's end (two who meet on the stairs, a third ahead
+// of them). DC_WORLDS_MUTATE=walk_flag_taken (twin): taken at once, as before; walk_flag_apart (twin): kept back only by a copy walking apart.
+bool WalkInKeepsFlag(int from, int what, int value, int kind, int flag) {
+    if (what != kWhatFlag || kind != kFlagGame || value == 0 || !(Mutated("walk_flag_apart") ? OwnWalkInRuns() : WalkInRuns()) ||
+        (g_floor_arrival.arriving && PeerOpensFloor(UserStatus->cur_floor)) || SaveData == nullptr || SaveData->GetGameFlag(flag) != 0 || Mutated("walk_flag_taken")) {
+        return false;
+    }
+    COOP_LOCAL_FN(log) static int said = -1;
+
+    if (said != flag) {
+        said = flag;
+        std::fprintf(stderr, "worlds: player %d's game flag %d waits for this copy's walk down onto floor %d to end\n", from, flag, (int) UserStatus->cur_floor + 1);
+    }
+    return true;
+}
+
+// coop-lesson3 test hook (DC_WORLDS_TEST_FLAG_IN_LINKED_WALK=P, the host): player P's flags from apart come in the middle of a linked group's walk
+// down, as over a slow link: held here before it.
+bool TestFlagForLinkedWalk(int from, int what) {
+    static const int  whose = TestEnvInt("DC_WORLDS_TEST_FLAG_IN_LINKED_WALK", 0);
+    COOP_LOCAL_FN(test) static bool come = false, said = false;
+
+    if (whose == 0 || come || from != whose || what != kWhatFlag) {
+        return false;
+    }
+    if (!said) {
+        said = true;
+        std::fprintf(stderr, "worlds: test: player %d's flag is held on this copy for a linked walk down\n", from);
+    }
+    come = !g_state.apart && NetplayLinkUp() && WalkInRuns();
+    if (come) {
+        std::fprintf(stderr, "worlds: test: a flag from apart comes in the linked group's walk down [link tick %lld]\n", (long long) NetplayLinkTick());
+    }
+    return !come;
 }
 
 // Said in its presence while its own walk-in runs (a role lapses with it: WalkInTick).
@@ -21588,7 +21703,7 @@ int WalkInKey() {
 
 // The other copy walks into this very floor now (its own walk-in, or its join of it as the lead or a walker).
 // Test hook (DC_WORLDS_TEST_WALKIN_UNHEARD=1, coop-redsA): never heard, as on a link too slow for the walk down: the two walk in each alone and
-// meet in the floor's opening scene. =resync: only from the first resync that lands them at the floor menu (their first meeting is the usual one).
+// meet in the floor's opening scene. =resync: only from the first resync that lands them at the floor menu (their first meeting is the usual one). =setout: nor the set-out (FloorArrivalUpdate).
 bool PeerWalksIn(int key) {
     static const bool unheard = TestEnvOn("DC_WORLDS_TEST_WALKIN_UNHEARD"), resynced = TestEnvIs("DC_WORLDS_TEST_WALKIN_UNHEARD", "resync");
 
@@ -21795,16 +21910,22 @@ int CoopWorldsSceneJoining() {
     const bool plays = !g_floor_arrival.arriving && BtEventMode != 0 && (BtEventInfo.running_script_no != 100 || CoopWorldsArrivalPlaysScene()) &&
                        OtherRow().peer.floor == UserStatus->cur_floor;
 
+    // coop-lessonlost: or both play it, each from its own walk down (WalkInKeepsFlag): the copy that takes the state (a tie's: the joiner) joins the
+    // other's, so the two go on in one scene and the first to page through its own does not cut the other's. DC_WORLDS_MUTATE=scenes_apart (twin):
+    // each its own to its end.
+    const bool both = OwnFloorScene() && PeerPlaysFloorScene() && (OtherRow().peer.floor == -2 || OtherRow().peer.floor == UserStatus->cur_floor) &&
+                      !Mutated("scenes_apart");
+
     // coop-entrwin: the floor's entrance window, lead (1) or walker (2): the lead once the walker is heard as one, the walker once
     // the lead is heard as one (each joins the other's join, as the scene's held one and its player do).
     const int  walk = CoopWorldsWalkInRole();
     const bool walk_join = (walk == 1 && OtherRow().peer_walk_role == 2) || (walk == 2 && OtherRow().peer_walk_role == 1);
 
-    if (!held && !plays && !walk_join) {
+    if (!held && !plays && !both && !walk_join) {
         return 0;
     }
     g_scene_join_key = key;
-    g_scene_join_role = walk_join ? walk : held ? 2 : 1;
+    g_scene_join_role = walk_join ? walk : held || (both && JoinerSide()) ? 2 : 1;
     g_scene_join_walk = walk_join;
     PresenceSayAt(std::chrono::steady_clock::now()); // tell the other copy at once
     char line[200];
@@ -21812,7 +21933,7 @@ int CoopWorldsSceneJoining() {
     std::snprintf(line, sizeof line,
                   walk_join && walk == 2 ? "entrance join: this copy walks in within player %d's walk-in of floor %d: its state comes mid-walk-in"
                   : walk_join            ? "entrance join: player %d walks in within this copy's walk-in of floor %d: its state goes mid-walk-in"
-                  : held                 ? "scene join: this copy joins player %d's opening scene of floor %d: his state comes mid-scene"
+                  : g_scene_join_role == 2 ? "scene join: this copy joins player %d's opening scene of floor %d: his state comes mid-scene"
                                          : "scene join: player %d joins this copy's opening scene of floor %d: its state goes mid-scene",
                   OtherRow().peer_player != 0 ? OtherRow().peer_player : WorldsPeer(), (int) UserStatus->cur_floor + 1);
     Log(line);

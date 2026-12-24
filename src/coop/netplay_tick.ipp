@@ -818,7 +818,7 @@ void NetplayTick() {
         LinkWaitScope waiting; // (coop-talkhold: while it waits here its Busy says so, kBusyWaitingLink)
         int  limit = tick == g_link.first_delay ? FirstWaitMs() : kWaitMs;
         LinkCheck &check = wait_check;
-        LinkCheck star_checks[kNetSocketPeers]; // coop-six wave 3 (T9): each star joiner's
+        LinkCheck star_checks[coop::kMaxPlayers]; // coop-six wave 3 (T9): each star joiner's, by player (peers trade places)
         bool      first_pass = true;              // coop-inputdelay2: a pad read after the first pass stalled this tick
         // v03pt2 G9e: this copy's own pauses in this wait (a look at the socket more than 20 ms after the last: its thread not run, a loaded
         // PC), for the talking hold's line, so a reader tells its own stall from the other's silence.

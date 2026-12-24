@@ -274,6 +274,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
         g_joinload.to_session = peer.session;
         g_joinload.to_id = peer.player_id;
         g_joinload.to_peer = px.k();
+        g_joinload.star = true;
         g_joinload.star_wait = NetplayMutated("midjoin_load_two_only") ? 0 : peer.session; // coop-midjoin
         g_joinload.began = std::chrono::steady_clock::now();
         std::memset(g_joinload.held, 0, sizeof g_joinload.held);
@@ -384,6 +385,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     g_joinload.to_session = peer.session;
     g_joinload.to_id = peer.player_id;
     g_joinload.to_peer = 0;
+    g_joinload.star = false;
     g_joinload.began = std::chrono::steady_clock::now();
     std::memset(g_joinload.held, 0, sizeof g_joinload.held);
     g_last_close_apart = true; // (its next link is a merge: the area's notice, not "has joined")
@@ -1219,19 +1221,121 @@ bool StarJoinWant(const CatchRef &cx, PeerIx px, int from) {
     g_sjs[from].back = back;
     return true;
 }
-} // namespace netplay_internal
-namespace {
 
-// Peer k's copy takes peer 0, the link's own, each join under way going with its peer.
-void StarTakesPeerZero(int k, const char *whose) {
-    std::swap(g_link.peers[0], g_link.peers[k]);
-    NetSocketSwapPeers(0, k);
-    std::swap(g_sjs[0], g_sjs[k]);
-    for (const int at : {0, k}) {
+// coop-lesson3: peers a and b trade places (another joiner takes peer 0, the link's own: a pairing, a drop, a meeting, a lone pair's partner back),
+// and everything this copy keeps by a peer's number goes with its copy. The one place that does it (sixlint's peer_trade): there were four, one took
+// the joins along, one the last Hellos, none the rest, so a word, a load, a turn in the queue or a join was then read as the other copy's.
+// A new table by peer, or a peer's number kept past its call (sixlint's peer_table, peer_kept), is moved here and marked in PeersTradeTest; one that
+// can name a player keeps the player instead. DC_NETPLAY_MUTATE=trade_tables_left (twin): the peers and their addresses alone.
+void PeersTradePlaces(int a, int b) {
+    std::swap(g_link.peers[a], g_link.peers[b]);
+    PieceSends().Trade(a, b, !NetplayMutated("trade_tables_left"));
+    if (NetplayMutated("trade_tables_left")) {
+        return;
+    }
+    const auto now = [&](int k) { return k == a ? b : k == b ? a : k; };
+
+    std::swap(g_link.partner_heard[a], g_link.partner_heard[b]);
+    std::swap(g_sjs[a], g_sjs[b]);
+    for (const int at : {a, b}) {
         if (g_sjs[at].on) {
             g_sjs[at].peer = at;
         }
     }
+    std::swap(g_preload_star[a], g_preload_star[b]);
+    // (g_resync_pieces stays: when each piece goes again, no more; what a copy holds is its peer's own row, and each resync begins it anew)
+    if (g_joinload.sending) {
+        g_joinload.to_peer = now(g_joinload.to_peer);
+        g_joinload.star = g_joinload.star || g_joinload.to_peer > 0;
+    }
+    for (int &k : g_star_queue) {
+        k = now(k);
+    }
+    g_rx_from_peer = now(g_rx_from_peer);
+    {
+        std::lock_guard<std::mutex> hold(g_rx.lock);
+
+        for (RxItem &item : g_rx.queue) {
+            item.peer = now(item.peer);
+        }
+        g_rx.peer = PeerIx::Of(now(g_rx.peer.k()));
+    }
+    const std::uint32_t hello = g_reader_hello[a].load(); // (the reader's own word of each: a Hello it reads meanwhile is said again within half a second)
+
+    g_reader_hello[a] = g_reader_hello[b].load();
+    g_reader_hello[b] = hello;
+    CtlPeersTraded(a, b);
+    CoopWorldsPeersTraded();
+}
+
+// DC_NETPLAY_TEST_PEERS_TRADE=1 (the host, once, before any link): every table kept by peer marked at peer 1, peers 1 and 3 trade places, and each mark is
+// looked for at peer 3; one line says which stayed behind.
+void PeersTradeTest() {
+    static const bool on = TestEnvOn("DC_NETPLAY_TEST_PEERS_TRADE");
+    COOP_LOCAL_FN(test) static bool done = false;
+    constexpr int a = 1, b = 3;
+
+    if (!on || done || !g_link.player.host() || g_link.up || g_links_up > 0) {
+        return;
+    }
+    done = true;
+    const auto mark = std::chrono::steady_clock::time_point{} + std::chrono::seconds(7);
+
+    g_link.partner_heard[a] = mark;
+    g_sjs[a].on = true;
+    g_sjs[a].peer = a;
+    g_preload_star[a].to_session = 7;
+    g_joinload.sending = g_joinload.star = true;
+    g_joinload.to_peer = a;
+    g_star_queue = {a};
+    g_reader_hello[a] = 7;
+    {
+        std::lock_guard<std::mutex> hold(g_rx.lock);
+
+        g_rx.queue.push_back(RxItem{});
+        g_rx.queue.back().peer = a;
+        g_rx.peer = PeerIx::Of(a);
+    }
+    g_ctl_ready.push_back(CtlReady{a, std::vector<unsigned char>(12, 0)});
+    PieceSends().Push(std::vector<Chunk>(1), a); // (waiting or in hand: nobody is at peer 1 yet, so it reaches no one)
+    PeersTradePlaces(a, b);
+
+    std::string left;
+    const auto  look = [&](bool moved, const char *what) { left += moved ? "" : std::string(left.empty() ? "" : ", ") + what; };
+
+    look(g_link.partner_heard[b] == mark, "the last Hellos");
+    look(g_sjs[b].on && g_sjs[b].peer == b, "the joins");
+    look(g_preload_star[b].to_session == 7, "the preloads");
+    look(g_joinload.to_peer == b, "the load");
+    look(g_star_queue.front() == b, "the join queue");
+    look(g_reader_hello[b].load() == 7, "the reader's Hellos");
+    look(g_rx.queue.back().peer == b && g_rx.peer == PeerIx::Of(b), "the datagrams read");
+    look(g_ctl_ready.back().peer == b, "the control words");
+    look(PieceSends().LastPeer() == b, "the pieces being sent");
+    std::fprintf(stderr, "netplay: test: peers %d and %d traded places: left behind: %s\n", a, b, left.empty() ? "nothing" : left.c_str());
+    for (const int k : {a, b}) {
+        g_link.partner_heard[k] = {};
+        g_sjs[k] = StarJoin{};
+        g_preload_star[k] = PreloadStar{};
+        g_reader_hello[k] = 0;
+    }
+    g_joinload = JoinLoad{};
+    g_star_queue.clear();
+    {
+        std::lock_guard<std::mutex> hold(g_rx.lock);
+
+        g_rx.queue.pop_back();
+        g_rx.peer = PeerIx::Zero();
+    }
+    g_ctl_ready.pop_back();
+    PeersTradePlaces(a, b); // (the peers' own rows back)
+}
+} // namespace netplay_internal
+namespace {
+
+// Peer k's copy takes peer 0, the link's own.
+void StarTakesPeerZero(int k, const char *whose) {
+    PeersTradePlaces(0, k);
     std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own (%s goes to peer %d) [link tick %lld]\n", (int) g_link.peers[0].peer_hello.player, whose, k,
                  (long long) g_link.tick);
 }
@@ -1241,15 +1345,22 @@ coop::MaybePlayer StarJoiner(const StarJoin &sj) {
 }
 
 void StarJoinEnd(PeerIx px, StarJoin &sj, const char *why, bool joined) {
+    const int player = sj.player;
+    const int at = sj.peer;
+
     if (const coop::MaybePlayer p = StarJoiner(sj); !joined && sj.join >= 0 && p.has()) {
         StarDrop(px, p.get(), std::max(sj.join, g_link.tick), why);
     }
-    std::fprintf(stderr, "netplay: star: player %d's join %s (%s) [link tick %lld]\n", sj.player, joined ? "is done" : "is given up", why, (long long) g_link.tick);
+    std::fprintf(stderr, "netplay: star: player %d's join %s (%s) [link tick %lld]\n", player, joined ? "is done" : "is given up", why, (long long) g_link.tick);
     g_star_join_player = 0;
-    CoopWorldsJoinerLinks(sj.player, false, joined); // coop-joinparts
-    const int k = sj.peer;
+    CoopWorldsJoinerLinks(player, false, joined); // coop-joinparts
+    int k = at;
 
-    sj = StarJoin{};
+    // (its drop gave peer 0 to another joiner, their joins with them: its own row is where its player's join is now)
+    for (int q = 0; q < kNetSocketPeers; q++) {
+        k = g_sjs[q].on && g_sjs[q].player == player ? q : k;
+    }
+    g_sjs[k] = StarJoin{};
     // coop-netrejoin (R2): peer 0's player dropped (StarPeerZeroDropped) and this one back in the lockstep: it takes peer 0, the link's own, as a
     // joiner still here does at a drop (StarDrop). Left on the dropped player, the link's own wait held it from the next tick and closed the whole
     // link on its new session's Hellos (player 3 dropped at the host's outage, player 2 back first).
@@ -1929,7 +2040,7 @@ void StarJoinServe(PeerIx px) {
 }
 
 void JoinLoadStarTick() {
-    if (g_joinload.sending && g_joinload.to_peer > 0) { // (a join-as-load to a joiner past player 2, beside the lockstep)
+    if (g_joinload.sending && g_joinload.star) { // (a join-as-load to a joiner past player 2, beside the lockstep)
         [[maybe_unused]] const PeerIx px = PeerIx::Of(g_joinload.to_peer);
 
         JoinLoadHostTick(px);

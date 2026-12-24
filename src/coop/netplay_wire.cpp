@@ -775,8 +775,12 @@ bool HostlessPiecesBy(const RelayPlan &plan, int from_peer, const unsigned char 
 
 int g_rx_verdict = kNetRxUrgent; // (the game thread's: the relay's verdict on the datagram ReceiveNext gave)
 COOP_LOCAL(g_rx_verdict, "this copy's link: its wire, acks and relays (transport)");
+} // namespace
+namespace netplay_internal {
 std::atomic<std::uint32_t> g_reader_hello[kNetSocketPeers] = {}; // (each peer's last Hello's session as the reader read it: MeetPassBy's)
 COOP_LOCAL(g_reader_hello, "this copy's link: its wire, acks and relays (transport)");
+} // namespace netplay_internal
+namespace {
 
 // Every passing on of one datagram by plan (the reader's; the game thread's for one the plan could not judge): its verdict.
 int PassBy(const RelayPlan &plan, const unsigned char *data, int size, int from_peer) {

@@ -2190,7 +2190,7 @@ void LinkPartnerFromAnyPeer(PeerIx px) {
     if (heard[0] == std::chrono::steady_clock::time_point{}) {
         heard[0] = now;
     }
-    if (g_joinload.sending && g_joinload.to_peer > 0) {
+    if (g_joinload.sending && g_joinload.star) {
         return; // (coop-seattwo: its load goes by peer: no two trade places meanwhile)
     }
     const bool silent = !(g_link.peers[0].peer_hello_got || (heard[0] != std::chrono::steady_clock::time_point{} && now - heard[0] < std::chrono::seconds(2)));
@@ -2211,9 +2211,7 @@ void LinkPartnerFromAnyPeer(PeerIx px) {
         }
         const int was = g_link.peers[0].player.n();
 
-        std::swap(g_link.peers[0], g_link.peers[k]);
-        std::swap(heard[0], heard[k]);
-        NetSocketSwapPeers(0, k);
+        PeersTradePlaces(0, k);
         if (here) {
             CoopWorldsPairRowFrom(g_link.peers[0].player.n());
         }
@@ -2231,7 +2229,8 @@ void Listen(PeerIx px) {
     if (g_link.dead) {
         return;
     }
-    if (g_joinload.to_peer > 0) {
+    PeersTradeTest();
+    if (g_joinload.star) {
         JoinLoadStarTick(); // coop-seattwo: a load to a friend who joins while this copy is apart, at its own peer
     } else {
         JoinLoadHostTick(px); // coop-joinload: the host's load pieces to a joiner, while they go
