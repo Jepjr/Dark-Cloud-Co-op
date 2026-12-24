@@ -9397,6 +9397,8 @@ void CoopWorldsHostCompany(std::int64_t tick) {
     }
 }
 
+static void SceneWalkStep(); // (coop-knownissues, below: by CoopWorldsTakeExitDecide)
+
 void CoopWorldsTick(bool up, std::int64_t tick) {
     coop::DngMesTagStep();             // issue #311: the dungeon message's tag ends with it, on every copy's tick
     BoardForTest(NetplayLinkTick()); // coop-staleaudit (a test hook)
@@ -9641,6 +9643,8 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         }
         std::fflush(stderr);
     }
+
+    SceneWalkStep();
 
     // The leaver out of the town it left (another place), or walking there again for 2 s (its way out undone).
     if (g_state.leaving && !(Here() == g_state.left_from)) {
@@ -10052,6 +10056,19 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
             std::fprintf(stderr, "worlds: test: this copy (linked, player %d) sets game flag %d at link tick %lld\n", coop::LinkedAs().n(), flag,
                          (long long) NetplayLinkTick());
             SaveData->SetGameFlag(flag, 1);
+        }
+    }
+    // (tests, DC_WORLDS_TEST_PART_SEEN=T:P: every copy linked, not apart, has seen the finished story of its town's Georama part P from link tick
+    // T: the cat is in Toan's house (part 0) only after it)
+    if (static const char *part_seen = TestEnv("DC_WORLDS_TEST_PART_SEEN"); part_seen != nullptr && !g_state.apart && NetplayLinkUp()) {
+        COOP_LOCAL_FN(test) static bool done = false;
+        int         at = 0, part = 0;
+
+        if (!done && std::sscanf(part_seen, "%d:%d", &at, &part) == 2 && NetplayLinkTick() >= at) {
+            done = true;
+            EditPartsInfo.SetCompEvent(part, 1);
+            std::fprintf(stderr, "worlds: test: Georama part %d's finished story counts as seen (%d) at link tick %lld\n", part, EditPartsInfo.GetCompEvent(part),
+                         (long long) NetplayLinkTick());
         }
     }
 
@@ -11194,6 +11211,52 @@ static void GameOverRoles(const coop::Transition &t) {
 }
 COOP_STEP(Leave, Roles, GameOverRoles);
 
+// coop-knownissues: a floor's scene took every copy to this map and nobody has walked here since: all that happens is still that scene, whatever
+// event or room of the map it goes on in (Moon Sea 8's goes on in a room, the Gallery of Time 25's in its map's arrival), so everyone's.
+static int g_scene_walked = -1; // the free walk steps in a row since the scene's jump; -1 no scene goes on
+COOP_SHARED(g_scene_walked);
+
+static bool SceneGoesOn() {
+    return g_scene_walked >= 0 && mode == GAME_MODE_EDIT && !Mutated("floor_scene_splits");
+}
+
+// Each linked step in a town map: a second of free walk, and the map is played as any.
+static void SceneWalkStep() {
+    if (g_scene_walked < 0) {
+        return;
+    }
+    if (g_state.apart || !g_state.up) {
+        g_scene_walked = -1;
+        return;
+    }
+    if (mode != GAME_MODE_EDIT) { // (on the way there)
+        return;
+    }
+    g_scene_walked = (EdInteriorFlag != 0 ? CoopTownIndoorWalks() : GameMode == ED_MODE_WALK) ? g_scene_walked + 1 : 0;
+    if (g_scene_walked >= 60) {
+        g_scene_walked = -1;
+    }
+}
+
+// coop-knownissues: this jump is a scene's, not a player's way out: on a floor, any script's but an "out" event's (the exit gate, a boss room's
+// way on: CoopWorldsFloorGate; BtEventInfo's running script is cleared by now) and not an Escape (no script's: NextMapNo is not set yet); in a town map,
+// anything while the scene goes on.
+// DC_WORLDS_MUTATE=floor_scene_splits (twin): player 1's way out, as before.
+static bool SceneTakesAll(int next_map) {
+    if (mode == GAME_MODE_EDIT) {
+        return SceneGoesOn();
+    }
+    if (mode != GAME_MODE_DUNGEON || NextMapNo != next_map || NowEventMan == nullptr || Mutated("floor_scene_splits")) {
+        return false;
+    }
+    for (const CDungeonEventData &data : NowEventMan->event) {
+        if (data.event != nullptr && data.event->script_no == EdEventInfo.event_no && std::strncmp(data.event->name, "out", 3) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool CoopWorldsTakeExitDecide(int next_map) {
     if (!On() || !g_state.up || coop::LinkPlayer().none() || g_state.apart) {
         return true;
@@ -11221,6 +11284,20 @@ static bool CoopWorldsTakeExitDecide(int next_map) {
     if (CoopWorldsStorySceneLeaves()) {
         std::fprintf(stderr, "worlds: the story scene %d leaves town for map %d at link tick %lld: both copies go\n", (int) EdEventInfo.event_no, next_map, (long long) g_state.tick);
         std::fflush(stderr);
+        return true;
+    }
+
+    // coop-knownissues: a floor's scene that goes on in another map (Shipwreck 18's and the Gallery of Time 25's opening, Moon Sea 8's scene, a
+    // boss's end), and that map's scene going back to the floor or on: watched by everyone together, so every copy goes, linked, on this tick.
+    // It split as player 1's exit: the others stood on a floor whose opening had not placed them (the Gallery's crashed their copies).
+    if (SceneTakesAll(next_map)) {
+        std::fprintf(stderr, "worlds: the scene (script %d) goes on in map %d at link tick %lld: every copy goes\n",
+                     (int) EdEventInfo.event_no, next_map, (long long) g_state.tick);
+        std::fflush(stderr);
+        if (mode == GAME_MODE_DUNGEON) {
+            coop::TransitionLeave(coop::LeaveWhy::GameOver, coop::Side::Stays, 0, "CoopWorldsTakeExitDecide (a floor's scene)"); // (GameOverRoles)
+        }
+        g_scene_walked = mode == GAME_MODE_DUNGEON ? 0 : next_map >= 200 && next_map < 300 ? -1 : g_scene_walked; // (back on a floor: over)
         return true;
     }
 
@@ -12420,6 +12497,11 @@ bool CoopWorldsTakeInterior(const char *name) {
 }
 
 static bool CoopWorldsTakeInteriorDecide(const char *name) {
+    if (On() && g_state.up && !g_state.apart && name != nullptr && SceneGoesOn()) {
+        Log("the scene goes on in a room: every copy goes in");
+        return true;
+    }
+
     // coop-windmill: a finished part's scene that every player along watches together: its jump indoors takes them all, no split
     // (and no door gate: its story is the one they gathered for). DC_WORLDS_MUTATE=part_scene_gather_off (twin): as any door.
     if (On() && g_state.up && !g_state.apart && name != nullptr && PartSceneRunsHere() && !Mutated("part_scene_gather_off")) {
@@ -12616,7 +12698,7 @@ bool CoopWorldsLeaveBuildingBy(coop::PlayerNum player) {
     // must never hold the other): the player who took it goes out, the other stays inside, and the copies are apart
     // until they meet again (the town's merge, or the building's). Beside each other at the door, both go out.
     // DC_WORLDS_MUTATE=no_building_split (twin): both go out whoever took it, as before.
-    if (!On() || !g_state.up || coop::LinkPlayer().none() || g_state.apart || EdInteriorFlag == 0 || Mutated("no_building_split")) {
+    if (!On() || !g_state.up || coop::LinkPlayer().none() || g_state.apart || EdInteriorFlag == 0 || SceneGoesOn() || Mutated("no_building_split")) {
         return true;
     }
 
@@ -19209,7 +19291,7 @@ bool CoopWorldsDungeonEventAlone(const void *program, int event_no) {
     }
 
     if (!On() || !g_state.up || CoopWorldsApart() || coop::LinkPlayer().none() || mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || program == nullptr ||
-        event_no <= 0 || !IntoDungeonOnly(program, event_no) || Mutated("dungeon_event_together")) {
+        event_no <= 0 || SceneGoesOn() || !IntoDungeonOnly(program, event_no) || Mutated("dungeon_event_together")) {
         return true;
     }
 
