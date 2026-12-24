@@ -410,6 +410,7 @@ bool        CoopDayTransView(float (*view)[4], float *eye); // coop-daytrans: th
 void        CoopDayTransDraw();            // coop-daytrans: the scene's windows and fade (shown where its player watches)
 int         CoopTalkVillager(int k);       // coop-daytrans: the villager (EdVillager index) player k talks with, or -1
 bool        CoopTownPlayerPresent(int k);  // coop-daytrans: player k (0 up) plays in this town now
+void        CoopTownPlayersComeIn(std::uint8_t players); // coop-threefaults: players into the lockstep: a body not loaded yet goes to its stand
 bool        CoopTownSeatPlace(int slot, float *pos, int from = 2); // coop-six wave 5: a seat's town walker's place (slots from-5), false off a town walk
 const char *CoopTownPlayerBusy(int k);     // coop-daytrans: what player k is busy with, nullptr when free
 const char *CoopTownPlayerSkipsScene(int k); // boxclock: busy, or in a ring of theirs (a co-op box): they skip the time of day's scene

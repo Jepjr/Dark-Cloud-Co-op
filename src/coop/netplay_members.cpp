@@ -155,6 +155,9 @@ void MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t 
     for (std::size_t k = 1; k < entries.size(); k++) {
         DueAdd(entries[k].first, entries[k].second, entries[k].how);
     }
+    if (!g_members.due.empty()) { // coop-threefaults: (a player on the way in at the take: its command was before it, no step of it comes in this replay)
+        CoopTownPlayersComeIn((std::uint8_t) (g_members.due.back().copies & ~g_members.now & ~CopyBit(g_link.player)));
+    }
     // (R1 step 6: DC_NETPLAY_MUTATE=star_joiner_plays_early (twin, NetplaySeatPlays'): this copy's player in from the replay's start)
     if (NetplayMutated("star_joiner_plays_early")) {
         g_members.now |= CopyBit(g_link.player.get());

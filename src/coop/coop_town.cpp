@@ -10623,6 +10623,32 @@ static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t t
 [[maybe_unused]] static const bool g_seat_stand_handler = (NetplaySetCommandHandler(kCmdSeatStand, ApplySeatStand), true);
 COOP_CONST(g_seat_stand_handler, "a message handler's id, set once at the start");
 
+// coop-threefaults (DCO-1002's class, whole): the place a state set gives a body is for a load the group does not make: it had the body loaded at
+// the take. A player who comes into the lockstep after the take was out of it then, gone or only catching up, the pair's partner or not: every copy
+// loads them as they come in, at their stand, and spends it. A copy that took the state in between kept the set's place for that load, so they stood
+// elsewhere on that copy alone and their stand stayed set there (OUT OF SYNC). The place is dropped here instead, on the tick they come in. (This
+// copy's own player is out at its own take, always: its place is the set's. With no stand set and the player not gone, the place is all there is.)
+// DC_COOP_MUTATE=come_in_at_set_place (twin): kept.
+static bool GoneAtTake(coop::PlayerNum player); // (below, beside the state set's town record)
+void CoopTownPlayersComeIn(std::uint8_t players) {
+    if (Mutated("come_in_at_set_place")) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        TownWalker &seat = g_towns[p.slot()];
+        const bool  join = g_join_place && p.slot() == g_join_place_slot;
+
+        if ((players >> p.slot() & 1) == 0 || seat.loaded >= 0 || p == coop::LinkPlayer() || (!seat.place_given && !join) ||
+            (!coop::SpawnStandFor(p).set && !GoneAtTake(p))) {
+            continue;
+        }
+        seat.place_given = false;
+        g_join_place = g_join_place && !join;
+        std::fprintf(stderr, "seats: a player (the players in %02x) comes in after the state this copy took: loaded at its stand, not at the set's place, at link tick %lld\n",
+                     1 << p.slot(), (long long) NetplayLinkTick());
+    }
+}
+
 // coop-v04-landreds (test_fishing's catch-up row, OUT OF SYNC on g_stands at every compare past her return): a player taken back into the
 // lockstep whose town body this copy kept loaded through its time out (a catch-up's player is not gone: its body stays, she fishes on) has
 // no load here to spend the stand the group's word set (ApplySeatStand, which stood the body there already). Its own copy takes the stand
@@ -10633,6 +10659,7 @@ static void ReturnStandSpent(const coop::Transition &t) {
     if (t.kind != coop::StepKind::Return || t.back != coop::ReturnPart::Members) {
         return;
     }
+    CoopTownPlayersComeIn(t.players);
     for (const coop::PlayerNum p : coop::Joiners()) {
         const TownWalker &seat = g_towns[p.slot()];
         coop::SpawnStand  stand;
@@ -16276,6 +16303,9 @@ struct TownSync {
 };
 TownSync g_town_sync;
 COOP_CARRIED(g_town_sync, "town place", "the town place as the set is taken (CoopTownSyncTake), put by CoopTownSyncApply");
+static bool GoneAtTake(coop::PlayerNum player) {
+    return (g_town_sync.gone & 1u << player.slot()) != 0;
+}
 
 unsigned char *CoopTownSyncBytes(std::size_t *size) {
     *size = sizeof g_town_sync;
@@ -16837,15 +16867,8 @@ void CoopTownSyncApply() {
     // Only a file that showed her, with co-op on: a single-player town file (town-single, co-op off) carries her place too
     // (the take loads her, unshown), and loading her there drew her in a game with none (f-interp-parts, d-solo-town: saved
     // DIFFERENT, train 52 45d20b26).
-    // coop-redsB (test_apart's host outage of three, OUT OF SYNC on g_stands[1] 1 run in 4, 12-08 and 12-21): a partner out of the group at the
-    // take (gone) has its body in the set, but no copy of the group has it loaded: they all load it at its own return's tick, at its stand, which
-    // that load spends. Player 3 back just before player 2 kept the set's place for that load, and player 2's stand stayed set on player 3's copy
-    // alone. Loaded here as the group's copies load it. (This copy's own player is out at its own take, always: its place is the set's.)
-    // DC_COOP_MUTATE=join_place_of_gone (twin): kept, as before.
-    const coop::MaybePlayer pair_player = coop::BodyPlayerNo(); // (the pair scope above)
-    const bool              pair_gone = !NetplayStateFileApplying() && pair_player != coop::LinkPlayer() && (g_town_sync.gone & 1u << pair_slot) != 0 &&
-                           !Mutated("join_place_of_gone");
-    g_join_place = hers.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !pair_gone && !Mutated("join_place_late");
+    // (a partner out of the group at the take: its place is dropped as it comes in, CoopTownPlayersComeIn)
+    g_join_place = hers.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !Mutated("join_place_late");
     g_join_place_slot = coop::CurSlot();
     g_join_yaw = hers.yaw;
     // coop-train52 (p-p2-absent-town: a host alone loads town-both, saved with her shown and counted): an online copy with no
