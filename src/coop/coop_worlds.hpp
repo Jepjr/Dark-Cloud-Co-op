@@ -709,8 +709,20 @@ bool CoopWorldsTogether();
 // coop-joinatla: the game's first entry into a dungeon lays out its Atla (BtAtraListMake, from the random state): the
 // state it was laid out from is kept, and goes with the floor's progress, so the other copy lays out the same.
 void CoopWorldsAtlaListMake(int dungeon);
+// coop-saveimage (coop_inventory_profilebags.ipp): whether the save menu's confirm makes the game's image again now, before the bags go home or after.
+bool CoopSaveImageAgain(bool bags_home);
 struct CoopSaveBagsHome {
     CoopSaveBagsHome() { CoopWorldsBagsSaveBack(); }
+    // The save menu's confirm (SaveToMc): make_image makes the game's image as the game is now, on the bags' right side.
+    template <typename MakeImage> explicit CoopSaveBagsHome(MakeImage &&make_image) {
+        if (CoopSaveImageAgain(false)) {
+            make_image();
+        }
+        CoopWorldsBagsSaveBack();
+        if (CoopSaveImageAgain(true)) {
+            make_image();
+        }
+    }
     ~CoopSaveBagsHome() { CoopWorldsBagsFollow(); }
 };
 

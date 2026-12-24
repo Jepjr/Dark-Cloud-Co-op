@@ -1251,6 +1251,15 @@ bool BagFileWrite(const fs::path &save_directory);
 
 using namespace coop;
 
+// coop-saveimage: the save menu made the game's image as its screen opened, but the files beside it (coop-p2.dat, coop-bags.json, the quests')
+// are written at the confirm, and the others play on in between: an item sent to player 1 was in neither, one taken from the storage in both.
+// SaveToMc makes the image again. The copy that writes the files: with every bag home, as they are written. A joiner's copy writes none, and
+// its save keeps the bag its menu shows (apart, its own, in the game's pack): made before the bags go home.
+// DC_COOP_MUTATE=save_image_opened (twin): the image of the opening, as before.
+bool CoopSaveImageAgain(bool bags_home) {
+    return bags_home != ThisCopyJoins() && !Mutated("save_image_opened");
+}
+
 bool CoopInventorySave(const std::filesystem::path &save_directory) {
     // The host keeps the bag; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
     // DC_COOP_MUTATE=save_p2_only (twin, with CoopPartySave's): player 2's copy alone writes none, as before coop-six5.
