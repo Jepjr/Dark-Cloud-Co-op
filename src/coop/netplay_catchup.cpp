@@ -2062,10 +2062,24 @@ bool StarApplyWaits(const CatchRef &cx) {
 // the last part first waited out its clock's tick like any other, on a copy that plays no tick till the set is in (black). That
 // frame now ends without the wait, so the next one starts, and applies, at once (CoopPerfCatchingUp, as a late frame does).
 // DC_NETPLAY_MUTATE=apply_next_tick (twin): the wait, as before.
-bool NetplayStateSetDue() {
+static bool StateSetHere() {
     static const bool twin = NetplayMutated("apply_next_tick");
-    const bool        due = TakesState(RootCatch()) && RootCatch().s.apply_due && RootCatch().so.on && RootCatch().c.active && !twin && !StarApplyWaits(RootCatch()) &&
-                      !SnapUnpackPending(RootCatch()); // (SnapFrameStart's apply condition)
+
+    return TakesState(RootCatch()) && RootCatch().s.apply_due && RootCatch().so.on && RootCatch().c.active && !twin && !StarApplyWaits(RootCatch());
+}
+
+// coop-redsA (test_join's handover row, red since coop-applyspread): the set is all here and still being unpacked on its thread. The unpack ends
+// after the frame's own work as a rule (14.5 ms), so no frame's end found the set due and each waited out its clock, the set lying ready. The
+// frame's end now waits for the unpack instead, to the clock's next tick at most (CoopPerfCatchingUp). DC_NETPLAY_MUTATE=unpack_waits_frame
+// (twin): the clock's wait, as before.
+bool NetplayStateSetUnpacking() {
+    static const bool twin = NetplayMutated("unpack_waits_frame");
+
+    return !twin && SnapUnpackPending(RootCatch()) && StateSetHere();
+}
+
+bool NetplayStateSetDue() {
+    const bool due = StateSetHere() && !SnapUnpackPending(RootCatch()); // (SnapFrameStart's apply condition)
 
     if (COOP_LOCAL_FN(log) static std::int64_t said = -1; due && said != (std::int64_t) g_link.session * 1000003 + RootCatch().s.in_tick) {
         said = (std::int64_t) g_link.session * 1000003 + RootCatch().s.in_tick;

@@ -304,6 +304,11 @@ std::int64_t CoopPerfMadeUp() {
 }
 
 bool CoopPerfCatchingUp() {
+    if (!ClockUnbounded() && g_perf.started) { // coop-redsA: a state set all here but its unpack: this wait ends as that does, or as the clock's tick
+        for (const std::int64_t tick = ClockPump(); NetplayStateSetUnpacking() && ClockPump() == tick;) {
+            SDL_DelayPrecise(250000);
+        }
+    }
     if (NetplayStateSetDue()) { // coop-firsttick: the frame that took a state set's last part skips its wait (netplay.cpp)
         return true;
     }

@@ -660,7 +660,7 @@ bool ProfileBagsJoinBag(int player, const std::string &name, std::vector<unsigne
     return true;
 }
 
-void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<unsigned char> &bytes, bool host) {
+void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<unsigned char> &bytes, bool host, bool live) {
     const int p = player - 1;
 
     if (bytes.size() < sizeof(ProfileBag) || p < 0 || p >= kMaxPlayers || SaveData == nullptr) {
@@ -702,12 +702,19 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
     // every copy as the last word lands, some ticks on: what went into that seat's bag between (its own things put by their ids, queued ahead of
     // it) was undone (test_split's join given up and started again: 40 Cheeses put at 2345-2536, the bag read at 2334 given at 2541, none left).
     // The seat's live bag is that bag and newer: it stays. DC_COOP_MUTATE=rejoin_bag_given (twin): given again, as before.
-    if (!same || Mutated("rejoin_bag_given")) {
+    // coop-redsA (test_lobby's join with no snapshot, OUT OF SYNC at its first sum): that it stays is the host's word with the bag (live), one
+    // answer on every copy. Each copy read its own owner record (same), which no checkpoint carries: a joiner that had loaded in had its
+    // profile named there, then replayed from the host's checkpoint, its seat's nameless bag, and kept that one while the host held the
+    // profile's. A pair's join (its bag read and given with no ticks of others' words between) always gives, as before 34d5d30f0.
+    // DC_COOP_MUTATE=join_bag_by_own_record (twin): each copy by its own record, as before.
+    const bool stays = Mutated("join_bag_by_own_record") ? same : live;
+
+    if (!stays || Mutated("rejoin_bag_given")) {
         GiveBag(p, status, bag);
     }
     g_bag_owner[p] = name;
     std::fprintf(stderr, "coop-inv: profile bags: the joiner is %s, bag %s (%d carried, %d gilda; was %s's)\n", name.c_str(),
-                 !same ? "given" : "given again (its own already)",
+                 !stays ? "given" : "given again (its own already)",
                  Carried(bag.pack), bag.gilda, was.empty() ? "nobody" : was.c_str());
     if (TestEnv("DC_COOP_TEST_ROD_SAVE") != nullptr) {
         RingSay("after the join's bag"); // (coop-rodring's test: where the keys are on each copy once she has her bag)
@@ -732,6 +739,7 @@ std::vector<unsigned char> JoinWordsTemplate(std::size_t bytes) {
 // A star joiner's name and bag as its words come (kCmdJoinBag), over several ticks: game state, in the state set (snapshot-allow.txt), so a
 // copy whose join's state set is taken between the first word and the last still has the first ones (heap storage would part it there).
 constexpr std::size_t kJoinWordsMax = 4096;
+constexpr std::size_t kJoinWordsLiveAt = 15; // (the name's 16 bytes: 15 of it, then whether the seat's bag is that profile's already on the host)
 static_assert(kJoinWordsMax / 4 <= (std::size_t) kJoinBagWordsMax, "a join bag's word index fits kCmdJoinBag's a and b under its begin and end bits"); // coop-v04-flagbits
 struct JoinWords {
     unsigned char buf[kJoinWordsMax];
@@ -751,7 +759,8 @@ bool ProfileBagsJoinWords(int player, const std::string &name, std::vector<std::
     }
     std::vector<unsigned char> all(16, 0);
 
-    std::memcpy(all.data(), name.data(), std::min<std::size_t>(name.size(), 15));
+    std::memcpy(all.data(), name.data(), std::min<std::size_t>(name.size(), kJoinWordsLiveAt));
+    all[kJoinWordsLiveAt] = g_bag_owner[player - 1] == name ? 1 : 0; // (a rejoin: the seat's live bag is this one and newer, ProfileBagsJoinTake)
     all.insert(all.end(), bag.begin(), bag.end());
     bytes = (int) all.size();
     if ((std::size_t) bytes + 3 > kJoinWordsMax) {
@@ -822,12 +831,13 @@ void ProfileBagsJoinWordsEnd(int player, int words, bool host) {
     }
     char name[16] = {};
 
-    std::memcpy(name, jw.buf, 15);
+    std::memcpy(name, jw.buf, kJoinWordsLiveAt);
+    const bool live = jw.buf[kJoinWordsLiveAt] != 0;
     const std::vector<unsigned char> bag(jw.buf + 16, jw.buf + jw.bytes);
 
     jw.size = 0;
     std::fprintf(stderr, "coop-inv: profile bags: P%d's join bag from the host (%d words) at link tick %lld\n", player, words, (long long) NetplayLinkTick());
-    ProfileBagsJoinTake(player, name, bag, host);
+    ProfileBagsJoinTake(player, name, bag, host, live);
 }
 
 // coop-bagoverflow test hooks (x-clown-full -Case resync | save), once, the first tick player 2's throw-away is pending (her menu

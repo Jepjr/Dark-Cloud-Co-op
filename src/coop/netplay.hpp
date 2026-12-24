@@ -223,6 +223,8 @@ bool NetplayConfigured();
 bool NetplayCatchingUp();
 // coop-firsttick: this copy holds the whole of the host's state set, its apply due at the next frame start.
 bool NetplayStateSetDue();
+// coop-redsA: ... all of it, its unpack on its own thread still under way.
+bool NetplayStateSetUnpacking();
 // A joiner replaying the host's pads, from the replay's tick 0 to the lockstep (waits for the next blob included).
 bool NetplayReplaying();
 bool NetplayCatchupBeforeTick0(); // swapfix2: a checkpoint's place, its recording's (or replay's) tick 0 not yet
