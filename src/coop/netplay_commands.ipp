@@ -51,6 +51,23 @@ NetCommand TakeQueuedCommand(std::int64_t frame) {
     if (g_command_queue.empty() || TestQueueHeld(g_command_queue.front())) {
         return NetCommand{};
     }
+    // coop-nightreds: nor while this link still waits for the state it starts from: that state's lockstep starts its frames anew (EnterLockstep,
+    // Resync), so a command on a frame from before it is played on no copy. A told item lost its first word so (the rest went on, and was
+    // refused as an item the game does not have); a menu's, a swap's or an option's was lost whole. They wait in their order for the first
+    // frame that counts, whoever joins. DC_NETPLAY_MUTATE=command_before_state (twin): put on such a frame, as before.
+    if (g_link.awaiting_sync) {
+        const bool twin = NetplayMutated("command_before_state");
+
+        if (COOP_LOCAL_FN(log) static std::uint64_t said = 0; said != (std::uint64_t) g_link.session) {
+            said = (std::uint64_t) g_link.session;
+            std::fprintf(stderr, "netplay: command %d (a %d b %d) made before this link's state is in: %s [link tick %lld]\n", (int) g_command_queue.front().kind,
+                         (int) g_command_queue.front().a, (int) g_command_queue.front().b, twin ? "on a frame no copy plays (twin)" : "it waits for the lockstep",
+                         (long long) g_link.tick);
+        }
+        if (!twin) {
+            return NetCommand{};
+        }
+    }
 
     NetCommand command = g_command_queue.front();
 

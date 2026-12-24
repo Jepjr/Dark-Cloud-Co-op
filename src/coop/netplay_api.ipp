@@ -707,6 +707,10 @@ bool NetplayHasPlayer() {
     return coop::LinkPlayer().has();
 }
 
+bool NetplayAwaitsState() {
+    return g_link.up && g_link.awaiting_sync;
+}
+
 // The same on both copies: the host stops recording and the joiner stops replaying at the join tick (EnterLockstep).
 bool NetplayNoLockstep() {
     return g_link.up && CopiesAt(g_link.tick) == 0;

@@ -63,6 +63,7 @@ bool NetplayPartnerLinked();
 // R1 step 6: no lockstep at this tick with the link up: a catch-up's S..J (its set empty on both copies), a star joiner's before its state
 // set's schedule. A star join's replay is the group's lockstep (false here). The schedule's, alike on every copy at the tick.
 bool NetplayNoLockstep();
+bool NetplayAwaitsState(); // coop-nightreds: linked, the state this link starts from not in yet
 // R1 step 6: twins' reads of the replay's own ticks (scan_in_catchup, swap_in_catchup, replay_menu_own): false without them.
 bool NetplayTwinReplayTicks();
 

@@ -291,7 +291,10 @@ void ItemsTick(bool apart, bool in_game) {
         g_known.clear(); // (nobody else in the game, or its state not here yet)
         return;
     }
-    const bool due = g_tick % 30 == 0;
+    // Test hook (DC_COOP_TEST_ITEMS_DUE_AT_LINK=1): the half second's compare also falls on every tick of a link that waits for its state (by
+    // itself it does about once in thirty links: test_p3join's given-up join, red now and then).
+    static const bool at_link = TestEnvOn("DC_COOP_TEST_ITEMS_DUE_AT_LINK");
+    const bool        due = g_tick % 30 == 0 || (at_link && NetplayAwaitsState());
 
     if (due || chain != Lists().chain || gone != Lists().gone_n) {
         Compare(party, apart, due && !NetplayNoLockstep());
