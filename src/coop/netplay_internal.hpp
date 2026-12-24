@@ -2097,6 +2097,8 @@ void MeetOver(coop::PlayerNum player);
 void MeetServe(PeerIx px);
 void SumsCountFrom(coop::PlayerNum player, std::int64_t tick);
 bool SumsLeftOut(coop::PlayerNum player); // coop-threefaults: the host: none of its sums is this lockstep's yet
+void LeadOutForget(); // coop-threefaults: the session is over (netplay_checksum.cpp)
+void LeadOutDone(); // coop-threefaults: this copy is in a lockstep again, or on a new link: its leave as the leader is over (netplay_checksum.cpp)
 void SumsCatchForget(); // coop-threefaults: a link's start: no copy is out to catch up in it yet, no sum of it heard (netplay_checksum.cpp)
 void MeetByHost(coop::PlayerNum first);
 bool ComingTo(coop::PlayerNum player); // (the host: that lone player leads a group of one till it has taken him in)

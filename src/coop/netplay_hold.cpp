@@ -24,6 +24,7 @@ void SessionForget(PeerIx px) {
     JoinsForget();
     HoldReset();
     MembersBegin(0);
+    LeadOutForget();
     MembersForgetDue();
 
     const auto fresh = std::make_unique<Link>(); // (too large for the stack)

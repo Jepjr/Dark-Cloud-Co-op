@@ -1202,23 +1202,59 @@ void CatchUpOne(const Roster &at, coop::PlayerNum p) {
 std::int64_t g_lead_out_at = -1; // the link tick this copy (the leader) asked its leave at
 COOP_LOCAL(g_lead_out_at, "the link's machinery: the leader's hand-over asked (the desync's judge)");
 
+std::int64_t g_lead_out_last = -1; // coop-threefaults: when the last leave was asked (NowMs), kept once it is back
+COOP_LOCAL(g_lead_out_last, "the link's machinery: the leader's last hand-over (the desync's judge)");
+constexpr std::int64_t kLeadOutBrakeMs = 10000;
+bool g_lead_out_soon = false; // and that one came within kLeadOutBrakeMs of the one before it
+COOP_LOCAL(g_lead_out_soon, "the link's machinery: the leader's hand-overs, one soon after another (the desync's judge)");
+
 bool LeadOutAsked() {
     return g_lead_out_at >= 0 && g_link.tick >= g_lead_out_at && g_link.tick < g_lead_out_at + 600;
 }
 
+// The brake: a copy that goes on differing would leave, come back and leave again every second or so, a stop for its player each time. After a leave
+// within 10 s of the one before it, the next waits 10 s: at most two come close together. It holds this copy's own leave alone, nobody else's
+// catch-up. By the clock and kept for the session: players 2 to 6 come back on a new link, whose ticks start again. DC_NETPLAY_MUTATE=
+// lead_out_unbraked (twin): none.
+bool LeadOutBraked() {
+    return g_lead_out_soon && NowMs() - g_lead_out_last < kLeadOutBrakeMs && !NetplayMutated("lead_out_unbraked");
+}
+
 void LeadOut(std::int64_t frame) {
-    if (LeadOutAsked()) {
+    if (LeadOutAsked() || LeadOutBraked()) {
         return;
     }
     NetCommand command;
 
     command.kind = kCmdLeadOut;
     command.c = (std::uint32_t) frame;
+    g_lead_out_soon = g_lead_out_last >= 0 && NowMs() - g_lead_out_last < kLeadOutBrakeMs;
+    g_lead_out_last = NowMs();
     g_lead_out_at = g_link.tick;
     NetplayQueueCommand(command);
     std::fprintf(stderr, "netplay: lead: this copy (%02x, the leader) differs from most of its group at tick %lld: it leaves the group where it stands "
                          "and catches up as an arriver; the rest play on [link tick %lld]\n",
                  (unsigned) CopyBit(g_link.player), (long long) frame, (long long) g_link.tick);
+}
+
+// coop-threefaults: the leave is over once this copy is in a lockstep again (EnterLockstep) or on a new link (SumsCatchForget). Player 1 comes back on
+// the same link some 30 ticks later and leads again: his ask, kept its 600 ticks, let him judge nothing till they passed (a copy apart then stayed so
+// some 10 s), and on a later link for the same tick numbers. The sums heard go with it: they are of the state he gave up, so none is judged late.
+// DC_NETPLAY_MUTATE=lead_out_kept (twin): both kept, as before.
+void LeadOutDone() {
+    if (g_lead_out_at < 0 || NetplayMutated("lead_out_kept")) {
+        return;
+    }
+    g_lead_out_at = -1;
+    for (SumsHeard &heard : g_heard) {
+        heard = SumsHeard{};
+    }
+}
+
+// The session's end (SessionForget): the brake free for the next one.
+void LeadOutForget() {
+    g_lead_out_last = -1;
+    g_lead_out_soon = false;
 }
 
 // The leader: a tick's verdict once every member's sum of it is weighed (or a later tick's sums came first: by the ones heard): the copies apart
@@ -1268,6 +1304,7 @@ void SumsCatchForget() {
             heard = SumsHeard{};
         }
     }
+    LeadOutDone();
 }
 
 void JudgeWhole(const Roster &at, SumsHeard &h) {
@@ -1381,7 +1418,8 @@ void CompareChecksum(const CatchRef &cx, const Roster &at, std::uint32_t theirs,
             heard.of[from.get().slot()] = theirs;
             heard.own = g_link.sums[i];
             for (SumsHeard &older : g_heard) { // (coop-v04-firstthere: a tick whose sums never all came, a member gone: judged by the ones heard)
-                if (older.frame >= 0 && older.frame < frame && older.at.has_value()) {
+                // (coop-threefaults: nor one from before a resync, which gave every copy one state: a copy that was apart then is not now)
+                if (older.frame >= 0 && older.frame > g_link.resynced_at && older.frame < frame && older.at.has_value()) {
                     Judge(*older.at, older);
                 }
             }

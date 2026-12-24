@@ -709,6 +709,7 @@ void EnterLockstep(PeerIx px, std::int64_t join) {
     for (std::int64_t &frame : g_link.sums_frame) {
         frame = -1;
     }
+    LeadOutDone();
 
     g_link.tick = join;
     g_test_lockstep_from = join; // coop-keydoor (NetplayTestLockstepFrom)
