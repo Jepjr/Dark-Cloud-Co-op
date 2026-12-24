@@ -277,6 +277,8 @@ void PartnerCameraTick() {
 // camera keeps his angle only when its line from her own follow point is clear; else it goes behind her, then round from
 // there by 45 degrees each side, to the first angle whose line is clear 30 or more (the longest if none), at that clear
 // length up to the game's own 60 (MainCamera__4's at the floor's load), his height kept. Both copies alike (game state).
+// coop-knownissues (issue 270): behind its own body first, as retail's opening leaves its player's (BtSystemScriptAfter); the angle
+// copied from player 1's is the second try. DC_COOP_MUTATE=last_left_in_niche (twin): the copied angle first, as before.
 void PartnerCameraClearStart(CCameraFollow *camera) {
     if (CurBodyObject() == nullptr || CurBody().chara->frame == nullptr || NowDngMap == nullptr) {
         return;
@@ -287,7 +289,8 @@ void PartnerCameraClearStart(CCameraFollow *camera) {
     const float follow[4] = {CurBody().pos[0], CurBody().pos[1] + 13.5f, CurBody().pos[2], 1.0f};
     const float copied = camera->angle;
     const float behind = rotation[1] + PI;
-    const float tries[] = {copied, behind, behind + PI / 4.0f, behind - PI / 4.0f, behind + PI / 2.0f, behind - PI / 2.0f,
+    const bool  copied_first = CoopMutate("last_left_in_niche");
+    const float tries[] = {copied_first ? copied : behind, copied_first ? behind : copied, behind + PI / 4.0f, behind - PI / 4.0f, behind + PI / 2.0f, behind - PI / 2.0f,
                            behind + 3.0f * PI / 4.0f, behind - 3.0f * PI / 4.0f, behind + PI};
     float       best = copied;
     float       best_back = -1.0f;
@@ -304,7 +307,7 @@ void PartnerCameraClearStart(CCameraFollow *camera) {
         }
     }
     best = std::remainder(best, 2.0f * PI);
-    std::fprintf(stderr, "coop: p2 camera from the player's: his angle %.2f clear %.0f from her; set %.2f (%.0f from behind her), %.0f back, %.1f up\n",
+    std::fprintf(stderr, "coop: a camera from the player's: his angle %.2f clear %.0f from her; set %.2f (%.0f from behind her), %.0f back, %.1f up\n",
                  copied, ForestCameraBack(follow, copied, camera->height, 60.0f), best,
                  std::fabs(std::remainder(best - behind, 2.0f * PI)) * 180.0f / PI, best_back, camera->height);
     camera->angle = best;

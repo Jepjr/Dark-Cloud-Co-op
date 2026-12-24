@@ -511,9 +511,32 @@ void StandBesideArrival() {
             }
         }
     } else if (own && selectMapNo == 1 && !opening && was) {
-        // (round 7: the forest's opening ends with every walker where its walk left it: the last at the niche's end, the others
-        // on their forward spots; nobody hops)
+        // (round 7: the forest's opening ends with every walker where its walk left it, on their forward spots)
         held = -1;
+        // coop-knownissues (issue 270): the partner last out of the niche was left at its end, between the boulders, where no camera behind
+        // it is clear (16 back): its camera went round to the front, low. Retail's script puts its one player in the open as the opening
+        // ends, under the camera's cut: so the partner, on a free forward spot, its own lane beside the lead's where there is one.
+        // DC_COOP_MUTATE=last_left_in_niche (twin): left at the niche's end, its camera's angle the player's first, as before.
+        if (g_forest_spot_n > 1 && !CoopMutate("last_left_in_niche") &&
+            EntranceTogetherOffset(CurBody().loaded_chara) > EntranceTogetherOffset(EntranceLeadChara())) {
+            int mine = g_forest_lead_spot == 0 ? 1 : 0;
+
+            for (int k = 0; k < g_forest_spot_n; k++) {
+                if (g_forest_spots[k].deg != g_forest_spots[g_forest_lead_spot].deg) {
+                    mine = k;
+                    break;
+                }
+            }
+            forest_partner_spot = &g_forest_spots[mine];
+            for (int i = 0; i < 3; i++) {
+                CurBody().pos[i] = forest_partner_spot->end[i];
+            }
+            for (int i = 0; CurBody().chara->cloth != nullptr && i < 8 && CurBody().chara->cloth[i] != nullptr; i++) {
+                CurBody().chara->cloth[i]->Clear();
+            }
+            std::fprintf(stderr, "coop: opening: map 1 the last walker ends in the open at (%.0f %.0f), %+d degrees\n", CurBody().pos[0], CurBody().pos[2],
+                         forest_partner_spot->deg);
+        }
     } else if (const EntranceSpot *spot = EntranceSpotFor(selectMapNo, 2); spot != nullptr) {
         // coop-entrance: the entrance's own spot for this walker, in the lead's frame (no walk check: the walk-in is the
         // arrival motion's, which carries the body out of the stairs' niche whatever stands round the spot).
