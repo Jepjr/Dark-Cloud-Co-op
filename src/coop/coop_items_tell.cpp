@@ -10,6 +10,7 @@
 #include <random>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "coop/coop.hpp"
@@ -33,6 +34,11 @@ struct Known {
     bool                       together = false; // seen first in a group this copy plays in: not told it yet what to do with it (ItemsApart)
     std::uint8_t               has = 0;          // the players who have it so (bit player - 1)
     std::int64_t               put = -1;         // the tick this copy put it into its group's commands
+    bool                       had = false;     // a purse's change: this copy's world has it in its sum already, also once its list of the last 256 has let it go
+    std::uint32_t              nth = 0;         // a purse's change: its place in the order this copy heard of them, or first saw them in its world's list
+    bool                       listed = false;  // a purse's change: seen in its world's list once
+    std::uint8_t               said = 0;        // a purse's change: the players who said themselves that it is in their sum, in a world of their own (bit player - 1)
+    std::int64_t               told = 0;        // a purse's change: the tick this copy last told a player of it (0: never)
     std::vector<std::uint32_t> record;
 };
 std::unordered_map<std::uint64_t, Known> g_known;
@@ -43,6 +49,12 @@ std::int64_t g_tick = 1000;
 COOP_LOCAL(g_tick, "this copy's own clock for what it tells again");
 bool g_own_world = false;
 COOP_LOCAL(g_own_world, "this copy went apart: its ids are its own from its next tick alone");
+std::uint32_t g_nth = 0;
+COOP_LOCAL(g_nth, "this copy's own count of the purse changes it has heard of (Known::nth)");
+std::uint8_t g_state_of = 1;
+COOP_LOCAL(g_state_of, "the player whose state this copy took last, or is about to take (bit player - 1)");
+std::uint8_t g_sum_of = 0;
+COOP_LOCAL(g_sum_of, "the player whose purses' sums this copy's world took last and still shares (bit player - 1); 0: its own");
 
 #pragma pack(push, 1)
 struct ItemMsg {
@@ -93,6 +105,97 @@ std::uint8_t Group() {
     return group;
 }
 
+// Whether this world's purse changes go on from those this copy looked at last. Not so: another copy's state took their place (a merge, a catch-up, a resync).
+bool ChangesGoOn() {
+    COOP_LOCAL_FN(cache) static std::vector<Change> seen(kChanges);
+    COOP_LOCAL_FN(cache) static std::uint32_t       seen_n = 0;
+    const Held                                     &lists = Lists();
+    bool                                            on = lists.changes_n - seen_n < (std::uint32_t) kChanges;
+
+    for (std::uint32_t i = lists.changes_n; on && i != seen_n + kChanges; i++) { // (the places nothing was written to since)
+        on = seen[i % kChanges].uid == lists.changes[i % kChanges].uid;
+    }
+    seen.assign(std::begin(lists.changes), std::end(lists.changes));
+    seen_n = lists.changes_n;
+    return on;
+}
+
+// The player whose state this copy takes: its catch-up's source; at a resync its group's leader.
+std::uint8_t StateOf() {
+    const MaybePlayer source = NetplayCatchSourceTaken();
+    const MaybePlayer from = source.has() ? source : MaybePlayer{NetplayGroupResident()};
+
+    return (std::uint8_t) (1u << from.or_host().slot());
+}
+
+// What this world's list may have let go of: the changes this copy heard of before this one (Known::nth). 0: none, the list is not full. A change newer
+// than it that the list has not got is not in the sum. (Not the oldest in the list but one near it: two worlds have the same changes in slightly other
+// orders. One this copy does not know: any may be gone.)
+std::uint32_t LetGoBefore() {
+    constexpr std::uint32_t kOrdersDiffer = 64;
+    const Held             &lists = Lists();
+
+    if (lists.changes_n <= (std::uint32_t) kChanges) {
+        return 0;
+    }
+    const auto it = g_known.find(lists.changes[(lists.changes_n + kOrdersDiffer) % kChanges].uid);
+
+    return it != g_known.end() ? it->second.nth : UINT32_MAX;
+}
+
+// Whether this copy plays in one world with those players: in its group, or its catch-up plays theirs.
+bool OneWorld(std::uint8_t players, std::uint8_t group) {
+    const MaybePlayer source = NetplayCatchSourceTaken();
+
+    return (group & players) != 0 || (source.has() && (players & (1u << source.get().slot())) != 0);
+}
+
+// coop-purse41: what this copy knows of the purses' changes, before its world's list is read: the list forgets all but the last 256, this does not.
+// A "has" bit of a purse's change says it is in the sum of that player's world, never that the player has only heard of it (Shared).
+void KnownPurses(std::uint8_t group) {
+    const bool          on = ChangesGoOn();
+    const std::uint8_t  own = (std::uint8_t) (1u << LinkedAs().or_host().slot()), others = (std::uint8_t) (group & ~own);
+    const std::uint32_t let_go = on ? 0 : LetGoBefore();
+    std::uint8_t        from = g_state_of;
+    int                 known = 0, in = 0;
+
+    // (into a group without player 1 by a link of his: it is that group's state)
+    from = others != 0 && (group & from) == 0 ? (std::uint8_t) (others & (~others + 1u)) : from;
+    // (DC_COOP_MUTATE=purse_state_of_nobody, player 1's return's twin: whose state it is does not count: every change let go is lacking)
+    from = Mutated("purse_state_of_nobody") ? (std::uint8_t) 0 : from;
+    for (auto &[uid, k] : g_known) {
+        if (k.list != kPurses) {
+            continue;
+        }
+        if (!on) {
+            // (another copy's state took this one's place. In its sum: what its player has, unless the list would still show it. Player 1 not in
+            // that group: also what he has and the list may have let go: it was put in there long ago, by his telling. coop-lostword: and what the state's
+            // player said is in his sum, whatever this copy's own list showed since: it takes in what it hears in an order of its own, so one put in here
+            // last may be long gone from his list. It was taken for lacking and added twice. DC_COOP_MUTATE=purse_own_order (twin): as before)
+            const bool old = k.nth < let_go;
+
+            k.had = ((k.has & from) != 0 && (old || !k.listed || ((k.said & from) != 0 && !Mutated("purse_own_order")))) || (own != 1 && (k.has & 1) != 0 && old);
+            known++;
+            in += k.had ? 1 : 0;
+        }
+        // (one group, one world: it is in for all of them or for none)
+        k.has = k.had ? (std::uint8_t) (k.has | group) : (std::uint8_t) (k.has & ~group);
+        k.said = k.had ? k.said : (std::uint8_t) (k.said & ~group);
+    }
+    g_sum_of = !on ? (std::uint8_t) (from & ~own) : g_sum_of;
+    g_sum_of = OneWorld(g_sum_of, group) ? g_sum_of : (std::uint8_t) 0;
+    if (known > 0) {
+        std::fprintf(stderr, "items: this copy (player %d) goes on from the purses of player bit %02x: of %d changes it knows, %d are in them and out of the list [link tick %lld]\n",
+                     LinkedAs().or_host().slot() + 1, (unsigned) from, known, in, (long long) NetplayLinkTick());
+    }
+}
+
+// Whether a player may be told of it, or answered that this copy has it: a purse's change once it is in this world's sum, not from the moment it is
+// heard of. Till then nobody counts on it being here: a resync or a drop before this copy has put it in lost it.
+bool Shared(const Known &k) {
+    return k.list != kPurses || k.had;
+}
+
 // This world's lists and what this copy knows, each way.
 void Compare(CUserStatus *party, bool apart, bool put) {
     std::unordered_set<std::uint64_t> here, as_known, gone(std::begin(Lists().gone), std::end(Lists().gone));
@@ -104,6 +207,7 @@ void Compare(CUserStatus *party, bool apart, bool put) {
         g_known.clear();
         g_known_world = Lists().world;
     }
+    KnownPurses(group);
     for (int list = 0; list < kLists; list++) {
         for (int i = 0; i < kPlaces[list]; i++) {
             const Place  &p = Lists().place[First(list) + i];
@@ -132,7 +236,9 @@ void Compare(CUserStatus *party, bool apart, bool put) {
             }
         }
     }
-    for (const Change &c : Lists().changes) { // v04 itemsbyid: the purse changes this world made or took
+    for (std::uint32_t i = 0; i < (std::uint32_t) kChanges; i++) { // v04 itemsbyid: the purse changes this world made or took, the oldest first
+        const Change &c = Lists().changes[(Lists().changes_n + i) % kChanges];
+
         if (c.uid == 0) {
             continue;
         }
@@ -146,6 +252,9 @@ void Compare(CUserStatus *party, bool apart, bool put) {
             k.has = group;
         }
         k.has |= group;
+        k.nth = k.listed ? k.nth : ++g_nth;
+        k.listed = true;
+        k.had = true;
         k.put = -1;
     }
     for (const std::uint64_t uid : gone) {
@@ -162,7 +271,9 @@ void Compare(CUserStatus *party, bool apart, bool put) {
         const bool in = here.count(it->first) != 0;
         // (DC_COOP_MUTATE=items_put_again, the bag and purse row's twin: no once: a bag's thing or a purse's change is lacking wherever it is)
         const bool again = (k.list == kPurses || IsBag(k.list)) && !k.gone && !k.together && Mutated("items_put_again");
-        const bool lacks = again || (k.list == kPurses ? !Changed(it->first) : k.gone ? in : gone.count(it->first) == 0 && as_known.count(it->first) == 0);
+        // (DC_COOP_MUTATE=purse_put_forgotten, the purse row's twin: a change the list of 256 has let go is lacking, as before)
+        const bool in_sum = k.list == kPurses && (Mutated("purse_put_forgotten") ? Changed(it->first) : k.had);
+        const bool lacks = again || (k.list == kPurses ? !in_sum : k.gone ? in : gone.count(it->first) == 0 && as_known.count(it->first) == 0);
 
         if (!lacks) {
             ++it;
@@ -219,6 +330,22 @@ bool TestLoses(const Known &k) {
     return true;
 }
 
+// Test hook DC_COOP_TEST_ITEM_WORD_LATE=1: what a player tells of the first purse change this copy hears of comes only once this copy has their sums.
+struct HeldWord {
+    int     from = 0;
+    ItemMsg msg{};
+};
+HeldWord g_word_held;
+COOP_LOCAL(g_word_held, "a test's: the word it holds back");
+
+bool TestHoldsWord(int from, const ItemMsg &msg) {
+    if (!TestEnvOn("DC_COOP_TEST_ITEM_WORD_LATE") || g_sum_of != 0 || (g_word_held.from != 0 && g_word_held.msg.uid != msg.uid)) {
+        return false;
+    }
+    g_word_held = {from, msg};
+    return true;
+}
+
 // What the players elsewhere have not got, till they say so: player 1 to everyone apart from him, another to player 1 (a group's leader for it).
 void TellAll() {
     std::uint8_t to = 0;
@@ -234,30 +361,45 @@ void TellAll() {
     }
     int budget = 24; // (the rest at the next half second)
 
-    for (auto it = g_known.begin(); to != 0 && budget > 0 && it != g_known.end(); ++it) {
-        const Known &k = it->second;
+    // (the purses' changes last, and of them those told longest ago first: one stays unanswered till it is in the other's sum, for good where a join was
+    // given up, and must not keep the rest waiting)
+    for (const bool purses : {false, true}) {
+        std::vector<std::pair<const std::uint64_t, Known> *> tell;
 
-        for (const PlayerNum p : Players()) {
-            if ((to & ~k.has & (1u << p.slot())) == 0) {
-                continue;
+        for (auto &known : g_known) {
+            if ((known.second.list == kPurses) == purses && Shared(known.second) && (to & ~known.second.has) != 0) {
+                tell.push_back(&known);
             }
-            ItemMsg msg{};
+        }
+        if (purses) {
+            std::stable_sort(tell.begin(), tell.end(), [](const auto *a, const auto *b) { return a->second.told < b->second.told; });
+        }
+        for (auto it = tell.begin(); budget > 0 && it != tell.end(); ++it) {
+            auto &[uid, k] = **it;
 
-            msg.magic = kItemsMagic;
-            msg.player = (std::uint32_t) LinkedAs().or_host().slot() + 1;
-            msg.kind = kTold;
-            msg.world = Lists().world;
-            msg.uid = it->first;
-            msg.list = k.list;
-            msg.rev = k.rev;
-            msg.gone = k.gone ? 1 : 0;
-            msg.words = (std::int32_t) k.record.size();
-            std::copy(k.record.begin(), k.record.end(), msg.record);
-            budget--;
-            if (TestLoses(k)) {
-                continue;
+            k.told = g_tick;
+            for (const PlayerNum p : Players()) {
+                if ((to & ~k.has & (1u << p.slot())) == 0) {
+                    continue;
+                }
+                ItemMsg msg{};
+
+                msg.magic = kItemsMagic;
+                msg.player = (std::uint32_t) LinkedAs().or_host().slot() + 1;
+                msg.kind = kTold;
+                msg.world = Lists().world;
+                msg.uid = uid;
+                msg.list = k.list;
+                msg.rev = k.rev;
+                msg.gone = k.gone ? 1 : 0;
+                msg.words = (std::int32_t) k.record.size();
+                std::copy(k.record.begin(), k.record.end(), msg.record);
+                budget--;
+                if (TestLoses(k)) {
+                    continue;
+                }
+                Tell(p, msg);
             }
-            Tell(p, msg);
         }
     }
 }
@@ -297,10 +439,17 @@ void ItemsTick(bool apart, bool in_game) {
     const bool        due = g_tick % 30 == 0 || (at_link && NetplayAwaitsState());
 
     if (due || chain != Lists().chain || gone != Lists().gone_n) {
-        Compare(party, apart, due && !NetplayNoLockstep());
+        // (coop-purse41: nor while this copy replays another's play to join it: what it lacks there may come yet, and its commands go out from J on)
+        Compare(party, apart, due && !NetplayNoLockstep() && !NetplayCatchSourceTaken().has());
     }
     if (due) {
         TellAll();
+    }
+    if (g_sum_of != 0 && g_word_held.from != 0) {
+        const HeldWord late = std::exchange(g_word_held, {});
+
+        std::fprintf(stderr, "items: test: player %d's word of %016llx, held back, comes now\n", late.from, (unsigned long long) late.msg.uid);
+        ItemsReceive(late.from, &late.msg, sizeof late.msg);
     }
 }
 
@@ -317,6 +466,7 @@ void ItemsTellPending(bool apart) {
     Look(party);
     Compare(party, apart, false);
     TellAll();
+    g_state_of = StateOf();
 }
 
 void ItemsApart() {
@@ -332,9 +482,13 @@ void ItemsApart() {
         k.put = -1;
     }
     g_own_world = true;
+    g_sum_of = 0;
 }
 
-std::vector<unsigned char> ItemsBytes() {
+std::vector<unsigned char> ItemsBytes(int loads) {
+    for (auto &[uid, k] : g_known) { // (the purses' changes in this world's sums are in the ones loaded: not told that player again)
+        k.has |= k.had && loads >= 1 && loads <= kMaxPlayers ? (std::uint8_t) (1u << (loads - 1)) : (std::uint8_t) 0;
+    }
     const auto *at = reinterpret_cast<const unsigned char *>(&Lists());
 
     return {at, at + sizeof Lists()};
@@ -366,6 +520,9 @@ bool ItemsReceive(int from, const void *data, int size) {
     if (msg.list < 0 || msg.list > kPurses || msg.words < 0 || msg.words > kWords || msg.uid == 0) {
         return true;
     }
+    if (msg.kind == kTold && msg.list == kPurses && TestHoldsWord(from, msg)) {
+        return true;
+    }
     if (msg.kind == kTold && msg.gone == 0 && !RecordFits(msg.list, msg.record, (std::size_t) msg.words)) {
         return true; // (coop-netleft: neither known here nor told on)
     }
@@ -375,6 +532,7 @@ bool ItemsReceive(int from, const void *data, int size) {
     if (msg.kind == kTaken) {
         if (const auto it = g_known.find(msg.uid); it != g_known.end() && it->second.rev == msg.rev && (int) it->second.gone == msg.gone) {
             it->second.has |= theirs;
+            it->second.said |= theirs;
         }
         return true;
     }
@@ -390,9 +548,17 @@ bool ItemsReceive(int from, const void *data, int size) {
             k.gone = msg.gone != 0;
             k.record = std::move(record);
             k.has = 0;
+            k.said = 0;
             k.together = false;
+            k.nth = ++g_nth;
         }
         k.has |= theirs;
+        k.said |= theirs;
+        // (coop-lostword: on its way as this copy took that player's state: it is in the sums taken, and was added twice. DC_COOP_MUTATE=purse_late_word: as before)
+        k.had = k.had || (k.list == kPurses && (g_sum_of & theirs) != 0 && OneWorld(theirs, Group()) && !Mutated("purse_late_word"));
+        if (!Shared(k)) {
+            return true; // (told again each half second; answered once this copy has put it in)
+        }
     }
     msg.kind = kTaken;
     msg.player = (std::uint32_t) LinkedAs().or_host().slot() + 1;

@@ -10080,6 +10080,25 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
             }
         }
     }
+    // coop-purse41: DC_WORLDS_TEST_MERGED_GOLD=K:PLAYER:N:TIMES: from K ticks after the worlds merged, PLAYER's purse gets N more on each of TIMES ticks,
+    // on every linked copy on the same ones ("loaded+K": from K ticks after a row's state file was loaded, the same tick on every copy)
+    if (static const char *const merged_gold = TestEnv("DC_WORLDS_TEST_MERGED_GOLD"); merged_gold != nullptr && up && !g_state.apart) {
+        COOP_LOCAL_FN(test) static std::int64_t loaded = -1;
+        const bool         by_load = std::strncmp(merged_gold, "loaded+", 7) == 0;
+        long long          after = 0, times = 0;
+        int                player = 0, n = 0;
+
+        loaded = loaded < 0 && NetplayStateFileLoaded() && !NetplayStateLoadPending() ? tick : loaded;
+        const std::int64_t base = by_load ? loaded : g_state.merges > 0 ? g_state.merge_tick : -1;
+
+        if (base >= 0 && std::sscanf(merged_gold + (by_load ? 7 : 0), "%lld:%d:%d:%lld", &after, &player, &n, &times) == 4 && tick >= base + after &&
+            tick < base + after + times) {
+            if (std::uint16_t *purse = CoopWorldsPurse(player, false); purse != nullptr) {
+                *purse = (std::uint16_t) std::clamp((int) *purse + n, 0, 0xFFFF);
+                std::fprintf(stderr, "worlds: test: together, player %d's purse gets %d at link tick %lld\n", player, n, (long long) tick);
+            }
+        }
+    }
     // DC_WORLDS_TEST_LINKED_MAXHP=T:C:BY: character C's max life up by BY on every linked copy at link tick T (as a Fruit of Eden would)
     if (static const char *const linked_hp = TestEnv("DC_WORLDS_TEST_LINKED_MAXHP"); linked_hp != nullptr && up && !g_state.apart) {
         COOP_LOCAL_FN(test) static bool done = false;

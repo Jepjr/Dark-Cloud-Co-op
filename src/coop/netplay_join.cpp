@@ -264,7 +264,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
         out.insert(out.end(), quests.begin(), quests.end());
         out.insert(out.end(), bag.begin(), bag.end());
         out.insert(out.end(), state.begin(), state.end());
-        const std::vector<unsigned char> items = coop::ItemsBytes();
+        const std::vector<unsigned char> items = coop::ItemsBytes((int) peer.player);
         out.insert(out.end(), items.begin(), items.end());
         if (out.size() > (std::size_t) kChunks * kChunkBytes) {
             out.clear();
@@ -355,7 +355,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     out.insert(out.end(), quests.begin(), quests.end());
     out.insert(out.end(), bag.begin(), bag.end());
     out.insert(out.end(), state.begin(), state.end());
-    const std::vector<unsigned char> items = coop::ItemsBytes();
+    const std::vector<unsigned char> items = coop::ItemsBytes(JoinerPlayer());
     out.insert(out.end(), items.begin(), items.end());
 
     if (out.size() > (std::size_t) kChunks * kChunkBytes) {

@@ -25,7 +25,7 @@ void ItemsTick(bool apart, bool in_game);   // each tick, at one point of it on 
 void ItemsApart();                          // this copy goes apart from its group
 void ItemsTellPending(bool apart);          // before this copy takes another's state: what it changed is known and told now (CoopWorldsTellPending)
 void ItemsLoaded();                         // player 1 loaded a save: another world
-std::vector<unsigned char> ItemsBytes(); // with the load a joining player starts from
+std::vector<unsigned char> ItemsBytes(int loads = 0); // with the load a joining player (loads) starts from
 void ItemsTake(const unsigned char *data, std::size_t size);
 void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's J: the host's ids with its town's list; what this copy knows kept
 bool ItemsReceive(int from, const void *data, int size);
