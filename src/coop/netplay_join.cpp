@@ -369,6 +369,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
             out.clear();
             return false;
         }
+        CoopWorldsLoadMade(LinkPeer(px).player);
         JoinLoadTo(px);
         g_joinload.star = true;
         g_joinload.star_wait = NetplayMutated("midjoin_load_two_only") ? 0 : peer.session; // coop-midjoin
@@ -476,6 +477,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
         out.clear();
         return false;
     }
+    CoopWorldsLoadMade(LinkPeer(px).player);
 
     // This copy's side of the pick now (she is apart: nothing of hers steps here until a merge, whose state set carries it).
     if (pick && member >= 0 && member < 6) {

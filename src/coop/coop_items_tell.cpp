@@ -72,7 +72,6 @@ void QueuePut(std::uint64_t uid, Known &k) {
     std::uint32_t words[2 + kWords] = {};
     int           got = 0;
 
-    k.put = g_tick;
     std::memcpy(words, &uid, sizeof uid);
     if (!k.gone) {
         std::copy(k.record.begin(), k.record.end(), words + 2);
@@ -94,6 +93,8 @@ void QueuePut(std::uint64_t uid, Known &k) {
     command.b = 0;
     command.c = (std::uint32_t) got;
     NetplayQueueCommand(command);
+    // (coop-lostword: one command goes a tick, so it is in once those waiting are: seen not done from then on, not from now)
+    k.put = g_tick + (Mutated("items_queued_again") ? 0 : (std::int64_t) NetplayCommandsWaiting());
 }
 
 std::uint8_t Group() {
@@ -295,7 +296,10 @@ void Compare(CUserStatus *party, bool apart, bool put) {
         const Place *list = k.list < kLists ? Lists().place + First(k.list) : nullptr;
         const bool   room = in || k.gone || list == nullptr || std::any_of(list, list + Room(party, k.list), [](const Place &p) { return p.uid == 0; });
 
-        if (g_tick - k.put >= kAgain && room) { // (a full list: it waits here till there is room)
+        // (a full list: it waits here till there is room. coop-lostword: and only so many at a time: with more than some 20 to put in, each was queued
+        // again every 120 ticks before its first turn came, and this player's own commands, his menu's, waited behind them all.
+        // DC_COOP_MUTATE=items_queued_again (twin): all at once, and again, as before)
+        if (g_tick - k.put >= kAgain && room && (NetplayCommandsWaiting() < kPutsWaiting || Mutated("items_queued_again"))) {
             QueuePut(it->first, k);
         }
         ++it;
@@ -478,8 +482,18 @@ void ItemsApart() {
 }
 
 std::vector<unsigned char> ItemsBytes(int loads) {
-    for (auto &[uid, k] : g_known) { // (the purses' changes in this world's sums are in the ones loaded: not told that player again)
-        k.has |= k.had && loads >= 1 && loads <= kMaxPlayers ? (std::uint8_t) (1u << (loads - 1)) : (std::uint8_t) 0;
+    const std::uint8_t                      loader = loads >= 1 && loads <= kMaxPlayers ? (std::uint8_t) (1u << (loads - 1)) : (std::uint8_t) 0;
+    std::unordered_set<std::uint64_t> in(std::begin(Lists().gone), std::end(Lists().gone));
+
+    for (const Place &p : Lists().place) {
+        in.insert(p.uid);
+    }
+    // (that player has from here on what the load has: a purse's change in this world's sums, a thing in its lists. coop-newcopy: and nothing else: a
+    // new copy in their seat was not told what the last one was, if this world had no room for it yet)
+    for (auto &[uid, k] : g_known) {
+        const bool has = k.list == kPurses ? k.had : in.count(uid) != 0;
+
+        k.has = has ? (std::uint8_t) (k.has | loader) : (std::uint8_t) (k.has & ~loader);
     }
     const auto *at = reinterpret_cast<const unsigned char *>(&Lists());
 

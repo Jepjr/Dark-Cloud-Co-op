@@ -40,6 +40,7 @@ constexpr int           First(int list) {        // where a list's places begin
     }
     return at;
 }
+constexpr std::size_t   kPutsWaiting = 36;       // no more is queued with so many of this copy's commands waiting (they are looked at each 30 ticks)
 constexpr int           kAgain = 120;            // ticks till a command not seen done goes again
 constexpr int           kGone = 1024;
 constexpr int           kChanges = 256;

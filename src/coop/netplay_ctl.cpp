@@ -32,13 +32,15 @@ struct CtlHead {
     std::uint32_t base;    // the sender's oldest word not yet answered (those before it were answered: by whoever held them)
     std::uint32_t ack_epoch; // (an answer) the outbox it answers, and the highest seq held of it in order
     std::uint32_t ack;
+    std::uint32_t copy;     // coop-newcopy: the sender's copy (OwnCopy), 0 not said
+    std::uint32_t to_copy;  // (a word) the copy it is for, 0 not known yet: another copy in that seat takes none of it
     std::uint32_t stamp_ms; // the word's first send (LogMs, one clock on one PC: the delivery's latency in the tests' logs)
     std::uint8_t  from;    // the sender's player (the wire's number; never rewritten)
     std::uint8_t  to;      // (an answer) the player whose words it answers
     std::uint16_t len;     // the word's bytes, after the head
 };
 #pragma pack(pop)
-static_assert(sizeof(CtlHead) == 40);
+static_assert(sizeof(CtlHead) == 48);
 
 constexpr int         kCtlWordMax = 512;
 constexpr std::size_t kCtlInFlight = 8192; // (bytes sent and not yet answered, per peer)
@@ -74,6 +76,11 @@ std::uint8_t OwnWire() {
     return WireOf(g_link.player);
 }
 
+// coop-newcopy: this copy's stamp as its words say it: none while its seat is not named (its player is a guess then: another player's words)
+std::uint32_t OwnCopy() {
+    return NetplayCtlUnseated() ? 0 : NetplayCopyStamp();
+}
+
 // The words whose layout is a Busy's: player and session at 4 and 8, which player 1's copy rewrites as it passes them (MeetPassBy).
 bool BusyLaid(std::uint32_t magic) {
     return magic == kLeaveMagic || magic == kRestartMagic || magic == kSnapRefusedMagic || magic == kHostlessOutMagic || magic == kStarWaitMagic;
@@ -96,6 +103,8 @@ void SendWord(int k, const CtlOut &word) {
     head.epoch = peer.ctl.epoch;
     head.seq = word.seq;
     head.base = peer.ctl.out.empty() ? word.seq : peer.ctl.out.front().seq;
+    head.copy = OwnCopy();
+    head.to_copy = peer.ctl.to == peer.copy_of && !NetplayMutated("new_copy_unseen") ? peer.copy : 0;
     head.stamp_ms = (std::uint32_t) std::chrono::duration_cast<std::chrono::milliseconds>(word.first.time_since_epoch()).count();
     head.from = OwnWire();
     head.len = (std::uint16_t) word.bytes.size();
@@ -113,10 +122,44 @@ void SendAnswer(int k, int from) {
     head.session = g_link.session;
     head.ack_epoch = in.epoch;
     head.ack = in.next - 1;
+    head.copy = OwnCopy();
     head.from = OwnWire();
     head.to = (std::uint8_t) from;
     NetSocketSendTo(k, &head, sizeof head);
     in.ack_due = false;
+}
+
+// coop-newcopy: the one place that says whose copy is at a peer: the stamp its Hello and every head on this channel carry, one a run of the game and one more after each Quit Game. A friend
+// whose game stopped and who came back to their seat was the same player at the same peer, so the outbox went on in the middle, and what the last
+// copy had been told (where player 1 is, his offer to join) was never told to the new one: it never linked. Another stamp is another copy: a new outbox (every
+// ticket of the last is gone, so its caller says it again), and the worlds forget what they heard of the last (CoopWorldsNewCopy). The same stamp
+// after a silence, from any address, is the same copy: nothing is forgotten, the outbox goes on and says again what was not answered.
+// DC_NETPLAY_MUTATE=new_copy_unseen (twin): by its player alone, as before. (g_ctl_lock held)
+// (by player too: a peer forgotten in between knows no copy, and the worlds still hold what they heard of that player's last one)
+std::uint32_t g_copy_of[coop::kMaxPlayers] = {}; // role: by_number (the player whose copy it is)
+COOP_LOCAL(g_copy_of, "this copy's link: the copy last heard of each player (transport)");
+void CopyAt(int k, coop::MaybePlayer player, std::uint32_t copy) {
+    Peer &peer = g_link.peers[k];
+
+    if (copy == 0 || player.none() || !(peer.player == player)) {
+        return;
+    }
+    std::uint32_t &last = g_copy_of[player.get().slot()];
+    const bool     told = peer.copy_of == player && peer.copy != 0 && peer.copy != copy, heard = last != 0 && last != copy;
+
+    peer.copy = copy;
+    peer.copy_of = player;
+    last = copy;
+    if ((!told && !heard) || NetplayMutated("new_copy_unseen")) {
+        return;
+    }
+    std::fprintf(stderr, "ctl: a new copy of player %d is at peer %d: %s (%zu of the last one's words not answered) [t %lld]\n", (int) WireOf(player), k,
+                 told ? "what the last one was told is told again" : "its peer is new too", peer.ctl.out.size(), LogMs());
+    if (told) {
+        peer.ctl.epoch = 0; // (CtlSend begins another)
+        peer.ctl.out.clear();
+    }
+    CoopWorldsNewCopy(player.get());
 }
 
 // An answer to this copy's words at peer k: what it holds goes.
@@ -207,6 +250,32 @@ bool NetplayCtlUnseated() {
     return !g_link.player.host() && NetplayLobbyJoining() && !g_lobby_seat_named;
 }
 
+// coop-newcopy: Quit Game ends this copy's session with its game still open, and the counts of its words start over with the next one (CoopWorldsSessionEnded):
+// to the others it is a new copy from there, as a game closed and started again is. EndSessionHere asks for the new stamp once its last words are out.
+// (A join given up at the title starts no count over: the same copy.) DC_NETPLAY_MUTATE=quit_stamp_kept (twin): one stamp a run of the game, as before.
+namespace {
+std::atomic<std::uint32_t> g_copy_stamp = std::random_device{}() | 1u; // (the keepalive's thread reads it too)
+COOP_LOCAL(g_copy_stamp, "this copy's link: which copy it is to the others (a run of the game, till its Quit Game)");
+} // namespace
+
+std::uint32_t NetplayCopyStamp() {
+    return g_copy_stamp;
+}
+
+void NetplayCopyRenewed() {
+    if (NetplayMutated("quit_stamp_kept")) {
+        return;
+    }
+
+    std::uint32_t next = std::random_device{}() | 1u;
+
+    if (next == g_copy_stamp) {
+        next += 2; // (odd, so never 0)
+    }
+    g_copy_stamp = next;
+    std::fprintf(stderr, "ctl: this copy's session is over: a new copy to the others from here\n");
+}
+
 // (the hook: seat 2's and seat 3's windows keep out of the lobby a while past their first word; at most 10 s)
 bool NetplayTestLobbyLate() {
     COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point first_ask{};
@@ -285,6 +354,12 @@ CtlTicket CtlSend(PeerIx px, const void *word, std::size_t size, bool lose_first
 
 // A word's state by its ticket: kCtlWaiting (out, not yet answered), kCtlAnswered, kCtlGone (its outbox is gone: its peer forgotten, or a new
 // player there; the caller says it again if it still means it)
+void CopyHeard(int k, coop::MaybePlayer player, std::uint32_t copy) {
+    std::lock_guard<std::mutex> hold(g_ctl_lock);
+
+    CopyAt(k, player, copy);
+}
+
 int CtlState(CtlTicket ticket) {
     std::lock_guard<std::mutex> hold(g_ctl_lock);
 
@@ -340,12 +415,19 @@ bool CtlReceive(PeerIx px, int from_peer, const unsigned char *data, int got) {
     std::lock_guard<std::mutex> hold(g_ctl_lock);
     const int                   k = px.k();
 
+    if (head.from == WireOf(g_link.peers[k].player)) { // (a meeting's words pass through a peer that is another's)
+        CopyAt(k, g_link.peers[k].player, head.copy);
+    }
     if (head.seq == 0) {
         TakeAnswer(k, head);
         return true;
     }
     CtlIn &in = LinkPeer(px).ctl.in[head.from];
 
+    if (head.to_copy != 0 && head.to_copy != NetplayCopyStamp()) { // (coop-newcopy: the copy's before this one: the answer's stamp tells its sender)
+        in.ack_due = true;
+        return true;
+    }
     if (in.epoch != head.epoch) { // (the sender's new outbox: a new player there, or a new copy; a late word of the one before it is none)
         if (head.epoch == in.before) {
             return true;
@@ -441,6 +523,17 @@ std::uint32_t CtlInner(const void *data, int got) {
     }
     std::memcpy(&magic, (const unsigned char *) data + sizeof head, 4);
     return magic;
+}
+
+// coop-newcopy3: a word passed on names the copy at its sender's peer, which is player 1's: the one it goes on to took it for another copy's and refused it,
+// each time it came. A player who left a meeting was not heard by the other one.
+void CtlForNoCopy(void *data, int got) {
+    CtlHead head;
+
+    if (HeadOf(data, got, head)) {
+        head.to_copy = 0;
+        std::memcpy(data, &head, sizeof head);
+    }
 }
 
 std::uint8_t CtlTo(const void *data, int got) {

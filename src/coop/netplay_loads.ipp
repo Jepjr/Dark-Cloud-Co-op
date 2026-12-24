@@ -740,6 +740,7 @@ static void EndSessionHere(PeerIx px, bool ending) {
         coop::PresenceResetForSession();
     }
     CoopWorldsSessionEnded(); // the pair's apart and merge state gone
+    NetplayCopyRenewed();     // coop-newcopy: and with it the counts the others know this copy's words by
     if (ending) {
         std::fprintf(stderr, "netplay: ending: this copy (player %d) left the session at link tick %lld (link was %s): link closed, its own ending save screen\n",
                      player, (long long) tick, was_up ? "up" : "down");
@@ -836,6 +837,27 @@ std::size_t CommandsBack(std::int64_t from) {
     return back.size();
 }
 
+// The lockstep this copy played of its own ends here, and it goes into another's by that one's state (CatchJoinTick). By each kind's rule (CommandEndOf):
+// what means something only to the lockstep that ends (kOver) goes, on its frames and in its queue, the rest goes first into the one it joins. A thing
+// going into this copy's own world (kCmdItem, several words) is of the first sort: its first words may have been played alone (the rest was refused
+// on every copy), or the group has it (a purse's change it got long ago was added again). This copy still knows it, and puts in what is lacking there.
+// Last, the frames it has played: a return given up from here on plays from tick 0, and did his last commands again.
+// (The tests' kinds stand for a player's own.) DC_NETPLAY_MUTATE=taken_items_kept (twin): all of it goes in, as before.
+void CommandsRejoin() {
+    const std::size_t back = NetplayMutated("taken_commands_dropped") ? 0 : CommandsBack(g_link.tick);
+    const std::size_t over = NetplayMutated("taken_items_kept") ? 0 : std::erase_if(g_command_queue, [](const NetCommand &command) {
+        return command.kind != kCmdTest && command.kind != kCmdServe && CommandEndOf((NetCommandKind) command.kind) == CommandEnd::kOver;
+    });
+
+    for (Slot &slot : g_link.local) {
+        slot.command = NetCommand{};
+    }
+    if (back > 0 || over > 0) {
+        std::fprintf(stderr, "catchup: %zu of this copy's commands were on its own lockstep's frames (from tick %lld): the %zu waiting go out in the lockstep it joins, "
+                             "%zu ended with its own\n", back, (long long) g_link.tick, g_command_queue.size(), over);
+    }
+}
+
 // Once this copy's worlds know it is apart (what changes here from now on is told to the others), in the order they were made.
 void CommandsLand(PeerIx px) {
     const std::vector<NetCommand> left = std::exchange(g_commands_left, {});
@@ -902,6 +924,10 @@ void NetplayQueueCommand(const NetCommand &command) {
 }
 
 // Whether one of this copy's own commands of that kind is queued or on a tick not played yet.
+std::size_t NetplayCommandsWaiting() {
+    return g_command_queue.size();
+}
+
 bool NetplayCommandOnItsWay(std::uint8_t kind) {
     const auto is = [kind](const NetCommand &command) { return command.kind == kind; };
     bool       found = std::any_of(g_command_queue.begin(), g_command_queue.end(), is) || std::any_of(g_commands_left.begin(), g_commands_left.end(), is) ||

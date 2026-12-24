@@ -2275,6 +2275,10 @@ void ReceivePass(const CatchRef &own, PeerIx px, std::chrono::steady_clock::time
         [[maybe_unused]] const CatchRef cx = StarJoinCatch(from, own); // coop-six wave 4 (4f): a star joiner's catch-up words go to its own catch-up
 
         LinkPeer(px).any_at = std::chrono::steady_clock::now(); // coop-hostsilent: heard at all (SilentApartTick)
+        if (NetplayHello theirs; said.has() && g_rx_from_peer == from) { // coop-newcopy (every Hello, passed on or taken, comes by here)
+            std::memcpy(&theirs, buffer, sizeof theirs);
+            CopyHeard(from, said, theirs.copy);
+        }
 
         if (ViaPassBack(px, from, magic, buffer, got)) { // coop-zonegroups
             continue;

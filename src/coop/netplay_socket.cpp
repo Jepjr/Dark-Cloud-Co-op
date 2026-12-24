@@ -676,6 +676,19 @@ const char *NetSocketTakeSenderAs(int peer) {
         const auto *bytes = (const unsigned char *) &to.udp.address;
         std::snprintf(to.text, sizeof to.text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3], (unsigned) NetOrder(to.udp.port));
     }
+    // coop-newcopy: one address is one copy. A friend's game stopped and another one, started at the same address (the same PC and port), took another
+    // seat: all it said was read as the stopped one's (the first peer with that address), who so never went quiet: its load was sent for good, and
+    // the new one, who was never heard, got none. The peer whose copy it was has no address till it is heard from one again; its silence is then its own.
+    // DC_NETPLAY_MUTATE=address_at_two_peers (twin): both, as before.
+    for (PeerAddr &other : g_peers) {
+        const bool same = to.steam != 0 ? other.steam == to.steam
+                                        : other.steam == 0 && to.udp.address != 0 && other.udp.address == to.udp.address && other.udp.port == to.udp.port;
+
+        if (&other != &to && same && !NetplayMutated("address_at_two_peers")) {
+            std::fprintf(stderr, "netplay: %s is peer %d's now: the copy it was at peer %d is there no more\n", to.text, peer, (int) (&other - g_peers));
+            other = PeerAddr{};
+        }
+    }
     return to.text;
 }
 

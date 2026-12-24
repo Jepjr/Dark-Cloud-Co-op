@@ -381,6 +381,7 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
     hello.version_chronicle = Version().chronicle8;
     hello.delay = delay;
     hello.session = session;
+    hello.copy = NetplayCtlUnseated() ? 0 : NetplayCopyStamp(); // coop-newcopy
     hello.fresh = fresh;
     // coop-indoorfps (the developer's v0.2-rc2 playtest, 11-18: a hitch about once a second indoors, never outdoors): only a fresh Hello's
     // digest is ever compared (Begin's "alike" needs both fresh), but every Hello made one, and the digest reads every save slot

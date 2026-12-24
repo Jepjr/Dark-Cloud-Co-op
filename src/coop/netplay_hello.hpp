@@ -68,6 +68,7 @@ struct NetplayHello {
     std::uint64_t version;
     std::uint32_t version_content;
     std::uint32_t version_chronicle;
+    std::uint32_t copy; // coop-newcopy: this run of the game, till its Quit Game (NetplayCopyStamp), 0 while its seat is not named; no setting: never compared
     // The settings both copies must share (config.hpp), in a fixed layout.
     double        tick_rate;
     std::int32_t  language;

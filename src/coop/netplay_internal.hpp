@@ -439,6 +439,7 @@ bool LinkSend(PeerIx px, const void *data, std::size_t size);
 using CtlTicket = NetplayCtlTicket; // (netplay.hpp: a word's place on its channel, for the worlds layer's queue)
 constexpr int kCtlWaiting = 0, kCtlAnswered = 1, kCtlGone = 2;
 CtlTicket CtlSend(PeerIx px, const void *word, std::size_t size, bool lose_first = false);
+void      CopyHeard(int k, coop::MaybePlayer player, std::uint32_t copy); // coop-newcopy: a Hello's word of whose copy is at peer k
 int       CtlState(CtlTicket ticket);    // kCtlWaiting, kCtlAnswered, kCtlGone (its outbox gone: say it again if still meant)
 void      CtlWithdraw(CtlTicket ticket); // a word no longer meant: it goes on as a void word, taken as nothing
 struct CtlReady { // a word the channel delivered, till the receive pass reads it (CtlNext)
@@ -454,6 +455,7 @@ bool CtlReceive(PeerIx px, int from_peer, const unsigned char *data, int got);
 int  CtlNext(void *data, std::size_t size, int &from_peer); // a word the channel delivered (0: none)
 void CtlAnswerLeft(const unsigned char *data, int got);     // coop-v04-quitack: a leaver's word (its peer forgotten): answered to its sender, not taken
 std::uint32_t CtlInner(const void *data, int got);          // a Ctl's word's magic (0: an answer alone, or no Ctl)
+void          CtlForNoCopy(void *data, int got);            // a Ctl player 1's copy passes on: for whichever copy the far end is
 std::uint8_t  CtlTo(const void *data, int got);             // an answer's player (0: a word for the copy at the far end)
 // The peer of a call's root (a tick, a game hook, a thread): peer 0, the one peer of a two-player link, by name.
 inline PeerIx RootPeer() { return PeerIx::Zero(); }
@@ -963,6 +965,9 @@ struct Peer {
     // coop-playerno-a3: a MaybePlayer (nobody until a Hello names it, never a slot's guess): no compare with a bare number compiles.
     coop::MaybePlayer                     player{};
     CtlChannel                            ctl; // coop-v04-answered: this peer's control words, both ways
+    // coop-newcopy: the copy last heard here (its stamp, 0 none yet) and its player (netplay_ctl.cpp CopyAt)
+    std::uint32_t                         copy = 0;
+    coop::MaybePlayer                     copy_of{};
 };
 
 struct Link {
@@ -2462,6 +2467,7 @@ extern std::vector<NetCommand> g_command_queue;
 void CommandsEnd(bool closed); // coop-cmdqueue
 void CommandsLand(PeerIx px);
 std::size_t CommandsBack(std::int64_t from); // coop-lostword
+void CommandsRejoin();                          // likewise
 
 // coop-stabfix1 (soak seed 1342, join: OUT OF SYNC at 660 on random and stages): the sender of a catch-up records a command
 // of its own on g_link.tick, which SoloTick has already moved on to the next tick as the game's step runs, and the joiner's

@@ -696,6 +696,7 @@ struct State {
     std::unordered_map<std::uint64_t, std::uint32_t> flag_applied;
     bool                                  flag_from_peer = false;
     int                                   flag_ticks = 0; // ticks of play apart (the test flag)
+    bool                                  flags_set = false; // (the test flag's: this game's are set)
     // coop-apartsync: the party's size as this copy last told of it (or heard of it), so a character joining on one copy
     // apart joins on the other.
     int                                   party_told = 0;
@@ -6132,7 +6133,7 @@ void TestShiftParts() {
 void TestTick() {
     TestShiftParts(); // coop-pt4geo (a test hook)
     TestBuild();      // coop-itemloss2 (a test hook)
-    // coop-dungeonp2: test hook DC_WORLDS_TEST_GOLD=K:N: K ticks into being apart, this copy's player picks up N gold
+    // coop-dungeonp2: test hook DC_WORLDS_TEST_GOLD=K:N[:each]: K ticks into being apart, this copy's player picks up N gold
     // (the game's own pickup adds it to the party's money); and every 300 ticks apart, each bag's purse as the bag
     // test reads it (player 1's and player 2's, wherever this copy keeps them).
     if (g_state.apart && coop::OwnBags() && Party() != nullptr) {
@@ -6145,7 +6146,7 @@ void TestTick() {
 
         frames++;
         if (!gold_done && gold != nullptr && std::sscanf(gold, "%lld:%d", &k, &n) == 2 && frames >= k) {
-            gold_done = true;
+            gold_done = std::strstr(gold, ":each") == nullptr; // (K:N:each: on every tick apart from then on)
             // (v04 itemsbyid: into the game's money as the game's pickup adds it, with the step's bag lent in; DC_WORLDS_MUTATE=no_bag_swap, the
             // her-gold row's twin, lends none: player 1's purse)
             {
@@ -8102,6 +8103,15 @@ void PeersTraded() {
         g_stats.peer_set = false;
         g_stats.peer = NowMsg{};
         Log("stats: the pair is another player's copy now: its characters' word is waited for");
+    }
+}
+
+// coop-newcopy: likewise a new copy of that player's, which counts its words from 1
+void NewCopy(coop::PlayerNum player) {
+    g_star_now_set[player.slot()] = false;
+    if (g_stats.peer_from == player.slot() + 1) {
+        g_stats.peer_set = false;
+        g_stats.peer = NowMsg{};
     }
 }
 
@@ -10264,20 +10274,37 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
 
     // DC_WORLDS_TEST_SET_FLAG=K:bit|int|map:F:V (the test's): an apart copy sets game flag F (int flag F, or its map's flag
     // F) to V after K ticks apart, through the setter the town scripts' _SSET_GAME_FLAG, _SSET_GAME_INT_FLAG and
-    // _SSET_MAP_FLAG call. (coop-b2join: F may be a list, F1/F2/..., each set alike.)
+    // _SSET_MAP_FLAG call. (coop-b2join: F may be a list, F1/F2/..., each set alike.) (coop-newcopy: a list for each game this copy plays, by commas:
+    // the first is set in its first game, the next one after its Quit Game; the last list's game is the last with one.)
     static const char *const set_flag = TestEnv("DC_WORLDS_TEST_SET_FLAG");
-    COOP_LOCAL_FN(test) static bool              set_flag_done = false;
+    COOP_LOCAL_FN(test) static int               set_flag_games = 0;
+    static const int                             set_flag_lists = set_flag != nullptr ? 1 + (int) std::count(set_flag, set_flag + std::strlen(set_flag), ',') : 0;
 
-    if (set_flag != nullptr && !set_flag_done && SaveData != nullptr && ++g_state.flag_ticks >= std::atoi(set_flag)) {
+    // DC_WORLDS_TEST_PRESENCE_SEQ=N: in this copy's first game its presences are numbered as those of a copy apart for N of them (two a second)
+    static const int                seq_from = TestEnvInt("DC_WORLDS_TEST_PRESENCE_SEQ", 0);
+    COOP_LOCAL_FN(test) static bool seq_done = false;
+
+    if (seq_from > 0 && !seq_done) {
+        seq_done = true;
+        g_state.seq += (std::uint32_t) seq_from;
+        std::fprintf(stderr, "worlds: test: this copy's presences go on from %u\n", (unsigned) g_state.seq);
+    }
+    if (set_flag_games < set_flag_lists && !g_state.flags_set && SaveData != nullptr && ++g_state.flag_ticks >= std::atoi(set_flag)) {
         char kind[8] = "";
         char list[200] = "";
         int  after = 0, value = 1;
 
-        set_flag_done = true;
-        if (std::sscanf(set_flag, "%d:%7[a-z]:%199[0-9/]:%d", &after, kind, list, &value) == 4 && list[0] != 0) {
+        g_state.flags_set = true;
+        if (std::sscanf(set_flag, "%d:%7[a-z]:%199[0-9/,]:%d", &after, kind, list, &value) == 4 && list[0] != 0) {
             const int kind_no = std::strcmp(kind, "int") == 0 ? kFlagInt : std::strcmp(kind, "map") == 0 ? kFlagMap : kFlagGame;
 
-            for (const char *at = list; *at != 0; at = std::strchr(at, '/') != nullptr ? std::strchr(at, '/') + 1 : at + std::strlen(at)) {
+            std::string mine = list; // (this game's list)
+
+            for (int skip = set_flag_games; skip > 0; skip--) {
+                mine.erase(0, mine.find(',') + 1);
+            }
+            mine.resize(std::min(mine.size(), mine.find(',')));
+            for (const char *at = mine.c_str(); *at != 0; at = std::strchr(at, '/') != nullptr ? std::strchr(at, '/') + 1 : at + std::strlen(at)) {
                 const int flag = std::atoi(at);
                 char      name[48];
 
@@ -10297,6 +10324,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
             std::fprintf(stderr, "worlds: test: DC_WORLDS_TEST_SET_FLAG '%s' not understood\n", set_flag);
             std::fflush(stderr);
         }
+        set_flag_games++;
     }
 
     SendOut(now); // (onepath S7b: this copy's own link's queue, apart; what this tick queued goes now)
@@ -10813,6 +10841,40 @@ std::uint32_t MeetWhyNot(bool ready) {
            : (here.mode == GAME_MODE_DUNGEON && !g_floor_played) || CoopWorldsArriveHoldsMerge() ? kWhyLoading
                                                                                                  : kWhyOther;
 }
+
+} // namespace
+
+// coop-newcopy: a player's game stopped and they are back in their seat: another copy, which starts counting again. What this copy heard of the last one
+// goes: its presence (its number was higher than any the new one said for minutes: none was taken), its characters, its arrival (the new one arrives
+// after everyone there), the offers between the two, and which of its words and records were taken, by their numbers: the new one's first ones have the
+// same, and were passed over as taken (a gate it opened, a member it found). What the last one was told goes by itself: its tickets are gone with its outbox.
+void CoopWorldsNewCopy(coop::PlayerNum player) {
+    const int  s = player.slot();
+    const auto theirs = [s](std::uint64_t sender_id) { return sender_id >> 32 == (std::uint64_t) s + 1; };
+
+    std::erase_if(g_state.applied, theirs);
+    std::erase_if(g_state.flag_applied, [&](const auto &newest) { return theirs(newest.first); });
+    std::erase_if(slotsync::g_sync.applied, theirs);
+    std::erase_if(slotsync::g_sync.geo_seen, theirs);
+    slotsync::g_sync.geo_runs[s].clear();
+
+    RowOf(s + 1) = JoinerRow{};
+    statsync::NewCopy(player);
+    g_there[s] = ThereStamp{};
+    g_meet_out[s] = MeetOut{};
+    g_meet_in[s] = MeetIn{};
+    g_meet_link_lost[s] = false;
+}
+
+// coop-newcopy: a joining player's load is made: all this copy had to tell the last copy in that seat is in it. What was queued for that one and not answered
+// went to the new one after its load: a character's gain apart was added twice.
+void CoopWorldsLoadMade(coop::MaybePlayer player) {
+    if (player.has()) {
+        OutErase(g_state.out[player.get().slot()], [](const OutProgress &) { return true; });
+    }
+}
+
+namespace {
 
 // A meeting word heard (the answered channel's): player 1's copy passes on one for another player (and opens the relay of two players apart from
 // him on an Accept, ends it on an In or a Decline); the one it is for takes it.

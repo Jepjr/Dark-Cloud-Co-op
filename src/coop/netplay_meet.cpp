@@ -397,6 +397,7 @@ bool ViaTake(unsigned char *buffer, int &got) {
             std::memcpy(buffer + 4, &host, 4);
             std::memcpy(buffer + offsetof(NetplayHello, session), &g_link.session, 4);
             std::memcpy(&g_test_passed, buffer, sizeof g_test_passed);
+            g_test_passed.copy = 0; // (as it was passed on: PassedStampsOff)
         }
         return false;
     }
@@ -462,6 +463,21 @@ void MeetPlanNow(MeetPlan &plan) {
     }
 }
 
+// coop-newcopy3: the copy stamps in what player 1's copy passes on are not this link's. A Ctl was for his copy by its stamp: it goes on for no copy
+// (CtlForNoCopy). A Hello passed on as his own (as_his) has the stamp of the one who made it: its reader took player 1 for a new copy, forgot where he is and
+// was not told again, so it never linked with him while he stayed there. It goes on with none.
+// DC_NETPLAY_MUTATE=passed_word_for_host, passed_hello_stamped (twins): each as it came, as before.
+static void PassedStampsOff(unsigned char *word, int size, bool as_his) {
+    std::uint32_t magic = 0;
+
+    std::memcpy(&magic, word, 4);
+    if (magic == kCtlMagic && !NetplayMutated("passed_word_for_host")) {
+        CtlForNoCopy(word, size);
+    } else if (as_his && magic == kNetplayHelloMagic && size == (int) sizeof(NetplayHello) && !NetplayMutated("passed_hello_stamped")) {
+        std::memset(word + offsetof(NetplayHello, copy), 0, sizeof NetplayHello::copy);
+    }
+}
+
 // The passing on of one datagram by plan: on the socket reader's thread (the game thread's only for one the plan could not judge), reading the
 // plan and sending, nothing else (one rule for every player's: ViaTake's, MeetPass's and ViaPassBack's decisions, their sends here).
 bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], std::uint32_t session, int from_peer, coop::MaybePlayer sender,
@@ -494,6 +510,7 @@ bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], s
         std::memcpy(&magic, out, 4);
         std::memcpy(out + 4, &host, 4);
         std::memcpy(out + (magic == kNetplayHelloMagic && n == (int) sizeof(NetplayHello) ? offsetof(NetplayHello, session) : 8), &session, 4);
+        PassedStampsOff(out, n, true);
         if (k >= 0) {
             NetSocketSendTo(k, out, (std::size_t) n);
         }
@@ -532,6 +549,7 @@ bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], s
         std::memcpy(out, data, (std::size_t) got);
         std::memcpy(out + 4, &host, 4);
         std::memcpy(out + 8, &session, 4);
+        PassedStampsOff(out, got, true);
         if (k >= 0) {
             NetSocketSendTo(k, out, (std::size_t) got);
         }
@@ -550,6 +568,7 @@ bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], s
 
     std::memcpy(out, &head, sizeof head);
     std::memcpy(out + sizeof head, data, (std::size_t) got);
+    PassedStampsOff(out + sizeof head, got, false); // (its own Hello: its own stamp)
     if (k >= 0) {
         NetSocketSendTo(k, out, sizeof head + (std::size_t) got);
     }

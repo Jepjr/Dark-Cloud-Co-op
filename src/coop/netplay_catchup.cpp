@@ -1722,10 +1722,7 @@ bool CatchJoinTick(PeerIx px) {
         // rest of the queue went out from J on: a purse's change without its first word was read as an item and refused, a command of one word (a
         // menu, a swap, an option) was gone for good. They wait in front of the queue for the first frame that counts.
         // DC_NETPLAY_MUTATE=taken_commands_dropped (twin): left on those frames, as before.
-        if (const std::size_t back = NetplayMutated("taken_commands_dropped") ? 0 : CommandsBack(g_link.tick); back > 0) {
-            std::fprintf(stderr, "catchup: %zu of this copy's commands on its own lockstep's frames (from tick %lld) go out in the lockstep it joins\n", back,
-                         (long long) g_link.tick);
-        }
+        CommandsRejoin();
         g_link.tick = 0;
         LinkPadsRest(false);
         std::fprintf(stderr, "catchup: replay from tick 0 in map %d%s\n", (int) MapNo, CheckpointFloor(RootCatch().so.checkpoint) >= 0 ? " (the floor's start)" : "");

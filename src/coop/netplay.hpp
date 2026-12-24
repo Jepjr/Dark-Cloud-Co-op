@@ -467,6 +467,9 @@ int              NetplayCtlState(NetplayCtlTicket ticket);
 // coop-lostwords: a lobby join whose seat the host's table has not named yet (its player a guess): its words on the channel wait for it.
 // NetplayTestLobbyLate: the hook DC_NETPLAY_TEST_UNSEATED_WORD: a seat's window keeps out of the lobby a moment past its first word.
 bool             NetplayCtlUnseated();
+// coop-newcopy: this run of the game, one number (never 0): a friend whose game stopped and who comes back to their seat is another copy (CopyAt)
+std::uint32_t    NetplayCopyStamp();
+void             NetplayCopyRenewed(); // (its session is over, its words are counted from 1 again: EndSessionHere)
 bool             NetplayTestLobbyLate();
 void             NetplayCtlWithdraw(NetplayCtlTicket ticket);
 void NetplayDrawTitleJoin();

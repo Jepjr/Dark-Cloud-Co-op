@@ -112,6 +112,7 @@ COOP_BITS_APART("kCmdSeatStand's a", kSeatStandWho, kSeatStandIndoor, kSeatStand
 
 // This copy's own player's command, applied on every copy on its frame's tick (see above).
 void NetplayQueueCommand(const NetCommand &command);
+std::size_t NetplayCommandsWaiting(); // this copy's own not on a frame yet: one goes a tick
 bool NetplayCommandOnItsWay(std::uint8_t kind); // coop-bagload2: one of this copy's own, not played yet
 
 // coop-cmdqueue (review 12-04): what becomes of this copy's own commands that were not played yet as its link closes (netplay_link.cpp Close). They
