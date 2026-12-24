@@ -1370,6 +1370,10 @@ void ThereWayUndone() {
 // receiving side: a copy the host's process starts (its local seats) may not hold the job's switches. The change of zone is the first one
 // this copy hears, by a presence or by P's There word: a player in this copy's lockstep sends no presence this copy reads, so its first
 // presence heard may be in the zone it went to already (job 24848: the hook never fired).
+// (coop-redsA: P:MS:resync, only from the first resync that lands them at a dungeon's floor menu, g_test_resync_split: their first meeting untouched)
+bool g_test_resync_split = false; // (such a split came: this hook, and DC_WORLDS_TEST_WALKIN_UNHEARD=resync, PeerWalksIn)
+COOP_LOCAL(g_test_resync_split, "a test's hook or line (this copy's)");
+
 struct PresenceLoss {
     Zone                                  was{};
     bool                                  seen = false, said = false;
@@ -1411,6 +1415,10 @@ bool PresenceLost(int from, const Zone &zone) {
         return false;
     }
     PresenceLossZone(from, zone);
+    static const bool resynced = std::strstr(TestEnv("DC_WORLDS_TEST_PRESENCE_LOST"), ":resync") != nullptr; // (set: PresenceLossOf)
+    if (resynced && !g_test_resync_split) {
+        return false;
+    }
     if (l.since == std::chrono::steady_clock::time_point{} || std::chrono::steady_clock::now() - l.since >= std::chrono::milliseconds(ms)) {
         return false;
     }
@@ -13748,6 +13756,7 @@ COOP_LOCAL(g_pick_call_ticks, "coop-b1gather: the floor menu's ticks since this 
 // The called copy after its yes: the floor it follows the caller onto (0 up), once the caller's copy is there, its screen black
 // meanwhile; given up (back from black) after 60 s.
 struct CallFollow {
+    bool                                  late = false; // (tests: DC_WORLDS_TEST_CALLED_LATE)
     int                                   map = -1;
     int                                   to = -1;
     std::chrono::steady_clock::time_point since{};
@@ -13755,6 +13764,23 @@ struct CallFollow {
 };
 
 CallFollow g_call_follow;
+
+// coop-redsA test hook (DC_WORLDS_TEST_CALLED_LATE=1, the called copy): since coop-b1gather a called copy loads the
+// floor beside its caller's and walks in with it. A slow PC's load can still end after the caller's walk down, and it then joins the opening
+// scene partway, as every called copy did before. That arrival, whatever the PC's load: this copy goes once the other's walk-in of the floor,
+// heard under way, is over and its scene plays on. =2: once the other's walk-in is heard, as before coop-b1gather (its load ends in the walk down).
+bool TestPeerPastWalkIn(int map, int floor) {
+    COOP_LOCAL_FN(test) static int walked = -1000;
+    const int                      key = map * 256 + floor;
+    const JoinerRow               &row = OtherRow();
+
+    if (!g_state.apart || !row.peer_heard || row.peer.mode != GAME_MODE_DUNGEON || row.peer.map != map || row.peer.floor != -2) {
+        walked = -1000;
+        return false;
+    }
+    walked = row.peer_walk_key == key ? key : walked;
+    return walked == key && row.peer_walk_key == -1000;
+}
 
 // coop-askwait: apart, floor calls from other players while one is up or waiting on this copy queue here in the order they came
 // (one per caller: its newest) and are asked in turn as each closes (CallTick); a withdrawn call leaves it, a merge empties it.
@@ -13982,6 +14008,11 @@ bool CallFree() {
 // (the test's): answered so a second after it shows.
 void ArriveAnswer(const CallAsk &asked, bool yes); // coop-firstvisit (below)
 
+// coop-redsA: this copy's player goes where its yes takes it: onto a floor of a dungeon, or to a town (floor kYesTown). Linked in a group it
+// leaves that group first, on every copy on one tick (kCmdGoAlong, ApplyGoAlong); apart it goes at once.
+constexpr int kYesTown = -1;
+void YesGoes(int map, int floor, bool reach, bool called);
+
 // coop-six wave 4 (4g) test hook (DC_WORLDS_TEST_SEND_CALL=K:MAP:FLOOR): K ticks into being apart, this copy calls the others to dungeon MAP's
 // floor FLOOR (1 up) as a refused floor-menu pick of a floor that needs everyone does (PickRefuseApart), wherever it is.
 void PickRefuseApart(int to);
@@ -14178,14 +14209,16 @@ void CallTick() {
                                         : OtherRow().peer_heard && OtherRow().peer.mode == GAME_MODE_DUNGEON && OtherRow().peer.map == f.map &&
                                               (OtherRow().peer.floor == f.to || opening));
 
-        if (there || (!g_state.apart && !star_follow)) {
+        if (f.late && g_state.apart && !TestEnvIs("DC_WORLDS_TEST_CALLED_LATE", "2") && !TestPeerPastWalkIn(f.map, f.to)) {
+            // (a test's late load: not yet)
+        } else if (there || (!g_state.apart && !star_follow)) {
             g_call_follow = CallFollow{};
 
             if (there && (g_state.apart || star_follow)) {
                 std::fprintf(stderr, "worlds: gather: player %d is on %s%s: this copy follows straight onto it\n", WorldsPeer(), FloorName(f.map, f.to),
                              opening ? " (its opening scene playing)" : "");
                 std::fflush(stderr);
-                NetplayGoToFloor(f.map, f.to);
+                YesGoes(f.map, f.to, false, false);
             }
         } else if (std::chrono::steady_clock::now() - f.since > std::chrono::seconds(60)) {
             g_call_follow = CallFollow{};
@@ -14426,19 +14459,18 @@ void CallTick() {
 
     // coop-b1gather: a floor-menu call (from floor -1) to a floor whose opening scene plays first: straight onto it now, beside the
     // caller's load (above).
-    if (yes && asked.floor == -1 && CallGoesStraight(asked.map, asked.to)) {
+    static const bool late = TestEnvOn("DC_WORLDS_TEST_CALLED_LATE");
+    const bool        straight = yes && asked.floor == -1 && CallGoesStraight(asked.map, asked.to);
+
+    if (straight && !(late && g_state.apart)) {
         std::fprintf(stderr, "worlds: gather: this copy (player %d) goes straight onto %s now, beside player %d's load of it: the two walk in together\n", Self(),
                      FloorName(asked.map, asked.to), asked.from);
         std::fflush(stderr);
-        g_call_lead = CallLead{asked.map * 256 + asked.to, 2}; // coop-b1lead: the caller leads, this copy walks in beside it
-        if (UserStatus != nullptr && mode == GAME_MODE_DUNGEON) {
-            ReachNextFloor();
-        }
-        NetplayGoToFloor(asked.map, asked.to);
+        YesGoes(asked.map, asked.to, true, true);
         return;
     }
     if (yes) {
-        g_call_follow = CallFollow{asked.map, asked.to, std::chrono::steady_clock::now(), asked.from};
+        g_call_follow = CallFollow{straight, asked.map, asked.to, std::chrono::steady_clock::now(), asked.from};
         EdFadeOut(30, 0.0f, 0.0f, 0.0f);
         std::fprintf(stderr, "worlds: gather: this copy's screen fades to black; it follows player %d onto %s once that copy is there\n", asked.from,
                      FloorName(asked.map, asked.to));
@@ -14811,7 +14843,10 @@ void ArriveHeard(int from, int town, int event, int step, int d) {
         std::snprintf(line, sizeof line, "player %d's story arrival in %s started: this copy (player %d) goes there", from, TownName(town), Self());
         Say(line);
         g = ArriveState{};
-        NetplayGoToTown(town);
+        if (!g_state.apart && NetplayLinkUp() && mode == GAME_MODE_EDIT && MapNo == town) {
+            return; // (its group is in that town already: the starter meets it there)
+        }
+        YesGoes(town, kYesTown, false, false);
     } else if (g.role == kJoinerHeld && g.town == town) {
         std::snprintf(line, sizeof line, "player %d's story arrival in %s started: this copy's held arrival runs now (game flag %d = %d here)", from,
                       TownName(town), g.flag, SaveData != nullptr && g.flag >= 0 ? (int) SaveData->GetGameFlag(g.flag) : -1);
@@ -14834,7 +14869,12 @@ void ArriveTick() {
         if (BoxOpen()) {
             coop::ready::Close("together again");
         }
-        if (!g.started) {
+        // coop-redsA: player 1 in its group said yes to a player apart from it: it goes as that scene starts (ArriveHeard). Its yes was
+        // forgotten here on the next tick, as together with everyone: told "coming", it never went. (The starter back in the group: over.)
+        const bool coming = g.role == kComing && MyRole() == LinkRole::Host && NetplayLinkUp() && g.starter >= 2 && g.starter <= coop::kMaxPlayers &&
+                            (NetplayApartFromHost() & PlayerBit(g.starter)) != 0 && !Mutated("linked_yes_goes_alone");
+
+        if (!g.started && !coming) {
             g = ArriveState{};
         }
         for (HeldOpen &o : g_open) {
@@ -16320,19 +16360,93 @@ void AskAlongBack(int leaver, int script, int slot) {
 // goes apart as a pair's gate does). A copy already apart has no group to leave: only its own player's word moves it.
 void GroupLeaveToFloorMenu(int player);
 
+// coop-redsA (test_groups' her-call row, OUT OF SYNC since coop-b1gather; the same hole in the older follow and in a story arrival's yes): a yes
+// to a player apart from the group (a floor that needs everyone, a town's story arrival) took player 1's copy there with its group still linked:
+// its game loaded a floor alone in the group's lockstep. A yes that moves its player leaves the group as every other way out does: on every
+// copy on one tick (kCmdGoAlong 3 a floor, 4 a town), a town's exit's split or a floor's; the rest stay one group. The command's c: the
+// dungeon or town | its floor << 8 | kYesReach (its own floor's next one opens in the menu) | kYesCalled (it walks in beside its caller).
+// DC_WORLDS_MUTATE=linked_yes_goes_alone (twin): it goes with the group still linked, as before.
+enum : std::uint16_t { kGoAlongMenu = 0, kGoAlongBack = 1, kGoAlongAsked = 2, kGoAlongFloor = 3, kGoAlongTown = 4 };
+enum : std::uint32_t { kYesMap = 0xFF, kYesFloor = 0xFF00, kYesReach = 0x10000, kYesCalled = 0x20000 };
+COOP_BITS_APART("kCmdGoAlong's c, a yes that goes", kYesMap, kYesFloor, kYesReach, kYesCalled);
+constexpr int kYesFloorShift = 8;
+
+void YesGoesNow(int map, int floor, bool called) {
+    if (floor == kYesTown) {
+        NetplayGoToTown(map);
+        return;
+    }
+    if (called) {
+        g_call_lead = CallLead{map * 256 + floor, 2}; // coop-b1lead: the caller leads, this copy walks in beside it
+    }
+    NetplayGoToFloor(map, floor);
+}
+
+void YesGoes(int map, int floor, bool reach, bool called) {
+    if (g_state.apart || !NetplayLinkUp() || Mutated("linked_yes_goes_alone")) {
+        if (reach && mode == GAME_MODE_DUNGEON && UserStatus != nullptr) {
+            ReachNextFloor();
+        }
+        YesGoesNow(map, floor, called);
+        return;
+    }
+    NetCommand command;
+
+    command.kind = kCmdGoAlong;
+    command.a = (std::uint8_t) Self();
+    command.b = floor == kYesTown ? kGoAlongTown : kGoAlongFloor;
+    command.c = (std::uint32_t) map | (floor == kYesTown ? 0u : (std::uint32_t) floor << kYesFloorShift) | (reach ? kYesReach : 0u) | (called ? kYesCalled : 0u);
+    NetplayQueueCommand(command);
+}
+
+void YesLeavesGroup(int player, const NetCommand &command, std::int64_t tick) {
+    const int  map = (int) (command.c & kYesMap);
+    const int  floor = command.b == kGoAlongTown ? kYesTown : (int) ((command.c & kYesFloor) >> kYesFloorShift);
+    const bool own = player == Self();
+
+    std::fprintf(stderr, "worlds: gather: player %d's yes takes it to %s at link tick %lld: it leaves its group (this copy player %d%s)\n", player,
+                 floor == kYesTown ? "a town's story arrival" : FloorName(map, floor), (long long) tick, Self(), g_state.apart ? ", apart" : "");
+    std::fflush(stderr);
+    if (own && (command.c & kYesReach) != 0 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr) {
+        ReachNextFloor();
+    }
+    if (!g_state.apart && NetplayLinkUp()) { // (apart since its yes: no group to leave, its own player alone goes)
+        if (mode == GAME_MODE_DUNGEON && UserStatus != nullptr) {
+            FloorSplit(player - 1, true, false, false, false);
+        } else {
+            const int next_map = floor == kYesTown ? map : 200 + map;
+
+            SplitTo(Target(next_map), next_map, !own, player);
+            if (!own) {
+                CoopWorldsStayInTown();
+            }
+        }
+    }
+    if (own) {
+        YesGoesNow(map, floor, (command.c & kYesCalled) != 0);
+    }
+}
+
 void ApplyGoAlong(int sender, const NetCommand &command, std::int64_t tick) {
     const int player = command.a;
 
-    if (player < 1 || player > coop::kMaxPlayers || player != sender || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
+    if (player < 1 || player > coop::kMaxPlayers || player != sender) {
         return;
     }
-    if (command.b == 2) { // (a player asked apart came into this group with its question still up: AlongRejoin)
+    if (command.b == kGoAlongFloor || command.b == kGoAlongTown) {
+        YesLeavesGroup(player, command, tick);
+        return;
+    }
+    if (mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
+        return;
+    }
+    if (command.b == kGoAlongAsked) { // (a player asked apart came into this group with its question still up: AlongRejoin)
         AlongRejoined(player, command.c);
         return;
     }
     // (coop-p12sweep3: b = 1, the back half's along: every copy splits that player out into the floor's back half, by the door's script and slot
     // of the stayers' own question, asking nobody again; a copy already apart has no group to leave)
-    if (command.b == 1) {
+    if (command.b == kGoAlongBack) {
         std::fprintf(stderr, "worlds: back half: player %d goes along at link tick %lld: it leaves its group for the back half (this copy player %d%s)\n", player,
                      (long long) tick, coop::LinkPlayer().n(), g_state.apart ? ", apart" : "");
         std::fflush(stderr);
@@ -16981,7 +17095,7 @@ void AlongRejoin(int from, bool back) {
 
     command.kind = kCmdGoAlong;
     command.a = (std::uint8_t) Self();
-    command.b = 2;
+    command.b = kGoAlongAsked;
     command.c = (std::uint32_t) from | (back ? 8u : 0u) | (std::uint32_t) (g_along_back.slot + 1) << 8 | (std::uint32_t) (g_along_back.script + 1) << 16;
     NetplayQueueCommand(command);
 }
@@ -17028,7 +17142,7 @@ void AlongGo(int player, const AlongAsked &a) {
 
     command.kind = kCmdGoAlong;
     command.a = (std::uint8_t) player;
-    command.b = (std::uint16_t) a.back;
+    command.b = a.back != 0 ? kGoAlongBack : kGoAlongMenu;
     if (a.back != 0) {
         g_along_back = AlongBack{a.script, a.slot};
     }
@@ -17879,7 +17993,7 @@ void CoopWorldsEntrancePad(int *buttons) {
         *buttons &= ~(kInputCross | kInputCircle) & 0xFFFF;
         cross_was = circle_was = true; // (a key held over the split presses nothing until let go)
         FloorSplit(0, true, true, true);
-        g_resync_menu_split = true;
+        g_resync_menu_split = g_test_resync_split = true;
         return;
     }
     // coop-resyncmenu test hook (DC_WORLDS_TEST_RESYNC_PICK=F|town, per copy: x-entrwin -Case resyncmenu): once this copy's menu is
@@ -21456,8 +21570,12 @@ int WalkInKey() {
 }
 
 // The other copy walks into this very floor now (its own walk-in, or its join of it as the lead or a walker).
+// Test hook (DC_WORLDS_TEST_WALKIN_UNHEARD=1, coop-redsA): never heard, as on a link too slow for the walk down: the two walk in each alone and
+// meet in the floor's opening scene. =resync: only from the first resync that lands them at the floor menu (their first meeting is the usual one).
 bool PeerWalksIn(int key) {
-    return g_state.apart && OtherRow().peer_heard && OtherRow().peer.mode == GAME_MODE_DUNGEON && OtherRow().peer.map == selectMapNo &&
+    static const bool unheard = TestEnvOn("DC_WORLDS_TEST_WALKIN_UNHEARD"), resynced = TestEnvIs("DC_WORLDS_TEST_WALKIN_UNHEARD", "resync");
+
+    return !(resynced ? g_test_resync_split : unheard) && g_state.apart && OtherRow().peer_heard && OtherRow().peer.mode == GAME_MODE_DUNGEON && OtherRow().peer.map == selectMapNo &&
            OtherRow().peer_walk_key == key && (OtherRow().peer.floor == -2 || OtherRow().peer.floor == (key & 255));
 }
 
@@ -21484,7 +21602,6 @@ void WalkInTick() {
         w = WalkIn{};
         return;
     }
-    // (the twin entrance_window_off: its walk-in noted and said, its window never decided: no role, as before)
     const int  key = selectMapNo * 256 + UserStatus->cur_floor;
     const bool runs = OwnWalkInRuns();
 
