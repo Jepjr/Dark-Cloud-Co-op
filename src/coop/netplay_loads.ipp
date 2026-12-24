@@ -816,6 +816,26 @@ void CommandsEnd(bool closed) {
     }
 }
 
+// This copy's own commands on its frames from that tick on, which no copy will play: back to the front of its queue, in their order, for its first frames
+// that count, as if made then. The queue behind them goes out by itself: without them a thing told in several words went out short of its first
+// (coop-lostword). How many.
+std::size_t CommandsBack(std::int64_t from) {
+    std::vector<NetCommand> back;
+
+    for (std::int64_t frame = from; frame <= g_link.newest; frame++) {
+        Slot &slot = g_link.local[frame % kRing];
+
+        if (slot.frame == frame && slot.command.kind != kCmdNone) {
+            if (slot.command.kind != kCmdMembers) { // (a change of the copies is that lockstep's alone, and has a queue of its own: MembersCommandTake)
+                back.push_back(slot.command);
+            }
+            slot.command = NetCommand{};
+        }
+    }
+    g_command_queue.insert(g_command_queue.begin(), back.begin(), back.end());
+    return back.size();
+}
+
 // Once this copy's worlds know it is apart (what changes here from now on is told to the others), in the order they were made.
 void CommandsLand(PeerIx px) {
     const std::vector<NetCommand> left = std::exchange(g_commands_left, {});

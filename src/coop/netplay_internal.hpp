@@ -2461,6 +2461,7 @@ namespace netplay_internal {
 extern std::vector<NetCommand> g_command_queue;
 void CommandsEnd(bool closed); // coop-cmdqueue
 void CommandsLand(PeerIx px);
+std::size_t CommandsBack(std::int64_t from); // coop-lostword
 
 // coop-stabfix1 (soak seed 1342, join: OUT OF SYNC at 660 on random and stages): the sender of a catch-up records a command
 // of its own on g_link.tick, which SoloTick has already moved on to the next tick as the game's step runs, and the joiner's

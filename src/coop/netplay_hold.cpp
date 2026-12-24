@@ -1864,19 +1864,8 @@ void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int 
         // the queue, in their order, and go out on its first frames from the release on, as if made then; dropped, its menu stood
         // open or shut on its own copy alone. DC_NETPLAY_MUTATE=held_commands_dropped (twin): dropped, as before.
         if (!g_held.cannot && !NetplayMutated("held_commands_dropped")) {
-            std::vector<NetCommand> back;
-
-            for (std::int64_t frame = hold_from; frame <= g_link.newest; frame++) {
-                Slot &slot = g_link.local[frame % kRing];
-
-                if (slot.frame == frame && slot.command.kind != kCmdNone) {
-                    back.push_back(slot.command);
-                    slot.command = NetCommand{};
-                }
-            }
-            if (!back.empty()) {
-                g_command_queue.insert(g_command_queue.begin(), back.begin(), back.end());
-                std::fprintf(stderr, "netplay: %zu of this copy's commands on its held frames (from tick %lld) go out again after the release\n", back.size(),
+            if (const std::size_t back = CommandsBack(hold_from); back > 0) {
+                std::fprintf(stderr, "netplay: %zu of this copy's commands on its held frames (from tick %lld) go out again after the release\n", back,
                              (long long) hold_from);
             }
         }

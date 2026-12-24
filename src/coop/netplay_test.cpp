@@ -676,10 +676,27 @@ void NetplayTestAtTake(const CatchRef &cx, PeerIx px, std::int64_t tick) {
     }
 }
 
+// coop-lostword: DC_NETPLAY_TEST_COMMAND=1:apart: player 1, on every tick he plays apart from a group he relays, queues a test command, numbered from 1 (c),
+// so a number missing, twice or out of its order on any copy shows one that was lost, doubled or passed over, whatever tick he comes back on.
+void TestCommandsApart(std::int64_t tick) {
+    COOP_LOCAL_FN(test) static std::uint32_t n = 0;
+
+    if (!NetplayHostRelaysOnly()) {
+        return;
+    }
+    n++;
+    std::fprintf(stderr, "netplay: test: player 1, apart, queues test command %u at tick %lld\n", n, (long long) tick);
+    NetplayQueueCommand(NetCommand{kCmdTest, 1, 0, n});
+}
+
 void TestCommands(PeerIx px, std::int64_t tick) {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_COMMAND");
 
     if (spec == nullptr) {
+        return;
+    }
+    if (std::strcmp(spec, "1:apart") == 0) {
+        TestCommandsApart(tick);
         return;
     }
 
