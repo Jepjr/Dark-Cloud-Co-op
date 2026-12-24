@@ -286,10 +286,10 @@ void KeptBoardBuild() {
     // (biggest first over every profile, so the board's 16 names are those of the biggest catches)
     std::vector<std::pair<SV_FISH_DATA, std::string>> catches;
 
-    for (const auto &[name, r] : g_fish_kept) {
+    for (const auto &[name, r] : g_fish_kept) { // (one set aside as name#2: that profile's too)
         for (const SV_FISH_DATA &e : r.log) {
             if (LogEntry(e)) {
-                catches.emplace_back(e, name);
+                catches.emplace_back(e, name.substr(0, name.find('#')));
             }
         }
     }
@@ -392,6 +392,15 @@ int FishPresent() {
     }
     // (coop-fishpools2: apart the link is down, but both players are still in the game, each in their own world)
     return NetplayPartnerLinked() || (CoopWorldsPairApart() && !Mutated("fishpools_apart_off")) ? 0b11 : 0b01;
+}
+
+bool Nothing(const FishRecord &r) {
+    return r.points == 0 && r.mardan == 0 && std::none_of(std::begin(r.log), std::end(r.log), LogEntry);
+}
+
+// How full: the points, then the catches in the log, then Mardan Garayan's count.
+std::array<int, 3> Fullness(const FishRecord &r) {
+    return {(int) r.points, (int) std::count_if(std::begin(r.log), std::end(r.log), LogEntry), (int) r.mardan};
 }
 
 bool PoolsOn() {
@@ -1124,7 +1133,7 @@ void FishProfilesGive(const std::string owners[], const std::string names[], int
     }
     for (int p = 0; p < count; p++) {
         if (!owners[p].empty() && owners[p] != names[p]) {
-            g_fish_kept[owners[p]] = held[p];
+            KeepOf(g_fish_kept, owners[p], held[p]);
         }
     }
     for (int p = 0; p < count; p++) {
@@ -1182,11 +1191,11 @@ void FishJoinTake(int p, const std::string &name, const unsigned char *bytes, st
     std::memcpy(&r, bytes, sizeof r);
     const std::string &was = g_bag_owner[p];
 
-    if (host && !was.empty() && was != name) {
-        g_fish_kept[was] = g_fish_records[p];
-    }
-    if (host) {
-        g_fish_kept.erase(name);
+    if (host && was != name) {
+        if (!was.empty()) {
+            KeepOf(g_fish_kept, was, g_fish_records[p]);
+        }
+        g_fish_kept.erase(name); // (it is the seat's now)
     }
     if (!Mutated("fishlog_names_off")) {
         KeptBoardSeat(p, name); // coop-fishing3 (every copy: the names and the board are in the state set)
@@ -1210,15 +1219,16 @@ void FishJoinTake(int p, const std::string &name, const unsigned char *bytes, st
 // knows the records are each player's always; "shown": the save's points as written, so a later load can tell a change made
 // with the game alone)
 nlohmann::json FishProfilesJson(const std::string owners[]) {
-    nlohmann::json records = nlohmann::json::object();
+    nlohmann::json                    records = nlohmann::json::object();
+    std::map<std::string, FishRecord> all = g_fish_kept;
 
-    for (const auto &[name, r] : g_fish_kept) {
-        records[name] = RecordJson(r);
-    }
-    for (int p = 0; p < kMaxPlayers && PoolsOn(); p++) {
+    for (int p = 0; p < kMaxPlayers && PoolsOn(); p++) { // (a name in two seats, or in one and among the kept: both are in the file)
         if (!owners[p].empty()) {
-            records[owners[p]] = RecordJson(g_fish_records[p]);
+            KeepOf(all, owners[p], g_fish_records[p]);
         }
+    }
+    for (const auto &[name, r] : all) {
+        records[name] = RecordJson(r);
     }
     nlohmann::json out = {{"per_player", FishingPerPlayer()}, {"records", records}};
 

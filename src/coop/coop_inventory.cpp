@@ -14,6 +14,7 @@
 #include "coop/coop_prompt.hpp" // coop-arrivegather: GamePlayerIndex
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>

@@ -67,6 +67,45 @@ std::string PlayersSaid(const std::string names[], int count) {
     return s;
 }
 
+bool Nothing(const ProfileBag &bag) {
+    return Carried(bag.pack) == 0 && bag.gilda == 0;
+}
+
+// How full: the number of items (a quick slot's stack each one of them), then the gilda.
+std::array<int, 2> Fullness(const ProfileBag &bag) {
+    return {Carried(bag.pack), (int) bag.gilda};
+}
+
+// A bag or fishing record out of a seat, kept under its profile's name. Where one is kept there already, the fuller one has the name (Fullness; alike, the one
+// kept first: the lower seat's at a start) and the other is set aside as name#2, #3 ... (no player can type a #), never dropped: a save of v0.4 can have one profile in two
+// seats (it came back in another one). Chosen once: from there on nothing else is kept under that name. An empty one is not kept beside a full one.
+// DC_COOP_MUTATE=last_bag_named (twin): the one filed last has the name, as before; =empty_pushes_full (twin): an empty one too; =second_bag_dropped (twin): the other
+// is dropped.
+template <class T> void KeepOf(std::map<std::string, T> &kept, const std::string &name, const T &what) {
+    const auto had = kept.find(name);
+
+    if (had == kept.end() || Nothing(had->second)) {
+        kept[name] = what;
+        return;
+    }
+    if (Nothing(what) && !Mutated("empty_pushes_full")) {
+        return;
+    }
+    const bool        takes = Nothing(what) || Fullness(what) > Fullness(had->second) || Mutated("last_bag_named");
+    std::string       aside;
+
+    for (int n = 2; aside.empty() || kept.count(aside) != 0; n++) {
+        aside = name + "#" + std::to_string(n);
+    }
+    std::fprintf(stderr, "coop-inv: profile bags: %s had something kept already: the %s is set aside as %s\n", name.c_str(), takes ? "kept one" : "new one", aside.c_str());
+    if (!Mutated("second_bag_dropped")) {
+        kept[aside] = takes ? had->second : what;
+    }
+    if (takes) {
+        kept[name] = what;
+    }
+}
+
 ProfileBag EmptyBag(int num) {
     ProfileBag bag;
 
@@ -468,9 +507,9 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
 
         if (owner.empty()) {
             stays[p] = true;
-        } else if (g_kept.count(owner) == 0) {
-            g_kept[owner] = held[p];
-        } else if (g_bag_owner[p].empty() && (Carried(held[p].pack) > 0 || held[p].gilda > 0)) {
+        } else if (!g_bag_owner[p].empty() || g_kept.count(owner) == 0) {
+            KeepOf(g_kept, owner, held[p]);
+        } else if (!Nothing(held[p])) {
             std::string key = "?P" + std::to_string(p + 1);
 
             for (int n = 2; g_kept.count(key) != 0; n++) {
@@ -690,11 +729,17 @@ void BagSizeTestTick() {
         });
     }
     // DC_COOP_BAGLOAD=T:DIR: at link tick T every copy makes the save of an OLD game beside DIR\pN (player 2's bag file written at size 50 while the
-    // game's pack is larger: a save from before the party's size) and loads it with CoopInventoryLoad, the slot load's own call
+    // game's pack is larger: a save from before the party's size) and loads it with CoopInventoryLoad, the slot load's own call. DIR autosave: the co-op files
+    // DC_COOP_AUTOSAVE_AT wrote last, as they are: the next start from that save
     if (load != nullptr) {
         each(load, [&](const std::string &item) {
             const std::size_t colon = item.find(':');
             if (colon == std::string::npos) {
+                return;
+            }
+            if (item.substr(colon + 1) == "autosave") {
+                CoopInventoryLoad(dc::save::SaveSlotDirectory(dc::save::kSaveSlotAutosave));
+                std::fprintf(stderr, "coop-inv: test: the autosave's co-op files loaded again at link tick %lld\n", now);
                 return;
             }
             const fs::path dir = fs::path(item.substr(colon + 1)) / ("p" + std::to_string(coop::PlayerToWire(coop::LinkPlayer())));
@@ -816,7 +861,7 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
 
     if (host && !same && HeldBag(p, status, held)) {
         if (!was.empty()) {
-            g_kept[was] = held;
+            KeepOf(g_kept, was, held);
         } else if (Carried(held.pack) > 0 || held.gilda > 0) {
             const std::string seat = "?P" + std::to_string(player);
             std::string       key = seat;
