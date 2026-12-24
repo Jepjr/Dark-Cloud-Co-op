@@ -1257,6 +1257,19 @@ void Judge(const Roster &at, SumsHeard &h) {
     }
 }
 
+// coop-threefaults: a link's start: the copies the last one named to catch up were out by its ticks; kept, the sums of one back by a new link were
+// left out till that link's ticks passed the old one's. And the sums heard in it: a tick of the new link with the number of one of its last eight
+// checks was taken for that tick, weighed and said already, or judged with the old link's players (random play: "in sync" never said by player 1's
+// copy up to tick 480 of a new link, the old one's last). DC_NETPLAY_MUTATE=sums_heard_kept (twin): those kept, as before.
+void SumsCatchForget() {
+    g_catching = 0;
+    if (!NetplayMutated("sums_heard_kept")) {
+        for (SumsHeard &heard : g_heard) {
+            heard = SumsHeard{};
+        }
+    }
+}
+
 void JudgeWhole(const Roster &at, SumsHeard &h) {
     const std::uint8_t members = (std::uint8_t) (at.bits() & ~CopyBit(g_link.player) & ~g_catching);
 

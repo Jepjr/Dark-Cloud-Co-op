@@ -322,6 +322,14 @@ bool ComingTo(coop::PlayerNum player) {
     return g_coming.first == player;
 }
 
+// The host: player's sums are this lockstep's from tick on (INT64_MAX: none till it joins it, or he joins its).
+void SumsCountFrom(coop::PlayerNum player, std::int64_t tick) {
+    g_link.sums_from[player.slot()] = tick;
+}
+bool SumsLeftOut(coop::PlayerNum player) {
+    return g_link.sums_from[player.slot()] == INT64_MAX;
+}
+
 void MeetByHost(coop::PlayerNum first) {
     {
         [[maybe_unused]] const PeerIx px = PeerIx::Of(PeerOfPlayer(first));
@@ -329,7 +337,7 @@ void MeetByHost(coop::PlayerNum first) {
         PeerLinkFresh(px);
     }
     g_link.said_copies[first.slot()] = 0;
-    g_link.sums_from[first.slot()] = INT64_MAX;
+    SumsCountFrom(first, INT64_MAX);
     g_link.star_left &= (std::uint8_t) ~CopyBit(first);
     HostlessGroupAdd(CopyBit(first));
     g_coming = Coming{first, {}};
@@ -760,7 +768,7 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
 
             PeerLinkFresh(px);
             g_link.said_copies[p.slot()] = 0;
-            g_link.sums_from[p.slot()] = INT64_MAX;
+            SumsCountFrom(p, INT64_MAX);
             g_link.star_left &= (std::uint8_t) ~CopyBit(p);
         }
     }

@@ -798,6 +798,7 @@ void EnterLockstep(PeerIx px, std::int64_t join) {
             g_link.hostless &= (std::uint8_t) ~hostless_back;
             g_link.star_left |= g_link.hostless; // (coop-zonegroups: the groups going on: apart from his lockstep, as it has company now)
             g_link.source = coop::kHost;
+            // (coop-hostsums: its players' sums are this lockstep's from here: CopiesSet below, SumsCountIn)
             if (!NetplayMutated("hostless_join_compared")) {
                 g_link.joined_at = join;
                 std::fprintf(stderr, "netplay: star: the host's join at tick %lld ends in its worlds merge: J and J+1 not compared\n", (long long) join);

@@ -96,6 +96,21 @@ void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from, std::uint
     }
 }
 
+// coop-threefaults: the host: the players his lockstep's set brings in at tick from: their sums are this lockstep's from there. Whoever leaves out
+// a player's sums (a group without him, a catch-up, a meeting) never has to name who counts them again: each way in did it by itself, and two did
+// not (DCO-1019's, and the plain merge of a player who had met another without him): that player's game was compared no more, for good.
+// DC_NETPLAY_MUTATE=sums_in_unset (twin): only a star join counts them again (StarJoinMembersPlaced), as before.
+static void SumsCountIn(std::uint8_t in, std::int64_t from) {
+    if (!g_link.player.host() || NetplayMutated("sums_in_unset")) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((in & CopyBit(p)) != 0) {
+            SumsCountFrom(p, from);
+        }
+    }
+}
+
 static void TestSixFromStart(); // (tests: below, with the anchor it sets)
 
 // A link's start: its own set, from tick 0, nothing due (Begin).
@@ -104,6 +119,8 @@ void MembersBegin(std::uint8_t copies) {
     g_members.now = copies;
     g_members.since = 0;
     g_members.how = 0;
+    SumsCountIn(copies, 0);
+    SumsCatchForget(); // (the copies the last link named to catch up, by its ticks; a meeting's leader too)
     TestSixFromStart();
 }
 void MembersForgetDue() {
@@ -112,6 +129,7 @@ void MembersForgetDue() {
 // A linked star's start alike (StillStartHere: every window standing alike in from tick 0)
 void MembersAddNow(coop::PlayerNum player) {
     g_members.now |= CopyBit(player);
+    SumsCountIn(CopyBit(player), 0);
     TestSixFromStart();
 }
 
@@ -239,6 +257,11 @@ void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
         std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick %lld\n", (long long) since);
     }
     g_link.star_left &= (std::uint8_t) ~copies; // (4g: one back in the lockstep is no longer apart from it)
+    for (const coop::PlayerNum p : coop::Joiners()) { // (new in the set, or in it since its link began with its sums left out: a meeting's J)
+        if ((copies & CopyBit(p)) != 0 && ((g_members.now & CopyBit(p)) == 0 || SumsLeftOut(p))) {
+            SumsCountIn(CopyBit(p), since);
+        }
+    }
     if (since > g_members.since) {
         g_members.past.push_back(Change{g_members.since, g_members.now, g_members.how});
         if (g_members.past.size() > 16) {
