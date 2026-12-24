@@ -10850,6 +10850,13 @@ bool MeetStatsHeard() {
     return statsync::PeerHeard() || NetplayPeerLinking();
 }
 
+// (player 1's copy) player p's own word of where it is, heard in the last 3 s: one who is not holds up nobody who is (MeetWordsTick)
+bool MeetHeard(coop::PlayerNum p) {
+    const JoinerRow &row = RowOf(p.slot() + 1);
+
+    return row.peer_heard && HeardWithin(row, 3);
+}
+
 void MeetWordsTick() {
     const coop::MaybePlayer own = coop::OwnPlayer();
 
@@ -10863,11 +10870,20 @@ void MeetWordsTick() {
         NetplayMeetOpenAccepted();
     }
 
+    // coop-heldoffer: as it goes out, once. A player who went on alone through the host's silence stays out by that command till he is back, so the
+    // meeting that brings him back was forgotten every tick: the host offered it anew each tick, and an offer that crossed the arriver's Accept
+    // undid it there. The host's link Hello, come in that moment, was held back, and the next goes half a second later: player 2 back 516 ms after
+    // it, not at once. DC_WORLDS_MUTATE=meet_gone_each_tick (twin): each tick he is out, as before.
+    COOP_LOCAL_FN(own) static std::uint8_t out_was = 0;
+    const std::uint8_t                     out = NetplayGone();
+    const std::uint8_t                     went = Mutated("meet_gone_each_tick") ? out : (std::uint8_t) (out & ~out_was);
+
+    out_was = out;
     for (const coop::PlayerNum p : coop::Players()) { // (in its lockstep: met. An arriver playing there caught up says so to its first)
         if (p == own) {
             continue;
         }
-        if ((NetplayGone() & ThereSlotBit(p)) != 0) { // (out by a members command: a leave, a drop, a quit: served no more. Its In ends it else)
+        if ((went & ThereSlotBit(p)) != 0) { // (out by a members command: a leave, a drop, a quit: served no more. Its In ends it else)
             g_meet_out[p.slot()] = MeetOut{};
         }
         // coop-v04-lonejoin (5C: the meeting timers are gone): an agreed meeting whose link went down before the arriver's In (its join given up,
@@ -10924,13 +10940,17 @@ void MeetWordsTick() {
         if (const int side = MeetSide(peer.get(), here); side == 1) {
             // (the one served: the pair layer's peer, or the earlier arriver whose offer is out and not yet in: the peer can move on to a later
             // arriver's presence mid-meeting, and that one waits its turn; DC_WORLDS_MUTATE=meet_unqueued (twin): the peer offered at once)
+            // (coop-heldoffer: player 1's copy, as linked (below): not an earlier arriver gone silent, once the peer is heard and that one is not
+            // linking. v0.4 forgot the offer to a player once out by a command on every tick, with no link up too; kept, it refused the peer till
+            // player 1 went elsewhere. DC_WORLDS_MUTATE=meet_serves_gone (twin): as before)
+            const bool      asks = own.host() && MeetHeard(peer.get()) && !Mutated("meet_serves_gone");
             coop::PlayerNum served = peer.get();
 
             for (const coop::PlayerNum q : coop::Players()) {
                 const MeetOut &o = g_meet_out[q.slot()];
 
                 if (q != own && o.offered && !o.declined && o.zone == here && o.at != 0 && o.at == ThereOrderOf(q, here) && o.at < ThereOrderOf(served, here) &&
-                    !Mutated("meet_unqueued")) {
+                    (!asks || MeetHeard(q) || NetplayPlayerTaken(q)) && !Mutated("meet_unqueued")) {
                     served = q;
                 }
             }
@@ -10968,12 +10988,37 @@ void MeetWordsTick() {
     if (!leads) {
         return;
     }
+    // coop-heldoffer: player 1's copy asks of the one served what it asks of a candidate: still apart from it. An offer is kept now while its player is
+    // out, and one who quit before its join began has no command more to forget it by: every later arrival here was refused 'serving another arriver'
+    // for good. One out whose join is under way is not apart either: the next is offered then, as before the offer was kept. (One a split took out,
+    // not a members command: served till it is in.) And a player whose copy was killed says no Leave, so it stays among the apart: one not heard for
+    // 3 s keeps its offer, for when it is back, and never holds up one that is heard. DC_WORLDS_MUTATE=meet_serves_gone (twin): neither asked, as before.
+    const bool asks = host && !Mutated("meet_serves_gone");
+    const auto apart = [&](coop::PlayerNum p) { return (NetplayApartFromHost() >> p.slot() & 1) != 0 && (NetplayZoneGroups() >> p.slot() & 1) == 0; };
+    const auto arrives = [&](coop::PlayerNum p) {
+        return p != own && (OwnGroupBits() & ThereSlotBit(p)) == 0 && ThereOrderOf(p, here) != 0 && ThereBefore(OwnGroupBits(), ThereSlotBit(p), here) &&
+               !MeetDeclined(p, here) && (!host || apart(p));
+    };
+    bool heard = false; // (one that waits here is heard)
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        heard = heard || (asks && arrives(p) && MeetHeard(p));
+    }
+    const auto holds = [&](coop::PlayerNum p) { // (served, it holds up the others)
+        if (!asks) {
+            return true;
+        }
+        if (!apart(p)) {
+            return (out & ThereSlotBit(p)) == 0 && NetplayPlayerTaken(p);
+        }
+        return !heard || MeetHeard(p);
+    };
     std::uint32_t serving = 0; // (the arrival offered and not yet in: one at a time)
 
     for (const coop::PlayerNum q : coop::Joiners()) {
         const MeetOut &o = g_meet_out[q.slot()];
 
-        serving = o.offered && !o.declined && o.zone == here && o.at == ThereOrderOf(q, here) && (serving == 0 || o.at < serving) ? o.at : serving;
+        serving = o.offered && !o.declined && o.zone == here && o.at == ThereOrderOf(q, here) && (serving == 0 || o.at < serving) && holds(q) ? o.at : serving;
     }
     for (std::uint32_t done = 0;;) { // (in their order of arrival)
         coop::MaybePlayer q;
@@ -10982,8 +11027,7 @@ void MeetWordsTick() {
         for (const coop::PlayerNum p : coop::Joiners()) {
             const std::uint32_t at = ThereOrderOf(p, here);
 
-            if (p != own && (OwnGroupBits() & ThereSlotBit(p)) == 0 && at > done && (n == 0 || at < n) && ThereBefore(OwnGroupBits(), ThereSlotBit(p), here) &&
-                !MeetDeclined(p, here) && (!host || ((NetplayApartFromHost() >> p.slot() & 1) != 0 && (NetplayZoneGroups() >> p.slot() & 1) == 0))) {
+            if (at > done && (n == 0 || at < n) && arrives(p)) {
                 q = p;
                 n = at;
             }
@@ -11000,7 +11044,7 @@ void MeetWordsTick() {
             ahead += other && p != q && at != 0 && at < n && ((OwnGroupBits() & ThereSlotBit(p)) == 0 || at == serving) && !MeetDeclined(p, here) ? 1 : 0;
         }
         MeetOfferTo(q.get(), here, ready && !other, other ? kWhyServing : ready ? 0 : kWhyBusy, ahead);
-        serving = serving == 0 && ready ? n : serving;
+        serving = serving == 0 && ready && holds(q.get()) ? n : serving;
         done = n;
     }
 }
