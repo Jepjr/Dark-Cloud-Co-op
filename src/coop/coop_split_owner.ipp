@@ -160,6 +160,44 @@ private:
             p = nullptr;
         }
     }
+    // coop-redsB: why the screen gave no picture: the session's desktop (another than Default: locked) and the display's power state, as Windows
+    // says it the moment it is asked for (GUID_CONSOLE_DISPLAY_STATE's first word). Read only: nothing is set.
+    static const char *DisplayState() {
+        wchar_t name[64] = {};
+        HDESK   desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+        if (desk != nullptr) {
+            GetUserObjectInformationW(desk, UOI_NAME, name, sizeof name - sizeof name[0], nullptr);
+            CloseDesktop(desk);
+        }
+        if (desk == nullptr || lstrcmpiW(name, L"Default") != 0) {
+            return "the session is locked, or its desktop another's";
+        }
+        struct Asked {
+            ULONG(CALLBACK *callback)(PVOID, ULONG, PVOID);
+            PVOID context;
+        };
+        using Register = DWORD(WINAPI *)(LPCGUID, DWORD, HANDLE, PVOID *);
+        using Unregister = DWORD(WINAPI *)(PVOID);
+        static const GUID          kDisplay = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
+        COOP_LOCAL_FN(log) static std::atomic<int> state{-1};
+        HMODULE                    power = LoadLibraryW(L"powrprof.dll");
+        auto  ask = power != nullptr ? reinterpret_cast<Register>(reinterpret_cast<void *>(GetProcAddress(power, "PowerSettingRegisterNotification"))) : nullptr;
+        auto  end = power != nullptr ? reinterpret_cast<Unregister>(reinterpret_cast<void *>(GetProcAddress(power, "PowerSettingUnregisterNotification"))) : nullptr;
+        Asked asked{[](PVOID, ULONG, PVOID setting) -> ULONG {
+                        state = static_cast<const POWERBROADCAST_SETTING *>(setting)->Data[0];
+                        return 0;
+                    },
+                    nullptr};
+        PVOID handle = nullptr;
+        if (ask != nullptr && end != nullptr && ask(&kDisplay, 2 /* DEVICE_NOTIFY_CALLBACK */, &asked, &handle) == ERROR_SUCCESS) {
+            for (int i = 0; i < 100 && state < 0; i++) {
+                Sleep(5);
+            }
+            end(handle);
+        }
+        return state == 0 ? "the session is not locked, its display is off" : state == 1 ? "the session is not locked, its display is on"
+               : state == 2 ? "the session is not locked, its display is dimmed" : "the session is not locked, its display's state unknown";
+    }
     void Run() {
         constexpr int kW = 32, kH = 18;
         IDXGIFactory1          *factory = nullptr;
@@ -206,7 +244,7 @@ private:
             QueryPerformanceFrequency(&freq);
             std::int64_t offset = 0; // (the frames' present times on this copy's clock: set at the first frame, its read ~1 ms after it)
             std::vector<float> ref, grid(kW * kH * 3);
-            int    frames = 0, missed = 0, worst_at = -1;
+            int    frames = 0, missed = 0, worst_at = -1, quiet = 0, blank = 0; // (quiet: 50 ms waits with no change of the screen; blank: changes with no picture)
             double ref_lit = 0.0, worst = 0.0, worst_ms = 0.0, first_ms = 0.0, last_ms = 0.0;
             for (;;) {
                 const std::int64_t stop = stop_ns_.load();
@@ -217,6 +255,7 @@ private:
                 IDXGIResource          *res = nullptr;
                 hr = dup->AcquireNextFrame(50, &info, &res);
                 if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+                    quiet++;
                     continue;
                 }
                 if (FAILED(hr)) {
@@ -242,6 +281,7 @@ private:
                 Drop(res);
                 dup->ReleaseFrame();
                 if (!image || staging == nullptr) {
+                    blank++;
                     continue;
                 }
                 if (td.Format != DXGI_FORMAT_B8G8R8A8_UNORM && td.Format != DXGI_FORMAT_B8G8R8A8_UNORM_SRGB) {
@@ -296,6 +336,10 @@ private:
                 last_ms = at_ms;
                 SplitLog("split-hc: frame %d at %.3f ms: difference %.1f, lit %.1f, accumulated %u\n", frames, at_ms, diff, lit, info.AccumulatedFrames);
                 frames++;
+            }
+            if (frames == 0) {
+                SplitLog("split-hc: no capture: the screen gave no picture in %.0f ms (%d waits of 50 ms with no change, %d changes with no picture): %s\n",
+                         static_cast<double>(NowNs() - start_ns_) / 1e6, quiet, blank, DisplayState());
             }
             SplitLog("split-hc: %d frames over %.0f ms, the picture before the hand-over lit %.1f; the most different frame %d by %.1f at %.3f ms; %d frames missed\n",
                      frames, last_ms - first_ms, ref_lit, worst_at, worst, worst_ms, missed);

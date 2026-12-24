@@ -3,6 +3,7 @@
 #include "coop/coop_actor.hpp" // root1 step 7a: ActorPoisonClock
 #include "coop/coop_steps.hpp" // coop-v04-steps
 #include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 
@@ -704,6 +705,15 @@ const char *PathTo(const std::string &peer) {
 namespace netplay_internal {
 
 // Twice a second, a line of netplay-diag.jsonl in the save folder: the link's health since the last.
+// coop-redsB (test_star's frozen third copy, 12-20: with the disk busy both copies stood 165 and 119 ms in the tick that wrote this line,
+// its pads long there): the diagnostics file's lines go through the log's queue, never to the disk on the game's thread.
+// DC_NETPLAY_MUTATE=diag_direct (twin): on it, as before.
+void DiagWrite(const std::string &line) {
+    if (g_link.diag != nullptr) {
+        CoopLogFileWrite(g_link.diag, line.data(), line.size(), NetplayMutated("diag_direct"));
+    }
+}
+
 void Diagnose(PeerIx px) {
     auto now = std::chrono::steady_clock::now();
 
@@ -750,15 +760,16 @@ void Diagnose(PeerIx px) {
         peers += part;
     }
 
-    std::fprintf(g_link.diag,
+    char line[640];
+    std::snprintf(line, sizeof line,
                  "{\"t\":%.1f,\"tick\":%lld,\"player\":%d,\"path\":\"%s\",\"delay\":%d,\"suggest_delay\":%d,\"rtt_ms\":%.1f,"
                  "\"rtt_avg_ms\":%.1f,\"stalls\":%lld,\"stall_ms\":%.1f,\"stall_max_ms\":%.1f,\"resends\":%lld,\"sent\":%lld,"
-                 "\"received\":%lld,\"dropped_injected\":%lld,\"resyncs\":%d,\"desync\":%s,\"ticks_per_s\":%.1f,\"adaptive\":%s,\"peers\":[%s]}\n",
+                 "\"received\":%lld,\"dropped_injected\":%lld,\"resyncs\":%d,\"desync\":%s,\"ticks_per_s\":%.1f,\"adaptive\":%s,\"peers\":[",
                  std::chrono::duration<double>(now - g_link.epoch).count(), (long long) g_link.tick, g_link.player.n(),
                  PathTo(NetSocketLearnsPeer() ? std::string(NetSocketPeerTextOf(px.k())) : Settings().peer), g_link.delay, suggest, LinkPeer(px).rtt_ms, LinkPeer(px).rtt_avg_ms, g_link.stalls,
                  g_link.stall_ms, g_link.stall_max_ms, LinkPeer(px).resends, sent, LinkPeer(px).received, dropped, g_link.resyncs,
-                 g_link.desync_tick >= 0 ? "true" : "false", g_link.tick_rate, g_link.adaptive ? "true" : "false", peers.c_str());
-    std::fflush(g_link.diag);
+                 g_link.desync_tick >= 0 ? "true" : "false", g_link.tick_rate, g_link.adaptive ? "true" : "false");
+    DiagWrite(line + peers + "]}\n");
     g_link.stall_max_ms = 0.0;
 }
 } // namespace netplay_internal

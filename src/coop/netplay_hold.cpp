@@ -1,6 +1,7 @@
 // netplay_hold.cpp: drops and holds: a quit, the link's check-ins, a dropped seat and the host's hold of a silent copy.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/coop_steps.hpp" // coop-v04-steps
+#include "coop/coop_logq.hpp" // coop-loghitch: the log's own writer
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
@@ -64,7 +65,7 @@ void JoinReset(const char *how, const char *note) {
     NetSessionTo(NetSession::Title, how); // coop-session
     g_link.status[0] = '\0';
     if (g_link.diag != nullptr) {
-        std::fclose(g_link.diag);
+        CoopLogFileClose(g_link.diag);
         g_link.diag = nullptr;
     }
     NetSteamStop("the join given up");

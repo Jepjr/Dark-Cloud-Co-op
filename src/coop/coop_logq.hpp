@@ -11,6 +11,11 @@
 
 // Writes size bytes to stream (stdout or stderr; any other stream at once, as fwrite).
 void CoopLogWrite(std::FILE *stream, const char *data, std::size_t size);
+// coop-redsB: size bytes to a file of this copy's own beside the log (netplay-diag.jsonl), queued as the log's lines are: the file's
+// every write comes this way (the queue writes its fd, past the stream's buffer), and CoopLogFileClose closes it once they are in it.
+// now: on the caller's thread (a test's twin).
+void CoopLogFileWrite(std::FILE *file, const char *data, std::size_t size, bool now = false);
+void CoopLogFileClose(std::FILE *file);
 // Waits until every byte queued before the call is in its file (a copy that reads its own log back: input_anchors.cpp).
 void CoopLogSettle();
 // Writes what is queued and every later line at once, on the caller's thread (the exit, a crash).

@@ -81,7 +81,8 @@ void FileWrite(int fd, const char *data, std::size_t size) {
         return v != nullptr ? std::atoi(v) : 0;
     }();
     if (stall_ms > 0) {
-        COOP_LOCAL_FN(log) static std::atomic<std::int64_t> last{0};
+        COOP_LOCAL_FN(log) static std::atomic<std::int64_t> lasts[2]; // (the log's two streams, and the files beside it: each held in its turn)
+        std::atomic<std::int64_t> &last = lasts[fd > 2 ? 1 : 0];
         const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         std::int64_t       was = last.load();
         if (now - was >= 2000 && last.compare_exchange_strong(was, now)) {
@@ -341,6 +342,32 @@ void CoopLogWrite(std::FILE *stream, const char *data, std::size_t size) {
         return;
     }
     q->wake.notify_one();
+}
+
+void CoopLogFileWrite(std::FILE *file, const char *data, std::size_t size, bool now) {
+#if defined(_WIN32)
+    const int fd = _fileno(file);
+#else
+    const int fd = fileno(file);
+#endif
+    bool direct = now || Direct();
+    if (!direct) {
+        LogQueue                   *q = Queue();
+        std::lock_guard<std::mutex> hold(q->lock);
+        direct = q->direct;
+        if (!direct) {
+            Push(q, fd, nullptr, 0, data, size);
+            q->wake.notify_one();
+        }
+    }
+    if (direct) {
+        FileWrite(fd, data, size);
+    }
+}
+
+void CoopLogFileClose(std::FILE *file) {
+    CoopLogSettle();
+    std::fclose(file);
 }
 
 void CoopLogSettle() {

@@ -105,14 +105,24 @@ COOP_LOCAL(g_log_write_worst_us, "this copy's split-screen log timing (a measure
 
 // One line in one write: the owner and player 1's copy share a log (a line written in pieces by one met the other's midway).
 void SplitLog(const char *format, ...) {
-    char    line[1024];
-    va_list args;
+    // (a longer line whole: the window's second with three panes or more passes 1024, and cut there it lost its line end too: 32 seconds in one line)
+    char        fixed[1024];
+    std::string whole;
+    const char *line = fixed;
+    va_list     args, again;
     va_start(args, format);
-    const int n = std::vsnprintf(line, sizeof line, format, args);
+    va_copy(again, args);
+    const int n = std::vsnprintf(fixed, sizeof fixed, format, args);
     va_end(args);
+    if (n >= static_cast<int>(sizeof fixed)) {
+        whole.resize(static_cast<std::size_t>(n) + 1);
+        std::vsnprintf(whole.data(), whole.size(), format, again);
+        line = whole.c_str();
+    }
+    va_end(again);
     if (n > 0) {
         const std::int64_t start = NowNs();
-        CoopLogWrite(stderr, line, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof line - 1)); // coop-loghitch: queued
+        CoopLogWrite(stderr, line, static_cast<std::size_t>(n)); // coop-loghitch: queued
         const std::int64_t us = (NowNs() - start) / 1000;
         std::int64_t       was = g_log_write_worst_us.load(std::memory_order_relaxed);
         while (us > was && !g_log_write_worst_us.compare_exchange_weak(was, us, std::memory_order_relaxed)) {

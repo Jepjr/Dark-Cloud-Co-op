@@ -1947,6 +1947,7 @@ extern std::vector<Chunk> g_prelink_pieces;
 extern std::uint32_t      g_prelink_session;
 extern int                g_prelink_seen;
 extern bool               g_hello_asked;
+void DiagWrite(const std::string &line); // coop-redsB: a line of the diagnostics file, by the log's queue
 void Diagnose(PeerIx px);
 
 NetplayHello HelloMake(const CatchRef &cx, PeerIx px, bool fresh); // (below; coop-linkdir's line in Begin)

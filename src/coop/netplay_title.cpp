@@ -54,11 +54,12 @@ void NatCodeWaitTick() {
     std::fprintf(stderr, "netplay: punch: no answer after %.0f s on NAT > Code (%s): shown \"%s\"; still punching\n", waited,
                  g_nat == 1 ? "hosting" : "joining", kNatWaitNote);
     if (g_link.diag != nullptr) {
-        std::fprintf(g_link.diag,
+        char line[512];
+        std::snprintf(line, sizeof line,
                      "{\"t\":%.1f,\"event\":\"punch\",\"text\":\"no answer after %.0f s on NAT > Code; still punching\",\"side\":\"%s\","
                      "\"shown\":\"%s\"}\n",
                      std::chrono::duration<double>(now - g_link.epoch).count(), waited, g_nat == 1 ? "host" : "joiner", kNatWaitNote);
-        std::fflush(g_link.diag);
+        DiagWrite(line);
     }
 }
 std::uint32_t g_floor_build_rand = 0; // coop-floorsnap: the random state the floor on this copy was built from (NetplayFloorBuilding)
@@ -1664,11 +1665,10 @@ void PunchSay(const char *text, const char *json_extra = "") {
         return;
     }
     for (const std::string &held : g_punch.early) {
-        std::fputs(held.c_str(), g_link.diag);
+        DiagWrite(held);
     }
     g_punch.early.clear();
-    std::fputs(line.c_str(), g_link.diag);
-    std::fflush(g_link.diag);
+    DiagWrite(line);
 }
 
 // coop-punchlog: 15 s of punching without a link (NAT > Steam's guest switches to Steam then: switching).

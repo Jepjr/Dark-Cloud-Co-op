@@ -122,6 +122,15 @@ void Run(const Transition &t) {
     const bool outer_did = g_step_did;
 
     g_opened[(int) t.kind] = tick;
+    // coop-redsB: a change seen just before is answered here, by its own transition. StepsTick alone compared it with the latest one: a copy apart
+    // stands at its old link's last tick, no look between; its next link up and down again at tick 0 (the host closed while this copy caught up)
+    // put 0 over the old leave's 123, and the old link down was called unanswered. DC_COOP_MUTATE=steps_latest_only (twin): as before.
+    for (Seen &seen : g_seen) {
+        if (seen.what != nullptr && (seen.kinds >> (int) t.kind & 1) != 0 && tick >= seen.tick && tick - seen.tick <= kStepsGrace &&
+            !Mutated("steps_latest_only")) {
+            seen = Seen{};
+        }
+    }
     std::fprintf(stderr, "coop: steps: %s (%s, %s) at %s: players %02x [link tick %lld]\n", KindName(t.kind), WhyName(t),
                  PartOf(t), t.site,
                  (unsigned) t.players, (long long) tick);
