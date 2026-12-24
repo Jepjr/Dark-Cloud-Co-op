@@ -160,44 +160,6 @@ private:
             p = nullptr;
         }
     }
-    // coop-redsB: why the screen gave no picture: the session's desktop (another than Default: locked) and the display's power state, as Windows
-    // says it the moment it is asked for (GUID_CONSOLE_DISPLAY_STATE's first word). Read only: nothing is set.
-    static const char *DisplayState() {
-        wchar_t name[64] = {};
-        HDESK   desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-        if (desk != nullptr) {
-            GetUserObjectInformationW(desk, UOI_NAME, name, sizeof name - sizeof name[0], nullptr);
-            CloseDesktop(desk);
-        }
-        if (desk == nullptr || lstrcmpiW(name, L"Default") != 0) {
-            return "the session is locked, or its desktop another's";
-        }
-        struct Asked {
-            ULONG(CALLBACK *callback)(PVOID, ULONG, PVOID);
-            PVOID context;
-        };
-        using Register = DWORD(WINAPI *)(LPCGUID, DWORD, HANDLE, PVOID *);
-        using Unregister = DWORD(WINAPI *)(PVOID);
-        static const GUID          kDisplay = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
-        COOP_LOCAL_FN(log) static std::atomic<int> state{-1};
-        HMODULE                    power = LoadLibraryW(L"powrprof.dll");
-        auto  ask = power != nullptr ? reinterpret_cast<Register>(reinterpret_cast<void *>(GetProcAddress(power, "PowerSettingRegisterNotification"))) : nullptr;
-        auto  end = power != nullptr ? reinterpret_cast<Unregister>(reinterpret_cast<void *>(GetProcAddress(power, "PowerSettingUnregisterNotification"))) : nullptr;
-        Asked asked{[](PVOID, ULONG, PVOID setting) -> ULONG {
-                        state = static_cast<const POWERBROADCAST_SETTING *>(setting)->Data[0];
-                        return 0;
-                    },
-                    nullptr};
-        PVOID handle = nullptr;
-        if (ask != nullptr && end != nullptr && ask(&kDisplay, 2 /* DEVICE_NOTIFY_CALLBACK */, &asked, &handle) == ERROR_SUCCESS) {
-            for (int i = 0; i < 100 && state < 0; i++) {
-                Sleep(5);
-            }
-            end(handle);
-        }
-        return state == 0 ? "the session is not locked, its display is off" : state == 1 ? "the session is not locked, its display is on"
-               : state == 2 ? "the session is not locked, its display is dimmed" : "the session is not locked, its display's state unknown";
-    }
     void Run() {
         constexpr int kW = 32, kH = 18;
         IDXGIFactory1          *factory = nullptr;
@@ -339,7 +301,7 @@ private:
             }
             if (frames == 0) {
                 SplitLog("split-hc: no capture: the screen gave no picture in %.0f ms (%d waits of 50 ms with no change, %d changes with no picture): %s\n",
-                         static_cast<double>(NowNs() - start_ns_) / 1e6, quiet, blank, DisplayState());
+                         static_cast<double>(NowNs() - start_ns_) / 1e6, quiet, blank, TestDisplayState());
             }
             SplitLog("split-hc: %d frames over %.0f ms, the picture before the hand-over lit %.1f; the most different frame %d by %.1f at %.3f ms; %d frames missed\n",
                      frames, last_ms - first_ms, ref_lit, worst_at, worst, worst_ms, missed);
@@ -878,7 +840,18 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 // coop-splitscene: a story scene's change of shape (scene_view alone: no gather, lobby or first load across) is made where the
                 // window is dark (every shown pane's frame lit under kDarkLit); view 0 changes it without a black after kSceneNoBlackTicks, so
                 // the window dips to black first (kDipFrames out, the change, kDipFrames back). DC_SPLIT_MUTATE=scene_no_dip (twin): at once.
-                const bool scene_change = AcrossView(c) != solo && c.solo_view.load() < 0 && c.lobby_view.load() < 0 && c.first_load.load() == 0;
+                // coop-redsB (test_split's real hand-over, 13 black frames over a lit town): with one player left on this screen, whose view already
+                // has the whole window, across and panes are the same shape: nothing to hide, so no dip (it held black till that view's frames
+                // were 3 ticks past the "change", its last one lit). DC_SPLIT_MUTATE=dip_same_shape (twin): the dip all the same, as before.
+                int one = -1, here = 0;
+                for (int v = 0; v < panes_n; v++) {
+                    if (V(v).left.load() == 0 || SplitMutated("quit_pane_kept")) {
+                        one = v, here++;
+                    }
+                }
+                const bool same_shape = here == 1 && static_cast<int>(c.views.load()) == panes_n && panes[one].w == pixel_w && panes[one].h == pixel_h &&
+                                        !SplitMutated("dip_same_shape");
+                const bool scene_change = AcrossView(c) != solo && !same_shape && c.solo_view.load() < 0 && c.lobby_view.load() < 0 && c.first_load.load() == 0;
                 int        lit = 0;
                 for (int v = 0; v < panes_n; v++) {
                     lit = panes[v].w > 0 ? std::max(lit, views[v].lit) : lit;

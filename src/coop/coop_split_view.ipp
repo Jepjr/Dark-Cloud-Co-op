@@ -1506,11 +1506,12 @@ bool SplitViewPump() {
     GpuBurnTestStart(); // (a test's other program drawing beside the game)
     // Test hook DC_SPLIT_TEST_HANDOVER=<link tick>: this copy (not a view yet) starts a session of DC_SPLIT_VIEWS panes at that
     // tick, as the lobby's start does, and hands its window over (tests/test_split.py's hand-over).
-    // (unlinked, a lone windowed copy: its pumps count instead of the link's ticks)
+    // (unlinked, a lone windowed copy: its pumps count instead of the link's ticks; once the display is lit, where the test asks for that)
     COOP_LOCAL_FN(test) static long pumps = 0;
     pumps++;
+    const bool lit = TestDisplayLit(g_view_headless);
     if (static const int at = EnvInt("DC_SPLIT_TEST_HANDOVER", -1); at >= 0 && SplitRoleNow() == SplitRole::None && !g_handover_pending &&
-                                                                       std::max<long long>(NetplayLinkTick(), pumps) >= at) {
+                                                                       lit && std::max<long long>(NetplayLinkTick(), pumps) >= at) {
         COOP_LOCAL_FN(test) static bool tried = false;
         if (!tried) {
             tried = true;

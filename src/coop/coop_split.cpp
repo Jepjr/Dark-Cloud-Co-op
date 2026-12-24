@@ -867,6 +867,7 @@ bool ServeStatsOn() {
     return on;
 }
 
+#include "coop/coop_split_display.ipp" // (the display's state and its wake: a test's)
 #include "coop/coop_split_view.ipp" // (the spanning top layer (view 0))
 #include "coop/coop_split_owner.ipp" // (the window owner)
 }
