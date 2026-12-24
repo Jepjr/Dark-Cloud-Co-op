@@ -25,6 +25,7 @@ void ItemsRecount(dc::game::ITEM_PACK &pack); // retail's count of a pack's carr
 void ItemsTick(bool apart, bool in_game);   // each tick, at one point of it on every copy
 void ItemsApart();                          // this copy goes apart from its group
 void ItemsTellPending(bool apart);          // before this copy takes another's state: what it changed is known and told now (CoopWorldsTellPending)
+void ItemsForget();                         // this copy, not linked, starts another game or loads a save: what waited was the last one's
 void ItemsLoaded();                         // player 1 loaded a save: another world
 std::vector<unsigned char> ItemsBytes(int loads = 0); // with the load a joining player (loads) starts from
 void ItemsTake(const unsigned char *data, std::size_t size);

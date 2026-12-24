@@ -10011,7 +10011,10 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // (coop-itemloss2: apart in a join's wait too: a building put down there, taken for the group's, went with the state it joined by)
     // (nor on the tick its link closes, this copy apart only further down: taken for one alone in the game, it forgot what it had not told yet, so what a
     // player got apart and had with the others for under 2 s was gone. Going apart looks at the lists: ItemsApart. DC_WORLDS_MUTATE=items_end_with_link (twin))
-    if (!was_up || NetplayLinkUp() || PlaysApart() || Mutated("items_end_with_link")) {
+    // (coop-waitkept: nor by its next ticks alone, the other player having quit: the same twin)
+    if (!NetplayLinkUp() && !PlaysApart() && Mutated("items_end_with_link")) {
+        coop::ItemsForget();
+    } else if (!was_up || NetplayLinkUp() || PlaysApart()) {
         coop::ItemsTick(PlaysApart(), PlaysApart() || NetplayLinkUp());
     }
 

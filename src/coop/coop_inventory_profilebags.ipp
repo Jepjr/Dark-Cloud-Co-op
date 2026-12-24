@@ -1272,6 +1272,9 @@ void CoopInventoryLoad(const std::filesystem::path &save_directory) {
     coop::AtlaRepairAfterLoad(SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-atlaparts (#265)
     coop::AtlaContentRepairAfterLoad(SaveData, SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-r265 (#265 reopened)
     InventoryNewGame();
+    if (!NetplayLinkUp()) {
+        coop::ItemsForget(); // coop-waitkept
+    }
     FishPoolsReset(); // coop-fishpools: the slot's file gives the records (none: the save's are player 1's, FishPoolsBegin)
     ProfileBagsRead(save_directory);
 
@@ -1460,6 +1463,9 @@ void CoopSlotKeepOldLayout(const std::filesystem::path &save_directory) {
 
 void CoopInventoryNewGame() {
     InventoryNewGame();
+    if (!NetplayLinkUp()) {
+        coop::ItemsForget(); // coop-waitkept: nothing of the last game goes into this one
+    }
     coop::FishPoolsReset(); // coop-fishpools
     // (the owners the lobby named for this new game stay; any other new game forgets the last slot's)
     if (!g_owners_for_new_game) {

@@ -197,8 +197,8 @@ bool Shared(const Known &k) {
     return k.list != kPurses || k.had;
 }
 
-// This world's lists and what this copy knows, each way.
-void Compare(CUserStatus *party, bool apart, bool put) {
+// This world's lists and what this copy knows, each way. alone (with put): nobody else is in the game: only what this world lacks stays known.
+void Compare(CUserStatus *party, bool apart, bool put, bool alone = false) {
     std::unordered_set<std::uint64_t> here, as_known, gone(std::begin(Lists().gone), std::end(Lists().gone));
     const std::uint8_t                group = Group();
     // (one of a group's copies is enough: the next ones wait to see it done)
@@ -277,7 +277,7 @@ void Compare(CUserStatus *party, bool apart, bool put) {
         const bool lacks = again || (k.list == kPurses ? !in_sum : k.gone ? in : gone.count(it->first) == 0 && as_known.count(it->first) == 0);
 
         if (!lacks) {
-            ++it;
+            it = alone ? g_known.erase(it) : std::next(it);
             continue;
         }
         if (k.together) { // (a resync's: that state is this group's, what this copy alone made of it was never there)
@@ -425,8 +425,11 @@ void ItemsTick(bool apart, bool in_game) {
 
     Look(party);
     g_tick++;
-    if (!in_game) {
-        g_known.clear(); // (nobody else in the game, or its state not here yet)
+    if (!in_game) { // (nobody else in the game, or its state not here yet)
+        // (coop-waitkept: what waited for room as the last of them left is this world's still: it goes in once there is room. It was forgotten here)
+        if (g_tick % 30 == 0 && !g_known.empty()) {
+            Compare(party, true, true, true);
+        }
         return;
     }
     // Test hook (DC_COOP_TEST_ITEMS_DUE_AT_LINK=1): the half second's compare also falls on every tick of a link that waits for its state (by
@@ -463,6 +466,10 @@ void ItemsTellPending(bool apart) {
     Compare(party, apart, false);
     TellAll();
     g_state_of = StateOf();
+}
+
+void ItemsForget() {
+    g_known.clear();
 }
 
 void ItemsApart() {
