@@ -635,6 +635,32 @@ void ItemsBagGiven(int player, const std::function<void()> &give) {
     }
 }
 
+Gift ItemsGift(int player, std::uint32_t gift, int item, const std::function<bool()> &put) {
+    const CUserStatus  *party = items::Party();
+    const int           list = items::kBags + player - 1;
+    const bool          named = gift != 0 && party != nullptr && items::ListOwn(list) && !Mutated("gift_no_id");
+    const std::uint64_t uid = items::Mix((std::uint64_t) items::g_held.world << 32 | gift);
+    items::Place       *place = items::g_held.place;
+
+    if (named && (items::IsGone(uid) || std::any_of(place, place + items::First(items::kLists), [uid](const items::Place &p) { return p.uid == uid; }))) {
+        return Gift::Had;
+    }
+    if (!put()) {
+        return Gift::Full;
+    }
+    // (its id at once, before the lists are looked at, which would give it the next new one. Not found, its bag lent to a menu now: that one)
+    for (int i = 0; named && i < items::kPlaces[list]; i++) {
+        items::Place &p = place[items::First(list) + i];
+        std::uint32_t record[items::kWords];
+
+        if (p.uid == 0 && items::Read(party, list, i, record) && items::ItemOf(list, record) == item) {
+            p = items::Place{uid, items::Sum(record, items::ListWords(list)), 0, (std::int16_t) item};
+            break;
+        }
+    }
+    return Gift::Put;
+}
+
 bool ItemsFit(std::size_t size) {
     if (size != sizeof items::g_held) {
         std::fprintf(stderr, "items: another copy's lists are %zu bytes, this copy's %zu: not taken, nor the state they came with\n", size, sizeof items::g_held);

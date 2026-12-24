@@ -149,6 +149,15 @@ std::string NameFor(std::uint64_t identity);
 void SeatFreed(int player, bool gone, const char *why);
 bool SeatHeld(int player); // somebody has that player's seat
 void SeatRefused(std::uint64_t identity, const char *why); // coop-hostdead
+// coop-giftgroup: whose that seat is (freed: whose it was, while they may take it back). A friend is the same one by their identity or by their profile's
+// name, as their bag is (from another PC they have another identity).
+struct Friend {
+    std::uint64_t identity = 0;
+    std::string   name;
+};
+Friend SeatOwner(int player);
+bool   SeatHas(int player, const Friend &who);
+bool   SeatNamed(int player); // somebody has it, and has said their profile
 
 // coop-lobbyreset: the session ended on this copy (Quit Game, the ending): every seat of its table empty, as a copy that has just booted.
 void SessionEnded(const char *why);

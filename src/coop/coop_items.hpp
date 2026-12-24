@@ -30,6 +30,10 @@ std::vector<unsigned char> ItemsBytes(int loads = 0); // with the load a joining
 void ItemsTake(const unsigned char *data, std::size_t size);
 bool ItemsFit(std::size_t size); // whether ItemsTake's bytes are this build's lists: asked before anything of the load they came with is taken
 void ItemsBagGiven(int player, const std::function<void()> &give); // around give, which puts another profile's bag and purse in that player's seat
+// coop-newcopy: a gift from another world into player's bag (put does it: false, the bag is full). Its number makes the thing's id, the same wherever the gift
+// comes, so given again, to a copy or a load that has it or had it and used it up, it is not put (Had). DC_COOP_MUTATE=gift_no_id (twin): an id as any new thing's
+enum class Gift { Full, Put, Had };
+Gift ItemsGift(int player, std::uint32_t gift, int item, const std::function<bool()> &put);
 void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's J: the host's ids with its town's list; what this copy knows kept
 bool ItemsReceive(int from, const void *data, int size);
 // coop-netleft: whether a record another copy sent (a bag's or ring's item, an attachment, a weapon with what is set in it) is of an item the

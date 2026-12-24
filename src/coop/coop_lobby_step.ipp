@@ -267,6 +267,25 @@ bool SeatHeld(int player) {
     return player >= 1 && player <= kSeats && g.seats[player - 1].present;
 }
 
+Friend SeatOwner(int player) {
+    if (player < 1 || player > kSeats) {
+        return Friend{};
+    }
+    const Seat &seat = g.seats[player - 1].present ? g.seats[player - 1] : g_gone_seats[player - 1];
+
+    return Friend{seat.identity, seat.naming ? std::string() : seat.name};
+}
+
+bool SeatHas(int player, const Friend &who) {
+    const Friend owner = SeatOwner(player);
+
+    return player >= 1 && player <= kSeats && g.seats[player - 1].present && ((who.identity != 0 && owner.identity == who.identity) || (!who.name.empty() && owner.name == who.name));
+}
+
+bool SeatNamed(int player) {
+    return player >= 1 && player <= kSeats && g.seats[player - 1].present && !SeatOwner(player).name.empty();
+}
+
 // coop-hostdead: the seat of a copy the link refused, by its identity (the player number it names may be another's)
 void SeatRefused(std::uint64_t identity, const char *why) {
     for (int s = 1; s < kSeats && identity != 0; s++) {

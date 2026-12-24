@@ -1384,12 +1384,39 @@ int BagScreenTargetsStep(int pressed, int *sound) {
     return 1;
 }
 
-const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, bool back) {
+bool InventoryTestGive(int receiver, int item, bool send, bool linked) {
+    CUserStatus *status = SendStatus();
+    ITEM_PACK   *pack = status != nullptr ? PlayerPack(status, coop::OwnPlayer().or_host().slot() + 1) : nullptr;
+
+    if (pack == nullptr || !send) {
+        return pack != nullptr && Put(*pack, item, ItemDataToHaveCopy(item));
+    }
+    const auto end = std::begin(pack->item) + std::clamp((int) pack->num, 0, 103);
+    const auto at = std::find(std::begin(pack->item), end, (s16) item);
+
+    if (linked && at != end) { // (as a menu that runs local sends: the command every copy of the group applies on one tick, InventoryApplyGive)
+        const int  slot = (int) (at - std::begin(pack->item));
+        NetCommand command;
+
+        command.kind = kCmdGive;
+        command.a = (std::uint8_t) receiver;
+        command.b = (std::uint16_t) item;
+        command.c = (std::uint32_t) (std::uint16_t) pack->item_vol[slot] | (std::uint32_t) (slot + 1) << 16;
+        NetplayQueueCommand(command);
+        return true;
+    }
+    return at != end && SendTo(pack, (int) (at - std::begin(pack->item)), item, receiver);
+}
+
+const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, bool back, std::uint32_t gift) {
     CUserStatus *status = SendStatus();
     ITEM_PACK   *to = status != nullptr && OwnBags() && receiver >= 1 && receiver <= kMaxPlayers ? PlayerPack(status, receiver) : nullptr;
+    const bool   here = to != nullptr && !Elsewhere(receiver);
+    const Gift   put = here ? ItemsGift(receiver, gift, item, [&] { return Put(*to, item, uses); }) : Gift::Full;
     const char  *how = to == nullptr        ? "no bag for it here"
-                       : Elsewhere(receiver) ? "not this world's player: its own world puts it"
-                       : Put(*to, item, uses) ? (back ? "back in the sender's bag" : "put in its bag")
+                       : !here              ? "not this world's player: its own world puts it"
+                       : put == Gift::Had   ? "already given: nothing put"
+                       : put == Gift::Put   ? (back ? "back in the sender's bag" : "put in its bag")
                        : back                 ? "lost: the sender's bag is full too"
                        : CoopWorldsGiveSend(sender, item, uses, receiver, true) ? "its bag is full: sent back"
                                                                                 : "lost: its bag is full and the sender's world cannot be reached";

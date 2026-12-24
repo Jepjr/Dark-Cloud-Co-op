@@ -31,6 +31,7 @@
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <random>
 #include <string>
 #include <unordered_set>
 #include <thread>
@@ -218,6 +219,10 @@ enum What : std::int32_t {
 // coop-v04-flagbits: kWhatGive's a, one block with its check (coop_bits.hpp): the receiver, sent back.
 enum : std::int32_t { kGiveWho = 7, kGiveBack = 8 };
 COOP_BITS_APART("kWhatGive's a", kGiveWho, kGiveBack);
+// coop-newcopy: and its d: the sender, and the gift's own number (random, the same in every word that carries this gift on: ItemsGift).
+enum : std::int32_t { kGiveFrom = 7, kGiveNumber = 0x7FFFFFF8 };
+constexpr int kGiveNumberShift = 3;
+COOP_BITS_APART("kWhatGive's d", kGiveFrom, kGiveNumber);
 
 // coop-forcefloor: kWhatCall's b for a fenced floor's call: kForceCallBase + the caller's member (0 a story call, 1 a withdrawal);
 // kWhatCallAnswer's b 4: the holder swapped (each copy takes its own side of the trade).
@@ -298,6 +303,7 @@ struct OutProgress {
     bool             fanned = false;
     bool             sent = false;
     NetplayCtlTicket ticket;
+    coop::lobby::Friend whose; // coop-giftgroup: (a gift) the friend it is for: not the seat's next player
 };
 // coop-v04-answered: a progress a copy could not take yet (not apart, its catch-up under way, a test's town wait): taken again twice a second
 // till it is (TakeHeld), from the player it came from (by its link's peer, px; or a star joiner's by its player).
@@ -467,7 +473,8 @@ bool ProgressFits(const std::int32_t w[5]) {
             read.within(a, 1, coop::kMaxPlayers, "downed player");
             break;
         case kWhatGive:
-            read.within(d, 1, coop::kMaxPlayers, "sender");
+            read.within(d & kGiveFrom, 1, coop::kMaxPlayers, "sender");
+            read.fits(d > 0, "gift", d);
             if (const std::int16_t item = (std::int16_t) b; read.fits(item == b, "item", b)) { // coop-netleft
                 return coop::ItemRecordFits(coop::RecordKind::Item, &item, sizeof item, "an item from apart");
             }
@@ -6388,6 +6395,11 @@ bool LinkQueueEmpty() {
     return std::none_of(g_state.held.begin(), g_state.held.end(), [&](const HeldProgress &h) { return before ? h.pair : h.peer >= 0 && h.player == with; });
 }
 
+// coop-giftgroup: a gift (kWhatGive) for that very player: it is in no bag, only in this word. (One for another of its group waits in their own queue too.)
+bool GiftTo(const Progress &progress, coop::PlayerNum player) {
+    return progress.what == kWhatGive && (progress.a & kGiveWho) == player.slot() + 1;
+}
+
 // coop-v04-answered: entries off a queue; one already on the channel is withdrawn there (its seq goes on as a void word).
 template <class Pred> void OutErase(std::vector<OutProgress> &queue, Pred pred) {
     for (auto it = queue.begin(); it != queue.end();) {
@@ -6419,6 +6431,9 @@ void OutPush(coop::MaybePlayer to, const Progress &progress, bool fanned) {
         OutErase(queue, same);
     }
     queue.push_back({progress, fanned});
+    if (GiftTo(progress, player)) {
+        queue.back().whose = coop::lobby::SeatOwner(player.slot() + 1);
+    }
     g_state.out_due[player.slot()] = std::chrono::steady_clock::now();
 }
 
@@ -6434,6 +6449,22 @@ void LogFanOut(const Progress &progress, std::uint8_t to, int except) {
     std::fflush(stderr);
 }
 
+void GiftsStep(); // coop-giftgroup
+void StarIntoGroup(int player, const Progress &progress);
+bool GiftTaken(coop::PlayerNum p);
+
+// Tests: the player whose answers to this copy's progress are not heard, as from a copy gone silent (DC_WORLDS_TEST_UNANSWERED=P: for good), or to whom it
+// is not even sent (DC_WORLDS_TEST_GIVE's: either till that player's next load is made)
+struct TestUnheardOf {
+    int  player = 0;
+    bool till_load = false, unsent = false;
+};
+TestUnheardOf &TestUnheard() {
+    COOP_LOCAL_FN(test) static TestUnheardOf of{TestEnvInt("DC_WORLDS_TEST_UNANSWERED", 0)};
+
+    return of;
+}
+
 // The host's fan-out: one progress of its own (its own id) for the players in `to`, each player's queue resending it twice a second until that
 // player acknowledges it or is no longer apart from the host's copy (SendOut).
 void FanOutPush(std::uint8_t to, int except, std::int32_t what, std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d) {
@@ -6447,10 +6478,67 @@ void FanOutPush(std::uint8_t to, int except, std::int32_t what, std::int32_t a, 
     LogFanOut(progress, to, except);
 }
 
+// coop-giftgroup: whether player p's copy would take a gift now: it has said where it plays (CoopWorldsNewCopy forgets what the last copy said). A copy at
+// its title or loading in answered the word, which then was nowhere else, and only held it: its game stopping again, or its join given up, the item was
+// gone. DC_WORLDS_MUTATE=gift_told_at_title (twin): sent at once, as before.
+bool GiftTaken(coop::PlayerNum p) {
+    const JoinerRow &row = RowOf(p.slot() + 1);
+
+    return MyRole() != LinkRole::Host || p.host() || (NetplayHostlessCopies() & PlayerBit(p)) != 0 || Mutated("gift_told_at_title") ||
+           (row.peer_heard && (row.peer.mode == GAME_MODE_EDIT || row.peer.mode == GAME_MODE_DUNGEON));
+}
+
+// coop-giftgroup: player 1's copy: the gifts that wait for players 2-6. One whose player is in player 1's group now goes by its lockstep: put on every
+// copy of it on one tick. One whose friend has another seat now goes there; one whose seat another person has goes back to its giver: it was theirs, by the
+// seat. DC_WORLDS_MUTATE=gift_by_seat (twin): whoever has the seat, as before.
+void GiftsStep() {
+    if (!On() || MyRole() != LinkRole::Host || g_state.apart != !NetplayLinkUp() || CatchupUnderWay()) {
+        return;
+    }
+    std::vector<std::pair<int, Progress>> go; // (by their player: what is told here, as player p's word)
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int  player = p.slot() + 1;
+        const bool here = !g_state.apart && NetplayGroupPlays(p);
+
+        OutErase(g_state.out[p.slot()], [&](const OutProgress &o) {
+            if (!GiftTo(o.progress, p)) {
+                return false;
+            }
+            Progress  word = o.progress;
+            int       now_in = (o.whose.identity == 0 && o.whose.name.empty()) || coop::lobby::SeatHas(player, o.whose) || Mutated("gift_by_seat") ? player : 0;
+
+            for (const coop::PlayerNum q : coop::Joiners()) {
+                now_in = now_in == 0 && coop::lobby::SeatHas(q.slot() + 1, o.whose) ? q.slot() + 1 : now_in;
+            }
+            if (now_in == 0 && !coop::lobby::SeatNamed(player) && !here) { // (nobody has the seat, or has not said who they are: it waits)
+                return false;
+            }
+            if (now_in == player && !here) { // (SendOut's, once that copy takes it)
+                return false;
+            }
+            word.id = ++g_state.progress_id;
+            if (now_in == 0) {
+                word.a = (word.d & kGiveFrom) | kGiveBack;
+            } else if (now_in != player) {
+                word.a = now_in | (word.a & kGiveBack);
+            }
+            std::fprintf(stderr, "worlds: the gift that waited for player %d (item %d) goes %s\n", player, word.b,
+                         now_in == 0 ? "back to its giver: another person has the seat" : now_in == player ? "by the lockstep: they are here" : "to the seat they have now");
+            go.emplace_back(player, word);
+            return true;
+        });
+    }
+    for (const auto &[player, word] : go) {
+        StarIntoGroup(player, word);
+    }
+}
+
 // onepath S7b: twice a second, each player's queue to that player (one loop for every player). A fanned progress to a player no longer apart from
 // the host's copy (it merged into its group, or left) is no longer waited on (a merge gives it the host's state); this copy's own link's goes
 // while this copy is apart, by the link's socket to its own peer (another player's by its own way), till acknowledged.
 void SendOut(std::chrono::steady_clock::time_point now) {
+    GiftsStep();
     std::uint8_t apart = HostlessLeads() ? PlayerBit(1) : NetplayApartFromHost(); // (H3: the leader's: the host apart)
 
     // (coop-six4, b2: the host relaying a host-less group: a player out of that group is apart from both, its own answers go to it)
@@ -6467,12 +6555,14 @@ void SendOut(std::chrono::steady_clock::time_point now) {
             continue;
         }
         if ((apart & PlayerBit(p)) == 0) {
-            OutErase(queue, [](const OutProgress &o) { return o.fanned; });
+            // coop-giftgroup: but a gift for that player (their game stopped before it was answered: as they are back it is theirs, GiftsStep).
+            // DC_WORLDS_MUTATE=gift_fanned_dropped (twin): thrown away with the rest, as before.
+            OutErase(queue, [p](const OutProgress &o) { return o.fanned && (!GiftTo(o.progress, p) || Mutated("gift_fanned_dropped")); });
         }
+        const bool gifts_wait = !GiftTaken(p);
+
         for (auto it = queue.begin(); it != queue.end();) {
-            // (DC_WORLDS_TEST_UNANSWERED=P, tests: player P's answers to this copy's progress never heard, as from a copy gone silent)
-            static const int unheard = TestEnvInt("DC_WORLDS_TEST_UNANSWERED", 0);
-            const int        state = !it->sent ? -1 : unheard == p.slot() + 1 ? 0 : NetplayCtlState(it->ticket);
+            const int state = !it->sent ? -1 : TestUnheard().player == p.slot() + 1 ? 0 : NetplayCtlState(it->ticket);
 
             if (state == 1) {
                 std::fprintf(stderr, it->fanned ? "worlds: star: progress %u acknowledged by player %d\n" : "worlds: progress %u acknowledged by player %d\n",
@@ -6487,7 +6577,7 @@ void SendOut(std::chrono::steady_clock::time_point now) {
         const bool due = now >= g_state.out_due[p.slot()];
 
         for (OutProgress &o : queue) {
-            if (o.sent || (!o.fanned && !g_state.apart)) {
+            if (o.sent || (!o.fanned && !g_state.apart) || (gifts_wait && GiftTo(o.progress, p)) || (TestUnheard().unsent && TestUnheard().player == p.slot() + 1)) {
                 continue;
             }
             if (o.ticket.epoch == 0 && !due) { // (no way to its player at the last try, or new: OutPush makes it due)
@@ -6515,13 +6605,21 @@ void QueueProgress(std::int32_t what, std::int32_t a, std::int32_t b, std::int32
 }
 
 void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d) {
-    const std::uint8_t star_to = On() && MyRole() != LinkRole::None ? StarTargets(what, except) : 0;
+    std::uint8_t       star_to = On() && MyRole() != LinkRole::None ? StarTargets(what, except) : 0;
     const int          to = LinkQueuePlayer(); // (this copy's own link's queue; also whom the log lines below name)
     // (its own link's queue while apart: not back to the one it came from. onepath S7b: by that player, whoever it is; it was "except 1 or 2",
     // player 2 by number: with a pair partner 3, a player 2's progress apart was never sent on to it. DC_WORLDS_MUTATE=progress_except_two
     // (twin): as before)
     const bool         pair = g_state.apart && (Mutated("progress_except_two") ? (except == 0 || except >= 3) : except != to);
 
+    // coop-giftgroup: a gift for a player who is not here and is nowhere else either (their game has stopped): it waits for them all the same
+    // (DC_WORLDS_MUTATE=gift_fanned_dropped (twin): SendOut's: it goes to nobody, as before)
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (what == kWhatGive && (a & kGiveWho) == p.slot() + 1 && !(pair && to == p.slot() + 1) && (g_state.apart || !NetplayGroupPlays(p)) && On() &&
+            MyRole() == LinkRole::Host && !Mutated("gift_fanned_dropped")) {
+            star_to |= PlayerBit(p);
+        }
+    }
     if (!On() || (!pair && star_to == 0) || MyRole() == LinkRole::None) {
         return;
     }
@@ -6573,7 +6671,7 @@ void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int
     } else if (what == kWhatRevive) {
         std::fprintf(stderr, "worlds: progress %u for player %d: player %d's Revival Powder for player %d (clock %lld ms)\n", progress.id, to, b, a, ClockMs());
     } else if (what == kWhatGive) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: player %d's item %d (uses %d) for player %d%s (clock %lld ms)\n", progress.id, to, d, b, c,
+        std::fprintf(stderr, "worlds: progress %u for player %d: player %d's item %d (uses %d) for player %d%s (clock %lld ms)\n", progress.id, to, d & kGiveFrom, b, c,
                      a & kGiveWho, (a & kGiveBack) != 0 ? ", sent back" : "", ClockMs());
     } else if (what == kWhatHelp) {
         std::fprintf(stderr, "worlds: progress %u for player %d: player %d calls for help (%s, dungeon %d floor %d) (clock %lld ms)\n", progress.id, to,
@@ -6760,8 +6858,9 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         coop::DeathMenuReviveFromApart(delta[1], delta[2]);
         std::snprintf(line, sizeof line, "applied: player %d's Revival Powder for player %d", delta[2], delta[1]);
     } else if (delta[0] == kWhatGive) {
-        std::snprintf(line, sizeof line, "applied: player %d's item %d for player %d: %s", delta[4], delta[2], delta[1] & 7,
-                      coop::InventoryGiveHeard(delta[1] & kGiveWho, delta[2], delta[3], delta[4], (delta[1] & kGiveBack) != 0));
+        std::snprintf(line, sizeof line, "applied: player %d's item %d for player %d: %s", delta[4] & kGiveFrom, delta[2], delta[1] & kGiveWho,
+                      coop::InventoryGiveHeard(delta[1] & kGiveWho, delta[2], delta[3], delta[4] & kGiveFrom, (delta[1] & kGiveBack) != 0,
+                                               (std::uint32_t) delta[4] >> kGiveNumberShift));
     } else if (delta[0] == kWhatHelp) {
         std::snprintf(line, sizeof line, "applied: player %d's call for help (a notice only)", delta[1] & 15);
     } else if (delta[0] == kWhatMember && delta[1] >= 1 && delta[1] <= coop::kMaxPlayers && delta[2] >= 0 && delta[2] < 6) {
@@ -7227,6 +7326,11 @@ void TakeStarProgress(int player, const Progress &progress) {
         std::fflush(stderr);
         return;
     }
+    StarIntoGroup(player, progress);
+}
+
+// (a word told on this copy as player `player`'s: apart, here at once; linked, into the group's lockstep)
+void StarIntoGroup(int player, const Progress &progress) {
     const std::int32_t delta[5] = {progress.what, progress.a, progress.b, progress.c, progress.d};
 
     if (g_state.apart || !NetplayLinkUp()) {
@@ -10867,10 +10971,21 @@ void CoopWorldsNewCopy(coop::PlayerNum player) {
 }
 
 // coop-newcopy: a joining player's load is made: all this copy had to tell the last copy in that seat is in it. What was queued for that one and not answered
-// went to the new one after its load: a character's gain apart was added twice.
+// went to the new one after its load: a character's gain apart was added twice. But a gift (kWhatGive): it left its sender's bag and is in no bag of this
+// world's, so no load has it. It goes to the new copy, which puts it once: one the last copy had taken is known by its number (ItemsGift).
+// DC_WORLDS_MUTATE=gift_dropped_at_load (twin): thrown away with the rest, as before.
 void CoopWorldsLoadMade(coop::MaybePlayer player) {
     if (player.has()) {
-        OutErase(g_state.out[player.get().slot()], [](const OutProgress &) { return true; });
+        if (TestUnheard().till_load && TestUnheard().player == player.get().slot() + 1) {
+            TestUnheard() = TestUnheardOf{};
+        }
+        std::vector<OutProgress> &queue = g_state.out[player.get().slot()];
+        const std::size_t         waited = queue.size();
+
+        OutErase(queue, [](const OutProgress &o) { return o.progress.what != kWhatGive || Mutated("gift_dropped_at_load"); });
+        if (waited > 0) {
+            std::fprintf(stderr, "worlds: player %d's load is made: of the %zu words that waited for them %zu still go to them\n", player.get().slot() + 1, waited, queue.size());
+        }
     }
 }
 
@@ -14217,7 +14332,37 @@ void YesGoes(int map, int floor, bool reach, bool called);
 // floor FLOOR (1 up) as a refused floor-menu pick of a floor that needs everyone does (PickRefuseApart), wherever it is.
 void PickRefuseApart(int to);
 
+// DC_WORLDS_TEST_GIVE=K:P:ITEM:Q: K ticks after player P, linked with this copy before, went elsewhere, ITEM into this copy's player's bag (this copy linked
+// with others: they have it already, DC_COOP_BAGGIVE's); from 60 ticks on, once player P's copy was not heard for Q ticks (0: at once), sent to P as the bag screen's Select does. :W after it, till P's next load is made: 1 P's answers to this copy are not heard, 2 what
+// waits for P is not sent
+void TestGive() {
+    static const char *const     spec = TestEnv("DC_WORLDS_TEST_GIVE");
+    COOP_LOCAL_FN(test) static int step = 0, ticks = 0;
+    COOP_LOCAL_FN(test) static bool with = false; // (linked with P before: a first join's own ticks apart are no split; what is put in a bag then is not in P's load)
+    int                          k = 0, to = 0, item = 0, quiet = 0, way = 0;
+
+    if (spec == nullptr || step > 1 || std::sscanf(spec, "%d:%d:%d:%d:%d", &k, &to, &item, &quiet, &way) < 4) {
+        return;
+    }
+    const bool here = !g_state.apart && doorgate::InThisGroup(to);
+
+    with = with || (here && !CatchupUnderWay());
+    if (!with || here || CatchupUnderWay() || ++ticks < k + 60 * step ||
+        (step == 1 && (g_state.apart ? g_state.quiet_ticks < quiet : quiet > 0 && HeardWithin(RowOf(to), quiet / 60)))) {
+        return;
+    }
+    if (step == 1 && way != 0) {
+        TestUnheard() = TestUnheardOf{to, true, way == 2};
+    }
+    const bool done = (step == 0 && !g_state.apart) || coop::InventoryTestGive(to, item, step == 1, !g_state.apart);
+
+    std::fprintf(stderr, "worlds: test: this copy (%s, player %d) %s item %d%s (not heard for %d ticks)\n", g_state.apart ? "apart" : "linked", Self(),
+                 step == 0 ? "gets" : "sends", item, done ? "" : ": refused", g_state.quiet_ticks);
+    step++;
+}
+
 void TestSendCall() {
+    TestGive();
     // DC_WORLDS_TEST_SEND_ARRIVE=K:TOWN:EVENT: K ticks into being apart, this copy calls the others to its story arrival in TOWN (as a held
     // arrival's call does: kWhatArrive, step 0)
     static const char *const arrive_spec = TestEnv("DC_WORLDS_TEST_SEND_ARRIVE");
@@ -15825,7 +15970,9 @@ bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back)
     if (!On() || MyRole() == LinkRole::None || CatchupUnderWay()) {
         return false;
     }
-    QueueProgress(kWhatGive, receiver | (back ? kGiveBack : 0), item, uses, sender);
+    const std::int32_t number = (std::int32_t) (std::random_device{}() << kGiveNumberShift & (std::uint32_t) kGiveNumber) | 1 << kGiveNumberShift;
+
+    QueueProgress(kWhatGive, receiver | (back ? kGiveBack : 0), item, uses, sender | number);
     return true;
 }
 
