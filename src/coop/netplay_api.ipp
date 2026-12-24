@@ -396,6 +396,16 @@ bool NetplayPlayerInGame(coop::MaybePlayer player) {
                                                                                            : (g_player_options[player.get().slot()] & kOptInGame) != 0));
 }
 
+// (NetplayPlayerInGame counts a pair's partner whose link dropped: no command said it gone. The lobby's seat is its player's till they leave or drop.)
+bool NetplaySeatPlayed(coop::PlayerNum player) {
+    return player.host() || NetplayCopyPlays(player) || (NetplayApartFromHost() & CopyBit(player)) != 0 || RosterHostless().has(player) ||
+           coop::lobby::SeatHeld(player.slot() + 1);
+}
+
+bool NetplayTestNamed(const std::string &name) {
+    return std::any_of(std::begin(g_player_names), std::end(g_player_names), [&](const char *row) { return name == row; });
+}
+
 std::int32_t NetplayPlayerSteer(int player) {
     if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
         return kInputNoSteer;

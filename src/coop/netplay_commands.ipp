@@ -48,7 +48,17 @@ NetCommand TakeQueuedCommand(std::int64_t frame) {
             return members;
         }
     }
-    if (g_command_queue.empty() || TestQueueHeld(g_command_queue.front())) {
+    // coop-bagload2: player 1's own commands go before the words of a joiner's bag that wait (one a tick, a full bag some 2 s, at most 6): a join takes nothing from
+    // him. Safe by order: the words keep theirs, give nothing till the last one's tick, and that player is not in the game, so nothing else is about its bag.
+    // DC_NETPLAY_MUTATE=bag_words_first (twin): in the order they were made, as before.
+    auto next = g_command_queue.begin();
+
+    if (next != g_command_queue.end() && next->kind == kCmdJoinBag && !NetplayMutated("bag_words_first")) {
+        const auto own = std::find_if(next, g_command_queue.end(), [](const NetCommand &command) { return command.kind != kCmdJoinBag; });
+
+        next = own != g_command_queue.end() ? own : next;
+    }
+    if (next == g_command_queue.end() || TestQueueHeld(*next)) {
         return NetCommand{};
     }
     // coop-nightreds: nor while this link still waits for the state it starts from: that state's lockstep starts its frames anew (EnterLockstep,
@@ -60,8 +70,8 @@ NetCommand TakeQueuedCommand(std::int64_t frame) {
 
         if (COOP_LOCAL_FN(log) static std::uint64_t said = 0; said != (std::uint64_t) g_link.session) {
             said = (std::uint64_t) g_link.session;
-            std::fprintf(stderr, "netplay: command %d (a %d b %d) made before this link's state is in: %s [link tick %lld]\n", (int) g_command_queue.front().kind,
-                         (int) g_command_queue.front().a, (int) g_command_queue.front().b, twin ? "on a frame no copy plays (twin)" : "it waits for the lockstep",
+            std::fprintf(stderr, "netplay: command %d (a %d b %d) made before this link's state is in: %s [link tick %lld]\n", (int) next->kind,
+                         (int) next->a, (int) next->b, twin ? "on a frame no copy plays (twin)" : "it waits for the lockstep",
                          (long long) g_link.tick);
         }
         if (!twin) {
@@ -69,9 +79,9 @@ NetCommand TakeQueuedCommand(std::int64_t frame) {
         }
     }
 
-    NetCommand command = g_command_queue.front();
+    const NetCommand command = *next;
 
-    g_command_queue.erase(g_command_queue.begin());
+    g_command_queue.erase(next);
     return command;
 }
 } // namespace

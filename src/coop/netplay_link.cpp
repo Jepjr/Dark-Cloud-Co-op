@@ -2235,6 +2235,10 @@ void Listen(PeerIx px) {
     } else {
         JoinLoadHostTick(px); // coop-joinload: the host's load pieces to a joiner, while they go
     }
+    if (JoinLoadUnread(px)) {
+        JoinRefusedHere(px, "this copy could not read player 1's game. Please try again");
+        return;
+    }
     PreloadHostTick(px);  // coop-p2boot: the checkpoint's pieces to a window that starts with this copy
     PreloadStarTick(); // coop-splitcard: and to every window past player 2
 

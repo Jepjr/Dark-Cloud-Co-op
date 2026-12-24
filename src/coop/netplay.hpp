@@ -115,6 +115,8 @@ bool NetplayStateLoadPending(); // coop-cavedoorfix: a state file still to be pu
 
 // coop-sendtarget: the profile name a player's lobby shows, by player number (1 up), "" none (draw only).
 std::string NetplayPlayerName(coop::MaybePlayer player);
+bool NetplaySeatPlayed(coop::PlayerNum player);         // coop-bagload2, player 1's copy: somebody has that seat in this game, with him, apart or on the way in
+bool NetplayTestNamed(const std::string &name);         // (tests) the lockstep's table of names has that one
 // coop-six5 U6 (Jep's A): a notice about player (a join, a leave, an area's) while it lasts, for that player's party row: its words and fade.
 bool NetplayRowNotice(coop::MaybePlayer player, std::string *text, float *fade);
 coop::MaybePlayer NetplayRowNoticePlayer(); // the player a notice is about now, nobody none

@@ -4,6 +4,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_townmenu.hpp" // coop-stage4: CoopTownMenuRunsLocalHere
 #include "coop/coop_inventory.hpp"
+#include "coop/coop_items.hpp" // coop-bagload2: ItemsBagGiven
 #include "coop/coop_interact.hpp" // coop-oilvisit: UraVisitEnds
 #include "coop/coop_items.hpp" // coop-netleft: ItemRecordFits
 #include "coop/coop_actor.hpp" // coop-eventslots: kMaxPlayers
@@ -13,6 +14,7 @@
 #include "coop/coop_prompt.hpp" // coop-arrivegather: GamePlayerIndex
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -66,6 +68,7 @@
 #include "coop/coop_fullmenu.hpp" // coop-bagsendlocal: FullMenuRunsLocalFor
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp" // coop-bagsendlocal: kCmdGive
+#include "coop/wire_reader.hpp" // coop-bagload: BagsLoaded
 #include "coop/coop_message.hpp" // coop-itemprompt
 #include "coop/coop_party.hpp" // save6: coop-party.dat in the slot self-test
 #include "coop/coop_state.hpp"

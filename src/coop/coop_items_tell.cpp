@@ -17,7 +17,7 @@
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_core.hpp" // Mutated
 #include "coop/coop_state.hpp"
-#include "coop/coop_worlds.hpp" // coop-v04-itemsapart: CoopWorldsJoinerBagWaits
+#include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/netplay_socket.hpp"
@@ -286,14 +286,6 @@ void Compare(CUserStatus *party, bool apart, bool put) {
         // (DC_COOP_MUTATE=items_bag_waits_for_host, the DCO-760 row's met check's twin: another player's bag thing this world lacks waits for a
         // group with player 1 in it, as the slot sync's apart records did: two players met without him have not got each other's)
         if (IsBag(k.list) && !k.gone && Mutated("items_bag_waits_for_host") && !NetplayPlayerInCopies(kHost)) {
-            ++it;
-            continue;
-        }
-        // coop-v04-itemsapart: a thing or a purse change of a player whose join waits (loaded in, not linked) goes in once its join has queued its
-        // profile's bag: these commands come after the bag's on every copy. Put at once, it went into the seat's bag the profile's bag then took the
-        // place of: the thing was gone from every copy. DC_COOP_MUTATE=items_before_join_bag (twin): at once, as before.
-        if (const int owner = IsBag(k.list) ? BagPlayer(k.list) : k.list == kPurses && !k.record.empty() ? (int) k.record[0] : 0;
-            CoopWorldsJoinerBagWaits(owner) && !Mutated("items_before_join_bag")) {
             ++it;
             continue;
         }

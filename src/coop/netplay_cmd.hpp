@@ -112,6 +112,7 @@ COOP_BITS_APART("kCmdSeatStand's a", kSeatStandWho, kSeatStandIndoor, kSeatStand
 
 // This copy's own player's command, applied on every copy on its frame's tick (see above).
 void NetplayQueueCommand(const NetCommand &command);
+bool NetplayCommandOnItsWay(std::uint8_t kind); // coop-bagload2: one of this copy's own, not played yet
 
 // coop-cmdqueue (review 12-04): what becomes of this copy's own commands that were not played yet as its link closes (netplay_link.cpp Close). They
 // stayed queued for its next link, minutes later and in whatever group. Every kind has its rule: a new kind without one does not build.
@@ -161,7 +162,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
         case kCmdTest:
         case kCmdServe:
         case kCmdMembers:
-        case kCmdJoinBag:     // (its join starts again, and says these again)
+        case kCmdJoinBag:     // (its load or its join asks again, and says these again)
         case kCmdSeatStand:
         case kCmdArrivalWalk:
         case kCmdItem:         // (its copy still knows it, and puts it into the world it is in then)

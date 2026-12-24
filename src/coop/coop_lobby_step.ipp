@@ -263,6 +263,10 @@ void SeatFreed(int player, bool gone, const char *why) {
     g_remote[s] = Remote{};
 }
 
+bool SeatHeld(int player) {
+    return player >= 1 && player <= kSeats && g.seats[player - 1].present;
+}
+
 // coop-hostdead: the seat of a copy the link refused, by its identity (the player number it names may be another's)
 void SeatRefused(std::uint64_t identity, const char *why) {
     for (int s = 1; s < kSeats && identity != 0; s++) {

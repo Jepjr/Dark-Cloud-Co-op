@@ -881,6 +881,20 @@ void NetplayQueueCommand(const NetCommand &command) {
     ApplyCommand(RootCatch(), RootPeer(), g_link.player.or_host(), command, g_link.tick); // (as player above: no link, the game's own player 1)
 }
 
+// Whether one of this copy's own commands of that kind is queued or on a tick not played yet.
+bool NetplayCommandOnItsWay(std::uint8_t kind) {
+    const auto is = [kind](const NetCommand &command) { return command.kind == kind; };
+    bool       found = std::any_of(g_command_queue.begin(), g_command_queue.end(), is) || std::any_of(g_commands_left.begin(), g_commands_left.end(), is) ||
+                 std::any_of(g_recorded_commands.begin(), g_recorded_commands.end(), [&is](const RecordedCommand &recorded) { return is(recorded.command); });
+
+    for (std::int64_t frame = g_link.tick; g_link.up && !found && frame <= g_link.newest; frame++) {
+        const Slot &slot = g_link.local[frame % kRing];
+
+        found = slot.frame == frame && is(slot.command);
+    }
+    return found;
+}
+
 void NetplaySetCommandHandler(std::uint8_t kind, NetCommandHandler handler) {
     g_command_handlers[kind] = handler;
 }

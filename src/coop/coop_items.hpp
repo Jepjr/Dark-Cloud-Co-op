@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 // coop-itemloss: the party's lists (what is carried, not where it lies) as players change them in different places (coop_items.cpp).
@@ -27,6 +28,8 @@ void ItemsTellPending(bool apart);          // before this copy takes another's 
 void ItemsLoaded();                         // player 1 loaded a save: another world
 std::vector<unsigned char> ItemsBytes(int loads = 0); // with the load a joining player (loads) starts from
 void ItemsTake(const unsigned char *data, std::size_t size);
+bool ItemsFit(std::size_t size); // whether ItemsTake's bytes are this build's lists: asked before anything of the load they came with is taken
+void ItemsBagGiven(int player, const std::function<void()> &give); // around give, which puts another profile's bag and purse in that player's seat
 void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's J: the host's ids with its town's list; what this copy knows kept
 bool ItemsReceive(int from, const void *data, int size);
 // coop-netleft: whether a record another copy sent (a bag's or ring's item, an attachment, a weapon with what is set in it) is of an item the

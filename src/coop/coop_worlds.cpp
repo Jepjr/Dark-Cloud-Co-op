@@ -22890,13 +22890,6 @@ void CoopWorldsJoinerLinks(int player, bool links, bool joined) {
     slotsync::JoinerRelease(player);
 }
 
-// coop-v04-itemsapart: whether joining player player's load has gone and its join has not queued its profile's bag yet (the host's copy alone knows:
-// false elsewhere). What that player picks up or earns in that wait is told by its id (coop_items_tell.cpp) and waits for the bag, as its slot
-// records did (Joiner::held): put before it, it went into the seat's nameless bag, which the profile's bag then replaced (the thing gone for good).
-bool CoopWorldsJoinerBagWaits(int player) {
-    return player >= 2 && player <= coop::kMaxPlayers && slotsync::g_joiners[player - 1].on && !slotsync::g_joiners[player - 1].linked;
-}
-
 // coop-v04-tellpending (Jep 12-08): before this copy takes another copy's state, everything it batches or tells later goes now, so a change
 // it made a moment before is not lost on every copy under the take (the key ring's key set apart as the merge began: test_apart's last-blob
 // row, red 2 runs in 3). One step for every take (LeaveForState: a catch-up's checkpoint, a resync, a preload; StateSetApplyCore: a state

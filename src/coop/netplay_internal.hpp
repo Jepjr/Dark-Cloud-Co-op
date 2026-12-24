@@ -919,6 +919,8 @@ struct Peer {
     std::chrono::steady_clock::time_point hello_at{}; // coop-silentrejoin: its last Hello heard (peer_hello's)
     std::chrono::steady_clock::time_point peer_linking_at{}; // coop-worlds: the other copy's last link datagram heard while listening
     std::uint32_t peer_linking_session = 0; // coop-linkrace: ... and the session it came under
+    std::uint32_t load_session = 0; // (the host) the join's session its copy got whole loads under, and how many (JoinLoadSpent)
+    int           loads_whole = 0;
     bool          link_heard = false;       // coop-linkrace: a datagram of the other copy's link came while this one was up
     bool          peer_left = false; // the other copy said it is quitting
     bool          peer_left_done = false; // ... on its --frames budget
@@ -1871,6 +1873,14 @@ struct JoinDrop {
     int builds = -1;
 };
 
+// A load put by while its copy is silent (JoinLoadPutBy).
+struct LoadPutBy {
+    std::uint32_t              session = 0;
+    bool                       star = false;
+    std::vector<unsigned char> out;
+    std::uint32_t              held[kChunks / 32] = {};
+};
+constexpr int kSilentLoadMs = 5000;
 struct JoinLoad {
     // The host: the load it sends, to whom (the joiner's Hello session and player id), what it holds, and since when.
     bool                                  sending = false;
@@ -1883,12 +1893,14 @@ struct JoinLoad {
     int                                   to_peer = 0;        // coop-six wave 4 (4f): the peer it goes to (a joiner past player 2 while linked: its own)
     bool                                  star = false;       // coop-lesson3: it goes beside the linked game, or while this copy is apart (JoinLoadStarTick), whatever peer it is now
     std::uint32_t                         star_wait = 0;      // coop-midjoin: that joiner's session, its star join held till it says it has loaded in
+    std::vector<LoadPutBy>                put_by;
     // The joiner: the pieces of the host's load as they come, and whether it has loaded in.
     std::uint32_t                         from_session = 0;
     std::vector<unsigned char>            in;
     std::uint32_t                         in_held[kChunks / 32] = {};
     std::uint32_t                         in_count = 0;
     std::uint32_t                         in_got = 0;
+    int                                   unread = 0; // loads that came whole and did not read (JoinLoadUnread)
     bool                                  loaded = false;
     bool                                  jump_due = false; // its town's load, at the frame's end (NetplayTakeRestart)
     int                                   town = -1;
@@ -2632,7 +2644,6 @@ struct StarJoin {
     bool         last_sent = false;
     bool         pick_sent = false;
     int          pick = -1; // its lobby seat's member (LateJoin + JoinPickTake at the join's start: the lobby's pick word is one for all joins)
-    int          bag_bytes = 0; // its profile bag's, as sent (kCmdJoinBag)
     bool         back = false;  // coop-six wave 4 (4g): a player that left the group by a split, back in its zone (StarBack): no seat, pick or bag again
     bool         cut = false;   // coop-samewalk: and on a floor, its own arrival under way as the join forms (its Hello's arrival_cut): it walks on at J
     bool         stand_held = false; // coop-gatewalk: a cut join's stand, held till J says whether its arrival walks on (then none) or was over (then it)
@@ -2654,6 +2665,7 @@ bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame); // R1
 // star join), not at its next Hello (twice a second: four joins in turn lost up to 2 s that way, past the lobby 3+3's budget). One that
 // is gone or in the lockstep already leaves the queue.
 bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine);
+bool JoinLoadUnread(PeerIx px); // the friend's copy: no load of player 1's could be read: it gives up its join
 bool LoneHostLoads();   // coop-seattwo
 void JoinLoadStarTick(); // coop-seattwo
 NetplayHello HelloMake(const CatchRef &cx, PeerIx px, bool fresh);

@@ -73,43 +73,26 @@ std::uint32_t GetWord(const std::vector<unsigned char> &in, std::size_t &at) {
 int g_star_join_player = 0; // coop-six wave 4 (4f): the host serving a star join: its joiner's player (StarJoinServe)
 COOP_LOCAL(g_star_join_player, "a scope's: the joiner a star join's serve is for");
 
-// coop-mainreds1209 test hook (DC_NETPLAY_TEST_REJOIN_BAG_LATE=N, the host's): a player's second join's bag words (a rejoin: its seat's bag its
-// own already) go into the lockstep N ticks after the bag is read, not at once: what that seat gets in between (its own things put by their ids)
-// lands before the bag, as it did behind a long command queue (the v0.4 landing, 207 ticks). Once.
-struct RejoinBagLate {
-    std::vector<NetCommand> held;
-    std::int64_t            due = -1;
-    int                     joins[coop::kMaxPlayers] = {}; // role: by_number (the joining player's joins)
-};
-RejoinBagLate &RejoinBagLateState() {
-    COOP_LOCAL_FN(test) static RejoinBagLate late;
+// A joiner's profile bag as the host's words to every copy of his group (ProfileBagsJoinWords).
+std::vector<NetCommand> JoinBagCommands(int player, const std::vector<std::pair<int, std::uint32_t>> &words, int bytes) {
+    std::vector<NetCommand> bag;
+    NetCommand              command;
 
-    return late;
-}
-bool TestRejoinBagLate(int player, const std::vector<NetCommand> &bag) {
-    static const int after = TestEnvInt("DC_NETPLAY_TEST_REJOIN_BAG_LATE", 0);
-    RejoinBagLate   &late = RejoinBagLateState();
-
-    if (after <= 0 || player < 1 || player > coop::kMaxPlayers || ++late.joins[player - 1] != 2 || late.due >= 0) {
-        return false;
+    command.kind = kCmdJoinBag;
+    command.b = (std::uint16_t) (kJoinBagBegin | player);
+    command.c = (std::uint32_t) bytes;
+    bag.push_back(command);
+    for (const auto &w : words) {
+        command.a = (std::uint8_t) (w.first & 0xFF);
+        command.b = (std::uint16_t) (player | (w.first >> 8) << kJoinBagIndexShift);
+        command.c = w.second;
+        bag.push_back(command);
     }
-    late.held = bag;
-    late.due = g_link.tick + after;
-    std::fprintf(stderr, "netplay: test: player %d's rejoin bag held till tick %lld\n", player, (long long) late.due);
-    return true;
-}
-void TestRejoinBagLateTick(std::int64_t tick) {
-    RejoinBagLate &late = RejoinBagLateState();
-
-    if (late.due < 0 || tick < late.due) {
-        return;
-    }
-    for (const NetCommand &c : late.held) {
-        NetplayQueueCommand(c);
-    }
-    std::fprintf(stderr, "netplay: test: the held rejoin bag goes into the lockstep at tick %lld\n", (long long) tick);
-    late.held.clear();
-    late.due = -1;
+    command.a = 0;
+    command.b = (std::uint16_t) (kJoinBagEnd | player);
+    command.c = (std::uint32_t) words.size();
+    bag.push_back(command);
+    return bag;
 }
 } // namespace
 namespace netplay_internal {
@@ -188,6 +171,107 @@ bool LoneHostLoads() {
     return g_link.player.host() && !g_link.up && NetSessionNow() == NetSession::Apart && !NetplayMutated("lone_joiner_waits");
 }
 
+// coop-bagload2: a joiner's profile bag goes into its seat in player 1's world before its load is made, on one tick on every copy he plays with: the bag that lay
+// there is filed for its owner first, and the load has the seat's bag, its ids and whose it is as they are here. Before, the friend's copy alone put its bag
+// in the place of the seat's (another player's, who left): a thing both had kept that player's id, and what the friend ate or picked up before
+// they played together was taken out of, or put into, that player's bag. The words go as commands also while nobody plays with him (his recording has
+// them). Whether the seat has it; if not, it is on its way, and the friend's next Hello asks again.
+// DC_NETPLAY_MUTATE=load_bag_at_join (twin): the bag beside the load, and into the seat as the join starts, as before.
+// A profile back in another seat than the one its bag lies in (it left; nobody plays there): that seat is emptied first, the bag filed as any bag whose seat
+// another takes, and goes from there into the new one. (Before, it came with an empty bag, and one of the two was dropped at a later start.)
+// loads: for its load; else as its join starts, for one that comes without a load.
+static bool SeatBagHere(int player, const std::string &name, bool loads) {
+    static const char *const                   test = TestEnv("DC_NETPLAY_TEST_COMMAND");
+    std::vector<std::pair<int, std::uint32_t>> words;
+    int                                        bytes = 0;
+
+    if (coop::ProfileBagsSeatIs(player, name) || NetplayMutated("star_bag_unsent") || (loads && NetplayMutated("load_bag_at_join"))) {
+        return true;
+    }
+    if (NetplayCommandOnItsWay(kCmdJoinBag)) { // (one bag at a time, whose ever)
+        return false;
+    }
+    const int left = coop::ProfileBagsSeatLeft(player, name);
+
+    if (left != 0 ? !coop::ProfileBagsJoinWords(left, std::string(), words, bytes) : !coop::ProfileBagsJoinWords(player, name, words, bytes)) {
+        return true;
+    }
+    for (const NetCommand &c : JoinBagCommands(left != 0 ? left : player, words, bytes)) {
+        NetplayQueueCommand(c);
+    }
+    if (left != 0) {
+        std::fprintf(stderr, "netplay: star: %s comes back as player %d: their bag goes out of player %d's seat first, which nobody plays [link tick %lld]\n", name.c_str(),
+                     player, left, (long long) g_link.tick);
+        return false;
+    }
+    std::fprintf(stderr, "netplay: star: player %d's profile bag (%s) goes to every copy as %zu words of %d bytes [link tick %lld]\n", player, name.c_str(), words.size(),
+                 bytes, (long long) g_link.tick);
+    if (test != nullptr && std::strcmp(test, "bag") == 0) { // (tests: a command of player 1's own, the town's clock on, made as the words go)
+        NetplayQueueCommand(NetCommand{kCmdTest, 1, 0xC3, 100});
+    }
+    return coop::ProfileBagsSeatIs(player, name);
+}
+
+// The joiner's profile, by which its bag is found: its lobby seat's, else the one its Hello names, else a test seat's. One rule for its load and its join.
+// Not the table of names by seat (NetplayPlayerName): till the new player's own name comes in the lockstep it has the one of the player who left.
+// DC_NETPLAY_MUTATE=seat_name_of_the_left (twin): that table, as before.
+static std::string JoinerProfile(PeerIx px) {
+    const NetplayHello &hello = LinkPeer(px).peer_hello;
+    std::string         name = NetplayMutated("seat_name_of_the_left") ? NetplayPlayerName(LinkPeer(px).player) : coop::lobby::NameFor(hello.player_id);
+
+    if (name.empty()) {
+        name.assign(hello.profile, strnlen(hello.profile, sizeof hello.profile));
+    }
+    return !name.empty() ? name : NetplaySeatName(LinkPeer(px).player);
+}
+
+// A friend whose copy got this many loads whole and could read none of them is not let in: its copy says so at its title, player 1's frees the seat.
+// DC_NETPLAY_MUTATE=unread_load_again (twin): it asks for good, as before.
+constexpr int kLoadTries = 3;
+
+// The friend's copy, as it listens: it gives up now. It asks once more first, by which player 1's copy knows (JoinLoadSpent).
+bool JoinLoadUnread(PeerIx px) {
+    if (g_joinload.unread < kLoadTries || g_link.player.host() || g_link.up || NetplayMutated("unread_load_again")) {
+        return false;
+    }
+    const NetplayHello last_hello = HelloMake(RootCatch(), px, false);
+
+    for (int i = 0; i < 3; i++) {
+        LinkSend(px, &last_hello, sizeof last_hello);
+    }
+    g_joinload.unread = 0;
+    return true;
+}
+
+// Player 1's copy: the copy at px has had them all and asks again. Its seat is free once; it gets no more loads under this session.
+static bool JoinLoadGoesOn(PeerIx px); // (below)
+
+// The load on its way from now is px's (a new one, or one put by).
+static void JoinLoadTo(PeerIx px) {
+    const NetplayHello &peer = LinkPeer(px).peer_hello;
+
+    g_joinload.sending = true;
+    g_joinload.to_session = peer.session;
+    g_joinload.to_id = peer.player_id;
+    g_joinload.to_peer = px.k();
+    g_joinload.began = std::chrono::steady_clock::now();
+}
+
+static bool JoinLoadSpent(PeerIx px) {
+    Peer &peer = LinkPeer(px);
+
+    if (peer.load_session != peer.peer_hello.session || peer.loads_whole < kLoadTries || NetplayMutated("unread_load_again")) {
+        return false;
+    }
+    if (peer.loads_whole == kLoadTries) {
+        peer.loads_whole++;
+        std::fprintf(stderr, "joinload: player %d's copy could read none of %d loads: not let in [link tick %lld]\n", (int) peer.peer_hello.player, kLoadTries,
+                     (long long) g_link.tick);
+        coop::lobby::SeatRefused(peer.peer_hello.player_id, "its copy could not read player 1's game");
+    }
+    return true;
+}
+
 // The host, on a Hello asking to join (kJoinAsks) once it is somewhere (Listen's waits for a place come first): true while
 // it answers with its load (the joiner loads in; no link), false to link as before (the exception, a refusal, the twin).
 bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine) {
@@ -197,6 +281,12 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
         return false;
     }
     if (g_joinload.sending && g_joinload.to_session == peer.session) {
+        return true;
+    }
+    if (JoinLoadSpent(px)) {
+        return true;
+    }
+    if (!g_joinload.sending && JoinLoadGoesOn(px)) {
         return true;
     }
     // coop-six wave 4 (4f): a joiner past player 2 while this host's game is linked (its own peer): its load goes to it beside the group's
@@ -218,6 +308,12 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
         if (!refusal.empty() && !NetplayHelloSettingsOnly(mine, peer)) {
             return false;
         }
+        const std::string name = JoinerProfile(px);
+
+        // (every bag home: a menu or an event has another player's in the game's pack within its own step alone, or while it loads a place)
+        if (coop::MenuP2BagInPack() || !SeatBagHere((int) peer.player, name, true)) {
+            return true;
+        }
         std::vector<unsigned char> state;
         std::vector<unsigned char> quests;
 
@@ -235,14 +331,15 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
 
         CoopWorldsHereZone(&zone_mode, &zone_map, &zone_floor);
 
-        // coop-joinparts: its profile's bag with the load, as a pair's has it (its star join gives every copy the same one): it played its seat's
-        // bag till then, and what it picked up was gone with that bag
-        const std::string          name = NetplayPlayerName(LinkPeer(px).player);
+        // coop-joinparts: its profile's bag with the load, as a pair's has it (the seat's own: SeatBagHere), and whose it is, its fishing record with it
         std::vector<unsigned char> bag;
 
         if (!NetplayMutated("star_bag_unsent")) {
             coop::ProfileBagsJoinBag((int) peer.player, name, bag);
         }
+        std::vector<unsigned char> bags; // (coop-bagload: every joiner's, with the ids of what lies in them)
+
+        coop::BagsTake(bags);
         std::vector<unsigned char> &out = g_joinload.out;
 
         out.clear();
@@ -261,26 +358,27 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
         PutWord(out, (std::uint32_t) quests.size());
         PutWord(out, (std::uint32_t) bag.size());
         PutWord(out, (std::uint32_t) state.size());
+        PutWord(out, (std::uint32_t) bags.size());
         out.insert(out.end(), quests.begin(), quests.end());
         out.insert(out.end(), bag.begin(), bag.end());
         out.insert(out.end(), state.begin(), state.end());
+        out.insert(out.end(), bags.begin(), bags.end());
         const std::vector<unsigned char> items = coop::ItemsBytes((int) peer.player);
         out.insert(out.end(), items.begin(), items.end());
         if (out.size() > (std::size_t) kChunks * kChunkBytes) {
             out.clear();
             return false;
         }
-        g_joinload.sending = true;
-        g_joinload.to_session = peer.session;
-        g_joinload.to_id = peer.player_id;
-        g_joinload.to_peer = px.k();
+        JoinLoadTo(px);
         g_joinload.star = true;
         g_joinload.star_wait = NetplayMutated("midjoin_load_two_only") ? 0 : peer.session; // coop-midjoin
-        g_joinload.began = std::chrono::steady_clock::now();
         std::memset(g_joinload.held, 0, sizeof g_joinload.held);
         std::fprintf(stderr, "joinload: player %d (id %016llx, session %08x, peer %d) loads in as a fresh load in town map %d beside the linked game: its load %zu bytes "
                              "(the group plays on; it links by the star join once loaded) [t %lld]\n",
                      (int) peer.player, (unsigned long long) peer.player_id, (unsigned) peer.session, px.k(), town, out.size(), LogMs());
+        return true;
+    }
+    if (g_joinload.sending) { // (another's: it asks again)
         return true;
     }
     // (coop-joinfix's test hook, DC_COOP_TEST_SCENE_AT_JOIN, j-joinload -Case scene: the host's floor scene starts as the join is
@@ -303,6 +401,9 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     if (!refusal.empty() && !NetplayHelloSettingsOnly(mine, peer)) {
         return false;
     }
+    if (coop::MenuP2BagInPack()) { // (as above: every bag home)
+        return true;
+    }
     if (JoinLoadException(px, peer.player_id)) {
         g_joinload.beside_session = peer.session;
         g_join_drops.erase(peer.player_id);
@@ -320,7 +421,13 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     const bool  pick = coop::lobby::JoinPickTake(member, name);
 
     if (pick) {
+        if (const int left = coop::ProfileBagsSeatLeft(JoinerPlayer(), name); left != 0) { // (as SeatBagHere; nobody plays in his world but him)
+            coop::ItemsBagGiven(left, [&] { coop::ProfileBagsSeatEmptied(left); });
+        }
         coop::ProfileBagsJoinBag(JoinerPlayer(), name, bag);
+    }
+    if (pick && !bag.empty()) { // (coop-bagload2: before the load is made, as a later player's: SeatBagHere)
+        coop::ItemsBagGiven(JoinerPlayer(), [&] { coop::ProfileBagsJoinTake(JoinerPlayer(), name, bag, true); });
     }
     if (mode == GAME_MODE_EDIT && SaveData != nullptr) {
         CoopTownGeoramaToSave(); // the town's live Georama in the save first, as a catch-up's last blob does
@@ -334,6 +441,9 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
 
     CoopWorldsHereZone(&zone_mode, &zone_map, &zone_floor);
 
+    std::vector<unsigned char> bags; // (coop-bagload: every joiner's, with the ids of what lies in them)
+
+    coop::BagsTake(bags);
     std::vector<unsigned char> &out = g_joinload.out;
 
     out.clear();
@@ -352,9 +462,11 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     PutWord(out, (std::uint32_t) quests.size());
     PutWord(out, (std::uint32_t) bag.size());
     PutWord(out, (std::uint32_t) state.size());
+    PutWord(out, (std::uint32_t) bags.size());
     out.insert(out.end(), quests.begin(), quests.end());
     out.insert(out.end(), bag.begin(), bag.end());
     out.insert(out.end(), state.begin(), state.end());
+    out.insert(out.end(), bags.begin(), bags.end());
     const std::vector<unsigned char> items = coop::ItemsBytes(JoinerPlayer());
     out.insert(out.end(), items.begin(), items.end());
 
@@ -369,10 +481,6 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     if (pick && member >= 0 && member < 6) {
         coop::SetPick((NetplayMutated("joiner_pick_two_only") ? 2 : JoinerPlayer()) - 1, member, coop::MemberWhy::kNet); // (R3 S7b: the joiner's own member, whoever joins)
     }
-    if (pick && !bag.empty()) {
-        coop::ProfileBagsJoinTake(JoinerPlayer(), name, bag, true);
-    }
-
     // Where the joiner is, as Begin learns it: a host told no address answers whoever said Hello (its load and Hellos go there).
     if (NetSocketLearnsPeer()) {
         std::fprintf(stderr, "joinload: player 2 is at %s\n", NetplayMutated("link_answers_last") ? NetSocketAnswerHello() : NetSocketAnswerLinkHello());
@@ -398,17 +506,67 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     return true;
 }
 
+// The host: one load goes at a time, so one whose copy has stopped does not keep everyone after it waiting: with nothing heard of it for as long as a wait gives
+// a silent copy, its load is put by and the next one may go. Heard again (its Hello still asks), its own goes on where it was: one load, never the halves
+// of two. A copy that comes anew has a new session and gets a new one. DC_NETPLAY_MUTATE=dead_load_kept (twin): it goes on for good, as before.
+static bool JoinLoadPutBy(PeerIx px) {
+    const bool gone = LinkPeer(px).peer_hello.session != g_joinload.to_session;
+
+    if (NetplayMutated("dead_load_kept") ||
+        (!gone && std::chrono::steady_clock::now() - std::max(LinkPeer(px).any_at, g_joinload.began) <= std::chrono::milliseconds(kSilentLoadMs))) {
+        return false;
+    }
+    std::fprintf(stderr, "joinload: %s of session %08x (peer %d): its load %s, the next one may go\n",
+                 gone ? "the copy is there no more" : "nothing heard from the copy", (unsigned) g_joinload.to_session, px.k(), gone ? "ends" : "waits");
+    std::erase_if(g_joinload.put_by, [](const LoadPutBy &load) { // (those whose copy went meanwhile)
+        return std::none_of(std::begin(g_link.peers), std::end(g_link.peers), [&](const Peer &peer) { return peer.peer_hello.session == load.session; });
+    });
+    if (!gone) {
+        LoadPutBy &load = g_joinload.put_by.emplace_back();
+
+        load.session = g_joinload.to_session;
+        load.star = g_joinload.star;
+        load.out = std::move(g_joinload.out);
+        std::memcpy(load.held, g_joinload.held, sizeof load.held);
+    }
+    g_joinload.sending = false;
+    g_joinload.out.clear();
+    return true;
+}
+
+static bool JoinLoadGoesOn(PeerIx px) {
+    const NetplayHello &peer = LinkPeer(px).peer_hello;
+    const auto          load = std::find_if(g_joinload.put_by.begin(), g_joinload.put_by.end(), [&](const LoadPutBy &by) { return by.session == peer.session; });
+
+    if (load == g_joinload.put_by.end()) {
+        return false;
+    }
+    JoinLoadTo(px);
+    g_joinload.star = load->star || px.k() > 0;
+    g_joinload.star_wait = g_joinload.star && !NetplayMutated("midjoin_load_two_only") ? peer.session : 0;
+    g_joinload.out = std::move(load->out);
+    std::memcpy(g_joinload.held, load->held, sizeof g_joinload.held);
+    g_joinload.put_by.erase(load);
+    std::fprintf(stderr, "joinload: player %d's copy is heard again (session %08x, peer %d): its load goes on\n", (int) peer.player, (unsigned) peer.session, px.k());
+    return true;
+}
+
 // The host, every frame while it listens: its load's pieces go until the joiner holds all of them (or says it has loaded).
 void JoinLoadHostTick(PeerIx px) {
     COOP_LOCAL_FN(own) static PieceSender pieces; // (large: not on the stack)
     COOP_LOCAL_FN(own) static std::uint32_t for_session = 0;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point for_load{};
 
     if (!g_joinload.sending || !g_link.player.host()) {
         return;
     }
-    if (for_session != g_joinload.to_session) {
+    if (for_session != g_joinload.to_session || for_load != g_joinload.began) { // (a copy that could not read its load asks for another)
         for_session = g_joinload.to_session;
+        for_load = g_joinload.began;
         pieces = PieceSender{};
+    }
+    if (JoinLoadPutBy(px)) {
+        return;
     }
     const std::uint32_t count = (std::uint32_t) ((g_joinload.out.size() + kChunkBytes - 1) / kChunkBytes);
     std::uint32_t       held = 0;
@@ -419,7 +577,11 @@ void JoinLoadHostTick(PeerIx px) {
     const bool said_loaded = LinkPeer(px).peer_hello.session == g_joinload.to_session && LinkPeer(px).peer_hello.start_mode == kJoinLoaded;
 
     if (held >= count || said_loaded) {
+        Peer &peer = LinkPeer(px);
+
         g_joinload.sending = false;
+        peer.loads_whole = peer.load_session == g_joinload.to_session ? peer.loads_whole + 1 : 1;
+        peer.load_session = g_joinload.to_session;
         std::fprintf(stderr, "joinload: player 2 holds the load: %zu bytes in %u pieces, %u sent (%u again) in %lld ms\n", g_joinload.out.size(), count,
                      pieces.sends, pieces.again,
                      (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_joinload.began).count());
@@ -454,8 +616,9 @@ void JoinLoadApply(const CatchRef &cx, PeerIx px) {
     const std::uint32_t quests = GetWord(in, at);
     const std::uint32_t bag = GetWord(in, at);
     const std::uint32_t state_size = GetWord(in, at);
+    const std::uint32_t bags = GetWord(in, at);
 
-    if (at + quests + bag + state_size > in.size() || state_size < sizeof(ResyncHeader) + sizeof(CSaveData) || town < 0 || town >= 200) {
+    if (at + quests + bag + state_size + bags > in.size() || state_size < sizeof(ResyncHeader) + sizeof(CSaveData) || town < 0 || town >= 200) {
         std::fprintf(stderr, "joinload: the host's load does not read (%zu bytes, town %d): this copy stays at its title\n", in.size(), town);
         return;
     }
@@ -464,7 +627,13 @@ void JoinLoadApply(const CatchRef &cx, PeerIx px) {
     const std::vector<unsigned char> state(in.begin() + (std::ptrdiff_t) (at + quests + bag), in.begin() + (std::ptrdiff_t) (at + quests + bag + state_size));
     ResyncHeader header;
 
-    if (!StateReads(state)) {
+    const std::size_t bags_at = at + quests + bag + state_size;
+    const std::size_t items_at = bags_at + bags; // (the ids of what the party carries: coop_items.cpp)
+
+    // coop-bagload2: ids and the bags they lie in are taken together or not at all (one told of things it has not got as gone, and they were gone for
+    // everyone). DC_NETPLAY_MUTATE=load_bags_unread_played (twin): the ids without them.
+    if (!StateReads(state) || !coop::ItemsFit(in.size() - items_at) || (!coop::BagsLoaded(in.data() + bags_at, bags, false) && !NetplayMutated("load_bags_unread_played"))) {
+        std::fprintf(stderr, "joinload: the host's load does not read whole: nothing of it is taken, this copy asks again\n");
         return;
     }
     std::memcpy(&header, state.data(), sizeof header);
@@ -484,13 +653,7 @@ void JoinLoadApply(const CatchRef &cx, PeerIx px) {
     // this copy's save screens list its own PC's saves.)
     std::memcpy((void *) SaveData, state.data() + sizeof header, sizeof(CSaveData));
     coop::TransitionTakeState(coop::TakeWhy::JoinLoad, coop::TakePart::Saved, "JoinLoadApply"); // (coop-settings: its own options kept)
-    const std::size_t bag_at = sizeof header + sizeof(CSaveData);
-
-    if (state.size() > bag_at) {
-        coop::InventoryRead(state.data() + bag_at, (header.carried_at > bag_at ? header.carried_at : state.size()) - bag_at);
-    }
-    const std::size_t items_at = at + quests + bag + state_size; // (the ids of what the party carries: coop_items.cpp)
-
+    coop::BagsLoaded(in.data() + bags_at, bags, true); // coop-bagload: every joiner's bag, then the ids of what lies in them
     coop::ItemsTake(in.data() + items_at, in.size() - items_at);
     GameClearFlag = header.game_clear;
     DebugMode = header.debug_mode;
@@ -500,7 +663,7 @@ void JoinLoadApply(const CatchRef &cx, PeerIx px) {
         coop::SetPick((NetplayMutated("joiner_pick_two_only") ? 2 : JoinerPlayer()) - 1, (int) member, coop::MemberWhy::kNet); // (R3 S7b: the joiner's own member)
     }
     if (!pick_bag.empty()) {
-        coop::ProfileBagsJoinTake(JoinerPlayer(), name, pick_bag, false);
+        coop::ProfileBagsJoinTake(JoinerPlayer(), name, pick_bag, false); // (the bag just loaded for that seat: SeatBagHere)
     }
     SaveData->SetMapNo(town); // (the save names the town it loads in, as one made there does)
     coop::SpawnClearStandFor(coop::PlayerFromWire(JoinerPlayer())); // (the joiner's own: coop-playerno-a3)
@@ -562,6 +725,11 @@ void JoinLoadPiece(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
 
     if (g_joinload.in_got == g_joinload.in_count) {
         JoinLoadApply(cx, px);
+        if (!g_joinload.loaded) { // (it did not read: the next one is a new one, whatever its size; after a few it gives up, JoinLoadUnread)
+            g_joinload.unread++;
+            g_joinload.in.clear();
+            g_joinload.in_count = g_joinload.in_got = 0;
+        }
     }
 }
 
@@ -1397,11 +1565,17 @@ void StarJoinStart(int k) {
 
     const bool back = sj.back;
 
-    sj.want = false;
     if (k < 0 || k >= kNetSocketPeers || !g_link.up || (k == 0 && !back && !StarPeerZeroDropped())) {
+        sj.want = false;
         return;
     }
     [[maybe_unused]] const PeerIx px = PeerIx::Of(k);
+
+    // (a new player's own bag is in its seat before its join starts, given once whichever way it comes: with its load, else here. It wants its join till then)
+    if (!back && g_link.player.host() && LinkPeer(px).player.joiner() && !SeatBagHere(LinkPeer(px).player.get().slot() + 1, JoinerProfile(px), false)) {
+        return;
+    }
+    sj.want = false;
     const int         p = !g_link.player.host() && k == 0 ? 1 : g_link.peers[k].player.n(); // (H5: the host-less group's leader serving the host)
     const std::string refusal = NetplayHelloCompare(g_link.my_hello, LinkPeer(px).peer_hello);
 
@@ -1564,40 +1738,8 @@ void StarJoinStart(int k) {
     if (back) {
         CoopWorldsStarBackNow(p); // (the host-less group's leader for the host too, H3)
     }
-    // (its profile's bag: the host's words to every copy of the group from here, in the lockstep's commands and so in the join's recording,
-    // given on every copy on the last one's tick; out of the join's scope: in it a command is the join's alone)
-    // (its profile: its lobby seat's, else the one its Hello names, as the join notice does)
-    const std::string bag_name = !sj.pick_name.empty() ? sj.pick_name : NetplayPlayerName(coop::PlayerFromWire(p));
-
-    if (std::vector<std::pair<int, std::uint32_t>> words; !back && !bag_name.empty() && !NetplayMutated("star_bag_unsent") &&
-                                                          coop::ProfileBagsJoinWords(p, bag_name, words, sj.bag_bytes)) {
-        NetCommand              command;
-        std::vector<NetCommand> bag;
-
-        command.kind = kCmdJoinBag;
-        command.b = (std::uint16_t) (kJoinBagBegin | p);
-        command.c = (std::uint32_t) sj.bag_bytes;
-        bag.push_back(command);
-        for (const auto &w : words) {
-            command.a = (std::uint8_t) (w.first & 0xFF);
-            command.b = (std::uint16_t) (p | (w.first >> 8) << kJoinBagIndexShift);
-            command.c = w.second;
-            bag.push_back(command);
-        }
-        command.a = 0;
-        command.b = (std::uint16_t) (kJoinBagEnd | p);
-        command.c = (std::uint32_t) words.size();
-        bag.push_back(command);
-        if (!TestRejoinBagLate(p, bag)) {
-            for (const NetCommand &c : bag) {
-                NetplayQueueCommand(c);
-            }
-        }
-        std::fprintf(stderr, "netplay: star: player %d's profile bag (%s) goes to every copy as %zu words of %d bytes\n", p, bag_name.c_str(), words.size(),
-                     sj.bag_bytes);
-    }
     if (!back) {
-        CoopWorldsJoinerLinks(p, true); // coop-joinparts: what it changed since its load, after its bag
+        CoopWorldsJoinerLinks(p, true); // coop-joinparts: what it changed since its load (its bag is here)
     }
     std::fprintf(stderr, "netplay: star: player %d %s by catching up beside the lockstep (peer %d, session %08x, from tick %lld; the copies %02x play on)\n",
                  p, back ? "comes back to its group" : "joins the game under way", k, (unsigned) LinkPeer(px).peer_hello.session, (long long) g_link.tick,
@@ -1610,7 +1752,6 @@ void StarJoinRecordOne(StarJoin &sj, std::int64_t tick);
 namespace netplay_internal {
 
 void StarJoinRecord(std::int64_t tick) {
-    TestRejoinBagLateTick(tick);
     for (StarJoin &sj : g_sjs) {
         StarJoinRecordOne(sj, tick);
     }

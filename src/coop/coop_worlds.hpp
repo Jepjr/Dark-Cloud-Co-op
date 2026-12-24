@@ -626,7 +626,6 @@ bool CoopWorldsJoinWaitTaken(bool walks); // coop-joinbuilds
 void CoopWorldsTellPending(const char *why); // coop-v04-tellpending: before any take of another copy's state
 void CoopWorldsJoinerLoad(int player, const std::function<void()> &take); // coop-joinparts
 void CoopWorldsJoinerLinks(int player, bool links, bool joined = false);
-bool CoopWorldsJoinerBagWaits(int player); // coop-v04-itemsapart: its load gone, its profile's bag not queued yet (the host's copy)
 void CoopWorldsTestSlotOnCatch();
 void CoopWorldsTestSlotOnLastBlob(); // coop-catchuprace (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=lastblob
 // coop-fx51c: a state file (DC_STATE_LOAD_AT's fixture) put back on a floor: the floor counts as started and played (netplay.cpp's

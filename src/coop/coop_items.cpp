@@ -613,6 +613,35 @@ void ItemsSay(long long tick) {
                  (unsigned long long) h.chain, h.gone_n, line.c_str());
 }
 
+// coop-bagload2: another profile's bag, the purse in it, takes the place of the one in that player's seat (give), on one tick on every copy of this world.
+// The one that lay there is looked at first and the new one at once: what leaves the seat is gone from it for everyone, each new thing has its id, and what
+// the purse differs by is this world's change, made once. (A seat with no bag yet: a purse of 0, so its first gilda is told too.) A load made on this
+// tick has the bag and its ids as they are here.
+void ItemsBagGiven(int player, const std::function<void()> &give) {
+    const CUserStatus *party = items::Party();
+    const bool         purses = player >= 2 && player <= kMaxPlayers && ItemsOwnKind(ItemKind::Purses) && OwnBags();
+
+    if (party != nullptr) {
+        items::Look(party);
+    }
+    if (party != nullptr && purses) {
+        const std::uint16_t *purse = CoopWorldsPurse(player, false);
+
+        items::g_held.purse[player - 1] = purse != nullptr ? *purse : 0;
+    }
+    give();
+    if (party != nullptr) {
+        items::Look(party);
+    }
+}
+
+bool ItemsFit(std::size_t size) {
+    if (size != sizeof items::g_held) {
+        std::fprintf(stderr, "items: another copy's lists are %zu bytes, this copy's %zu: not taken, nor the state they came with\n", size, sizeof items::g_held);
+    }
+    return size == sizeof items::g_held;
+}
+
 void ItemsLoaded() {
     items::g_held = items::Held{};
     std::fill(std::begin(items::g_held.purse), std::end(items::g_held.purse), -1);

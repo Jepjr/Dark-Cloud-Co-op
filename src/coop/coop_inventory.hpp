@@ -352,6 +352,10 @@ void InventoryNewGame();
 
 // The resync seam for the link (coop-netplay): the host appends its bag after its SaveData, the
 // joiner reads it back. Read returns false (and leaves the bag) when the bytes are not a bag.
+// coop-bagload: every joiner's bag (players 2-6, by player number, one not made yet as not made) and the party's key ring, with the load a joining player
+// starts from; false: they do not read, nothing is taken.
+void BagsTake(std::vector<unsigned char> &out);
+bool BagsLoaded(const unsigned char *data, std::size_t size, bool put); // whether they read; put: and lie here now
 void InventoryWrite(std::vector<unsigned char> &out);
 bool InventoryRead(const unsigned char *data, std::size_t size);
 
@@ -375,11 +379,14 @@ void ProfileBagsSay(const char *why);
 // made (false: bags off), both copies give it to the joiner's seat at the lockstep (the host files the old one: never
 // dropped). player: the joiner's player number (1-based; candreds2: by player, not a fixed player 2).
 bool ProfileBagsJoinBag(int player, const std::string &name, std::vector<unsigned char> &out);
-// live: the seat's bag is that profile's own already on every copy (a rejoin, the host's word): it stays, newer than the bytes.
-void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<unsigned char> &bytes, bool host, bool live = false);
+bool ProfileBagsSeatIs(int player, const std::string &name); // coop-bagload2: whether that seat's bag is that profile's here (or there is none to give)
+void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<unsigned char> &bytes, bool host);
+int  ProfileBagsSeatLeft(int player, const std::string &name); // the seat nobody plays that has that profile's bag, 0 none
+void ProfileBagsSeatEmptied(int player);
 // coop-six wave 4 (4f): a star joiner's profile bag as the words of [its name (16 bytes), ProfileBagsJoinBag's bytes] that differ from the same
 // with an empty bag (every copy builds that alike): the host's (Words, false: bags off), then every copy of the group on the commands' ticks
 // (kCmdJoinBag): Begin, a Word each, End gives it (ProfileBagsJoinTake; host: the copy that files the old one).
+// No name: the seat's bag goes, and it is nobody's.
 bool ProfileBagsJoinWords(int player, const std::string &name, std::vector<std::pair<int, std::uint32_t>> &words, int &bytes);
 void ProfileBagsJoinWordsBegin(int player, int bytes);
 void ProfileBagsJoinWord(int player, int index, std::uint32_t word);
