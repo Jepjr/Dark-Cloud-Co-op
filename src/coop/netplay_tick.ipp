@@ -177,6 +177,9 @@ void NetplayTick() {
     }
     TestSceneAtJoin(false); // coop-joinfix (a test hook)
     NetplayHelloLogSha();   // coop-buildid
+    if (g_link.up) {
+        coop::MathStart(g_link.player.joiner()); // coop-detmath
+    }
     coop::ActorMenuSync();     // coop-localmenu: this copy's players' menu opens and closes, as commands
     if (COOP_LOCAL_FN(own) static bool quit_handler = false; !quit_handler) { // coop-quittitle (every copy, before any command can come)
         quit_handler = true;

@@ -222,6 +222,7 @@ Remove-Item -LiteralPath (Join-Path $bin 'darkcloud.snapregions') -ErrorAction S
     --cxxfilt (Join-Path $Root "deps\llvm\$llvmName\bin\llvm-cxxfilt.exe") -o (Join-Path $bin 'darkcloud.snapregions') --src (Join-Path $src 'port\src')
 if ($LASTEXITCODE) { throw 'snapregions.py failed: no state set' }
 if (-not (Test-Path -LiteralPath (Join-Path $bin 'darkcloud.snapregions'))) { throw "snapregions.py wrote no state set ($($py.Source) $($pyArgs -join ' '))" }
+& (Join-Path $PSScriptRoot 'MathImports.ps1') (Join-Path $bin 'darkcloud.exe') "$llvm/llvm-readobj.exe" # coop-detmath
 # The arenas' pin plan (pinplan.py: no two arena owners in one slot, whichever carves first)
 @() | & $py.Source @pyArgs (Join-Path $PSScriptRoot 'pinplan.py') $map -o (Join-Path $bin 'darkcloud.pinplan')
 if ($LASTEXITCODE) { throw 'pinplan.py failed: two arena owners share a pin slot no probe frees' }

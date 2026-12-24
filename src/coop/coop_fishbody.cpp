@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -1407,7 +1408,13 @@ bool MotionRow(const u_char *cfg, int size, DoorClip &clip) {
         }
         line[n] = 0;
         if (std::strncmp(line, "KEY ", 4) == 0 && row++ == clip.motion) {
-            return std::sscanf(line + 4, "%d %d %f", &clip.start, &clip.end, &clip.speed) == 3 && clip.end > clip.start && clip.speed > 0.0f;
+            // (coop-detmath: the speed by atof, the exe's own: sscanf's %f is the C runtime's)
+            int past = 0;
+            if (std::sscanf(line + 4, "%d %d%n", &clip.start, &clip.end, &past) != 2) {
+                return false;
+            }
+            clip.speed = (float) std::atof(line + 4 + past);
+            return clip.end > clip.start && clip.speed > 0.0f;
         }
     }
     return false;

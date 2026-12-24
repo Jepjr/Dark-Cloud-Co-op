@@ -899,6 +899,78 @@ std::uintptr_t OsPage() {
     }();
     return page;
 }
+
+// GetWriteWatch as every reader here calls it. (DC_SNAPSHOT_TEST_WATCH_BLIND, a test's: it answers and names nothing, a watch that
+// does not work.)
+bool WatchNames(DWORD flags, void *from, std::size_t size, void **names, ULONG_PTR &got, DWORD &granularity) {
+    static const bool blind = TestEnv("DC_SNAPSHOT_TEST_WATCH_BLIND") != nullptr;
+    const bool        ok = GetWriteWatch(flags, from, size, names, &got, &granularity) == 0 && granularity != 0;
+    if (blind) {
+        got = 0;
+    }
+    return ok;
+}
+
+// coop-deck2: a page the watch does not name is taken as zero, unread, so a watch that misses a write sends a joiner a wrong game with
+// no word said. Windows' never does; under Proton (a Steam Deck) it is Wine's own. So it is tried once, on a block of its own and as the
+// arenas use it: written from the start, read and reset in one call, decommitted and committed again (ArenaMemoryZero), and filled by
+// a file read (the system writes it, not this program). Every page written must be named (more may be). Else the watch counts as one
+// that cannot say, and every page is compared. DC_SNAPSHOT_MUTATE=watch_untried (twin): believed, as before.
+bool WatchTried() {
+    const std::size_t page = OsPage(), pages = 16;
+    auto             *block = static_cast<unsigned char *>(VirtualAlloc(nullptr, page * pages, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE));
+    if (block == nullptr) {
+        return false;
+    }
+    const auto named = [&](std::size_t want, DWORD flags) {
+        void     *names[pages];
+        ULONG_PTR got = pages;
+        DWORD     granularity = 0;
+        if (!WatchNames(flags, block, page * pages, names, got, granularity)) {
+            return false;
+        }
+        for (ULONG_PTR k = 0; k < got; k++) {
+            const auto *at = static_cast<unsigned char *>(names[k]);
+            if (at <= block + want * page && block + want * page < at + granularity) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto write = [&](std::size_t at) { *(volatile unsigned char *) (block + at * page + 8) = 1; };
+
+    write(1);
+    bool good = named(1, WRITE_WATCH_FLAG_RESET);
+    write(1); // (the same page again after a reset, and another)
+    write(5);
+    good = named(1, 0) && named(5, 0) && good;
+    good = VirtualFree(block, page * pages, MEM_DECOMMIT) && VirtualAlloc(block, page * pages, MEM_COMMIT, PAGE_READWRITE) == block &&
+           ResetWriteWatch(block, page * pages) == 0 && good;
+    if (good) { // (not committed again: no page to write)
+        write(7);
+        good = named(7, 0);
+        wchar_t exe[1024];
+        const DWORD n = GetModuleFileNameW(nullptr, exe, 1024);
+        HANDLE file = n > 0 && n < 1024 ? CreateFileW(exe, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr) : INVALID_HANDLE_VALUE;
+        DWORD  read = 0;
+        good = file != INVALID_HANDLE_VALUE && ReadFile(file, block + 9 * page, 64, &read, nullptr) && read == 64 && named(9, 0) && good;
+        if (file != INVALID_HANDLE_VALUE) {
+            CloseHandle(file);
+        }
+    }
+    VirtualFree(block, 0, MEM_RELEASE);
+    return good;
+}
+
+bool WatchTrusted() {
+    static const bool good = [] {
+        const bool tried = WatchTried();
+        std::fprintf(stderr, "snapshot: the system's list of written pages %s\n",
+                     tried ? "named every page written" : "missed a page written: not used, every page is compared");
+        return tried || Mutated("watch_untried");
+    }();
+    return good;
+}
 #endif
 
 // jointake: the arena blocks are mapped write-watched (recipe K008). Reset: the watch of the OS pages under [start, start + size)
@@ -911,7 +983,7 @@ bool ArenaWatch(const unsigned char *start_at, std::size_t size, unsigned char *
     const std::uintptr_t from = start & ~(os_page - 1);
     const std::uintptr_t to = (start + size + os_page - 1) & ~(os_page - 1);
 
-    if (to <= from) {
+    if (to <= from || !WatchTrusted()) {
         return false;
     }
     if (reset) {
@@ -922,7 +994,7 @@ bool ArenaWatch(const unsigned char *start_at, std::size_t size, unsigned char *
     DWORD                            granularity = 0;
 
     named.resize(got);
-    if (GetWriteWatch(0, reinterpret_cast<void *>(from), to - from, named.data(), &got, &granularity) != 0 || granularity == 0) {
+    if (!WatchNames(0, reinterpret_cast<void *>(from), to - from, named.data(), got, granularity)) {
         return false;
     }
     std::memset(written, 0, count);
@@ -1053,9 +1125,8 @@ const std::vector<unsigned char> &TouchSync(const unsigned char *start, std::siz
     ULONG_PTR                        got = (to - from) / os_page;
     DWORD                            granularity = 0;
     names.resize(got);
-    if (stamp != 0 && to > from &&
-        GetWriteWatch(reset ? WRITE_WATCH_FLAG_RESET : 0, reinterpret_cast<void *>(from), to - from, names.data(), &got, &granularity) == 0 &&
-        granularity != 0) {
+    if (stamp != 0 && to > from && WatchTrusted() &&
+        WatchNames(reset ? WRITE_WATCH_FLAG_RESET : 0, reinterpret_cast<void *>(from), to - from, names.data(), got, granularity)) {
         const auto base = reinterpret_cast<std::uintptr_t>(start);
         for (ULONG_PTR k = 0; k < got; k++) {
             const auto at = reinterpret_cast<std::uintptr_t>(names[k]);

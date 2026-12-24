@@ -2,6 +2,7 @@
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_members.hpp" // ShownMember
 #include "coop/coop_state.hpp"
+#include "coop/detmath.hpp"
 #include "platform/glyphs.hpp" // coop-padart: the style the art takes (logged)
 
 std::chrono::steady_clock::time_point g_wait_began{}; // this tick's wait for the other copies' pads (NetplayTick), for StarWaitStep

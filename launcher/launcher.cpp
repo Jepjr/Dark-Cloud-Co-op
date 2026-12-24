@@ -406,7 +406,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         {L"DC_NETPLAY_PORT", L"47200"},
     };
     for (auto &s : settings) {
-        SetEnvironmentVariableW(s[0], s[1]);
+        // (coop-deck2: a pad setting that is there already stays, so Steam's Launch Options can turn raw HID off where a pad does not
+        // work that way, as on a Steam Deck. Twin: pads_forced.)
+        if (wcsncmp(s[0], L"SDL_", 4) != 0 || GetEnvironmentVariableW(s[0], nullptr, 0) == 0 || Mutated(L"pads_forced")) {
+            SetEnvironmentVariableW(s[0], s[1]);
+        }
     }
 
     // The game's output goes to save\log.txt (or nowhere when it is off), and its console (the game is a console program)
