@@ -652,6 +652,18 @@ bool LinkSend(PeerIx px, const void *data, std::size_t size) {
         const auto   now = std::chrono::steady_clock::now();
 
         std::memcpy(&hello, data, sizeof hello);
+        // coop-threefaults test hook (DC_NETPLAY_TEST_START_HELLO_LOST=P, the host): his link's Hellos to player P are lost till he has played tick 0,
+        // as when his start set overtakes them
+        if (static const int lost = TestSeatOf(TestEnvInt("DC_NETPLAY_TEST_START_HELLO_LOST", 0));
+            lost > 0 && g_link.player.host() && g_link.up && g_link.tick == 0 && hello.link_source != 0 && (int) LinkPeer(px).peer_hello.player == lost) {
+            COOP_LOCAL_FN(test) static bool said = false;
+
+            if (!said) {
+                said = true;
+                std::fprintf(stderr, "netplay: test: the link's Hellos to player %d are lost (input delay %d)\n", lost, hello.delay);
+            }
+            return true;
+        }
         hello.hello_ms = (std::uint32_t) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_link.epoch).count() + 1;
         hello.echo_ms = LinkPeer(px).hello_heard_ms;
         hello.echo_hold_ms = hello.echo_ms == 0 ? 0 : (std::uint16_t) std::min<long long>(

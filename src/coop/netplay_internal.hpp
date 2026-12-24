@@ -488,6 +488,9 @@ struct Packet {
     // 0 after. Fixed for the link, it rides the host's first frames, so a copy takes it before it plays tick 0 (it cannot play tick 0
     // without them): player 2 linked before the others at the start, and a star joiner, learn every copy of the start. Joiners say 0.
     std::uint8_t  link_copies;
+    // coop-threefaults: the host's, beside that set: the input delay the link starts from (begun_delay), which every copy begins its own pads at.
+    // Said by the Hellos alone, five copies sent at once, a start set sent again every 5 ms could overtake them all. 0: none said.
+    std::uint8_t  start_delay;
     // coop-six wave 3 (T11): the host's, to each joiner: the slowest round trip (ms) of the OTHER joiners in the lockstep, the leg
     // a joiner's pads take on from the host (0: none, a two-player link). The joiner's input delay covers its own and this.
     std::uint16_t relay_rtt_ms;
@@ -1079,6 +1082,7 @@ struct Link {
     // It plays no tick 0 before it: the ticks below the input delay need no other copy's pads, so player 2, linked before the host's
     // BeginStar took player 3, played tick 0 on {host, itself} (the gate of 111a5764e: OUT OF SYNC at 60 on every three-copy start).
     bool                       start_heard = false;
+    int                        start_delay = 0; // coop-threefaults: (a joiner) the start set's input delay (Packet::start_delay), 0 none heard
 
     // Input delay: the session's first (inputs before it are released pads on both copies), the
     // least it may shrink to, whether it adapts to the round trip, the newest frame this copy has

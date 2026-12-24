@@ -1371,6 +1371,7 @@ bool Begin(PeerIx px, const NetplayHello &mine, bool lone = false) {
     // takes the host's word from its tick packets)
     MembersBegin(g_link.meet_copies != 0 ? g_link.meet_copies : (std::uint8_t) (CopyBit(g_link.player.get()) | (lone ? 0 : CopyBit(peer_player))));
     g_link.catch_copies = 0; // (R1 step 7: a catch-up on this link keeps this set for its J)
+    g_link.start_delay = 0; // coop-threefaults
     g_link.start_heard = lone; // (R1 step 3: the host's start set to hear before tick 0, NetplayTick)
     // (coop-stayer36c, part B's group re-forming: the host linking another player than its last pair partner (that one apart elsewhere, the
     // link given to the player in its zone, coop-stayer36b2): the last partner is a player apart from the new group, taken back by StarBack once

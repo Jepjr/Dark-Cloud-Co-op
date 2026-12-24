@@ -524,6 +524,7 @@ bool TickFits(const Packet &packet) {
     }
     read.fits(newest < 0 || packet.send_tick == kNone || newest - (std::int64_t) packet.send_tick <= kRing, "newest pad's tick", newest);
     read.index(packet.link_copies, 1u << coop::kMaxPlayers, "copies");
+    read.fits(packet.start_delay <= kRing / 2, "start's input delay", packet.start_delay); // coop-threefaults
     for (const std::int8_t trip : packet.trip) {
         read.within(trip, 0, kSlackNone, "trip");
     }
@@ -1020,6 +1021,7 @@ void Send(const CatchRef &cx, PeerIx px, std::int64_t newest, Packet *kept) {
     // (R1 step 3: no word on the lockstep's copies or each player's first own tick in a tick packet: both are the schedule's, changed by
     // the source's command kCmdMembers on its tick or by the step itself, the same on every copy and in a joiner's replay)
     packet.link_copies = g_link.player.host() && MembersSince() == 0 ? MembersNow() : 0;
+    packet.start_delay = packet.link_copies != 0 ? (std::uint8_t) std::clamp(g_link.begun_delay, 0, 255) : 0; // coop-threefaults
     if (!g_link.player.host() && NetplayPairStar()) {
         packet.link_copies = MembersNowAndNext(); // (coop-zonegroups: whom its lockstep plays, for the host's relay and his groups)
     }
@@ -1499,10 +1501,17 @@ bool StartSetWait(PeerIx px) {
     }
     // coop-v04-firsttick: the delay of the Hello the leader linked with (sent before its start set and with it), which this copy may have begun before:
     // a link starts from one delay on every copy (each one's first own pads are the delay's frame). DC_NETPLAY_MUTATE=start_trip_unknown (twin): as before.
-    if (g_link.tick == 0 && LinkPeer(px).peer_hello.link_source != 0 && LinkPeer(px).peer_hello.delay != g_link.delay && LinkPeer(px).peer_hello.delay > 0 &&
-        !NetplayMutated("start_trip_unknown")) {
-        std::fprintf(stderr, "netplay: input delay %d ticks, the host's link Hello's (was %d) before tick 0\n", LinkPeer(px).peer_hello.delay, g_link.delay);
-        g_link.delay = g_link.begun_delay = g_link.first_delay = g_link.script_delay = LinkPeer(px).peer_hello.delay;
+    // coop-threefaults (a 150 ms star with 60 ms of jitter: all three stood for 2 minutes, then dropped): the Hellos with a star's raised delay could
+    // come after the start set, or never, and tick 0 was played at the delay of an older Hello: this copy then waited for pads of the host's he never
+    // had, and he for its. The start set says the delay itself, so none is heard without the other; the Hello's only where no set came
+    // (the first wait over). DC_NETPLAY_MUTATE=start_delay_by_hello (twin): the Hello's alone, as before.
+    const NetplayHello &said = LinkPeer(px).peer_hello;
+    const bool          by_set = g_link.start_delay > 0 && !NetplayMutated("start_delay_by_hello");
+    const int           delay = by_set ? g_link.start_delay : said.link_source != 0 ? said.delay : 0;
+
+    if (g_link.tick == 0 && delay > 0 && delay != g_link.delay && !NetplayMutated("start_trip_unknown")) {
+        std::fprintf(stderr, "netplay: input delay %d ticks, the host's %s (was %d) before tick 0\n", delay, by_set ? "start set's" : "link Hello's", g_link.delay);
+        g_link.delay = g_link.begun_delay = g_link.first_delay = g_link.script_delay = delay;
         g_link.newest = g_link.delay - 1;
     }
     return true;
@@ -1560,6 +1569,9 @@ void ReceiveTick(const CatchRef &cx, PeerIx px, const Packet &packet) {
     const bool hostless_member = g_link.player.host() && (g_link.hostless & CopyBit(coop::PlayerFromWire((int) packet.player))) != 0; // (H5: its pads kept, no compare)
     if (!g_link.player.host()) {
         g_link.start_heard = true; // (the host's packet: its start set heard, NetplayTick's tick 0 may play)
+        if (packet.link_copies != 0 && packet.start_delay != 0 && g_link.tick == 0) {
+            g_link.start_delay = packet.start_delay; // coop-threefaults (StartSetWait takes it)
+        }
         // (R1 step 3: the link's start set, before this copy plays tick 0, a copy linked at the start alone: a catch-up's set is its recording's)
         if (packet.link_copies != 0 && g_link.tick == 0 && !cx.c.active && MembersSince() == 0 && MembersNow() != packet.link_copies) {
             std::fprintf(stderr, "netplay: star: the copies are %02x from tick 0 (the link's start set, was %02x): the host's, before tick 0\n", (unsigned) packet.link_copies,
