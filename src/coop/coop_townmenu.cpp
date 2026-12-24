@@ -123,6 +123,10 @@ constexpr int kMenuPlayer = 2;
 
 int  g_p1_menu = -1; // the menu the walk opened last (ED_MENU_*), for "his battle menu"
 COOP_SHARED(g_p1_menu);
+// coop-soakdesync: the battle menu or shop now open in retail's own mode for the game's player (ED_MENU_*, -1 none), noted as it opens, on every
+// copy that steps the opening (RetailMenuLeavesLockstep). Not g_p1_menu: that is the last one opened, kept after its close, and none after a merge's session reset.
+int  g_retail_open = -1;
+COOP_SHARED(g_retail_open);
 int  g_p1_ticks = 0;  // ticks his battle menu has been open (its step's count)
 COOP_SHARED(g_p1_ticks);
 bool g_drawing_hers = false;
@@ -1247,6 +1251,7 @@ bool CoopTownP1MenuOpensLocal(int menu_no) {
                         menu_no, (long long) NetplayLinkTick(), Linked() ? 1 : 0, Allowed(coop::kHost) ? 1 : 0, HisLocalOn() ? 1 : 0, PlayerInMenu(1) ? 1 : 0,
                         PlayerInMenu(2) ? 1 : 0, EdCheckItemOver() != 0 ? 1 : 0, EdInteriorFlag != 0 ? 1 : 0);
         }
+        g_retail_open = menu_no == ED_MENU_BATTLE || IsShop(menu_no) ? menu_no : -1;
         return false;
     }
     g_his.kind = menu_no;
@@ -1379,6 +1384,7 @@ bool CoopTownMenuCarries() {
 
 // The town (or the room) back in its walk under the menu, as retail's close leaves it.
 static void RetailMenuLeave() {
+    g_retail_open = -1;
     EdExitMenu();
     if (EdInteriorFlag == 0) {
         ::GameMode = ED_MODE_WALK;
@@ -1409,6 +1415,38 @@ void CoopTownMenuPark(int player) {
     RetailMenuLeave();
 }
 
+// Retail's menu, open, as player's local one: its globals, pad and work memory in place as that player's engine where it runs (here), the bits set and
+// the town back in its walk on each copy that calls it.
+static void RetailMenuGoesLocal(int player, int kind, bool here) {
+    OwnFor scope(player >= 2 ? player : g_own_player); // (coop-foldtalks: its own record, players 2-6 alike)
+
+    if (here) {
+        Own &engine = player == 1 ? g_his : g_own;
+
+        engine.kind = kind; // (coop-stage4 r6: the battle menu or a shop)
+        engine.pad = GamePad;
+        NetplayMenuPad(coop::PlayerFromWire(player), engine.before);
+        engine.alloc = EdMenuBuffer;
+        MenuStateSave(engine.state);
+        engine.on = true;
+        engine.map = MapNo;
+        engine.ticks = 0;
+        engine.page = MenuSelect[1];
+        engine.local_engine = true; // (R3 S6b: his too, his record's, as RunsLocalHere reads every player's)
+    }
+    if (player == 1) {
+        g_his_bit_ticks = 0;
+        g_his_close_code = 0;
+        g_his_jump = -1;
+        g_his_room_out = false;
+    } else {
+        g_bit_ticks = 0;
+        g_close_jump = -1;
+    }
+    ActorMenuOpenHere(player, kActorMenuTown | kActorMenuLocal);
+    RetailMenuLeave();
+}
+
 void CoopTownMenuRetailToLocal(int player) {
     if (!CoopTownMenuCarries() || player < 1 || player > PlayersCarried()) {
         return;
@@ -1418,34 +1456,52 @@ void CoopTownMenuRetailToLocal(int player) {
         return;
     }
 
-    OwnFor scope(player >= 2 ? player : g_own_player); // (coop-foldtalks: its own record, players 2-6 alike)
-    Own   &engine = player == 1 ? g_his : g_own;
+    const int page = MenuSelect[1];
 
-    engine.kind = g_p1_menu; // (coop-stage4 r6: the battle menu or a shop)
-    engine.pad = GamePad;
-    NetplayMenuPad(coop::PlayerFromWire(player), engine.before);
-    engine.alloc = EdMenuBuffer;
-    MenuStateSave(engine.state);
-    engine.on = true;
-    engine.map = MapNo;
-    engine.ticks = 0;
-    engine.page = MenuSelect[1];
-    engine.local_engine = true; // (R3 S6b: his too, his record's, as RunsLocalHere reads every player's)
-    if (player == 1) {
-        g_his_bit_ticks = 0;
-        g_his_close_code = 0;
-        g_his_jump = -1;
-        g_his_room_out = false;
-    } else {
-        g_local_engine = true;
-        g_bit_ticks = 0;
-        g_close_jump = -1;
-    }
+    RetailMenuGoesLocal(player, g_p1_menu, true);
     g_carried = true;
-    ActorMenuOpenHere(player, kActorMenuTown | kActorMenuLocal);
-    RetailMenuLeave();
-    std::printf("coop-townmenu: player %d's menu goes on as a local menu through the merge, page %d, page state %d (read done %d)\n", player, engine.page, (int) BattleMenuFlag,
+    std::printf("coop-townmenu: player %d's menu goes on as a local menu through the merge, page %d, page state %d (read done %d)\n", player, page, (int) BattleMenuFlag,
                 BtlMenuReadEndFlag != 0 ? 1 : 0);
+}
+
+// coop-soakdesync (soak seed 20261223016: OUT OF SYNC at 1140 on the save's bag): player 1 opened his town menu while player 2's copy was catching
+// up, after the state set's take. Nobody was linked with him yet, so it opened as retail's mode, on his copy and in her replay; the take's
+// step above was past, so it went on into the lockstep and both copies stepped one retail menu from his pad. That menu also reads what is each
+// copy's own: the save's menu cursor (coop-menucursor), written on her copy as she left her own Items page. His Items page then opened on another
+// cell on her copy, and his next Cross changed the bag on his copy alone. (A floor's has FullMenuFullToLocal at the lockstep's start.)
+// So the rule is the state, not one way into it: on a tick two or more copies play together in the town, no battle menu or shop stays in retail's
+// mode. It goes on as its player's local menu, on every copy on that tick: the engine on its player's copy, the town back in its walk and the bits set
+// on all of them. Everything read here is alike on every copy. While retail still opens it (four ticks, then the ring: no page opened yet) it
+// waits; and a merge's own ticks pass first (its session reset would end the engine).
+// DC_COOP_MUTATE=town_menu_stays_retail (twin): it stays retail's mode on every copy, as before.
+static void RetailMenuLeavesLockstep() {
+    const bool open = EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU_INIT || ::GameMode == ED_MODE_MENU : CoopTownIndoorP1Menu();
+
+    if (!open) {
+        g_retail_open = -1;
+        return;
+    }
+    if (g_retail_open < 0 || !HisLocalOn() || !MenusOn() || !Linked() || CoopWorldsPairApart() || Mutated("retailmenu_lockstep") ||
+        Mutated("town_menu_stays_retail")) {
+        return;
+    }
+    const int player = CoopTownSwapDeferred() ? CoopTownSwapDeferPlayer() : kHisPlayer; // (an event of a player 2-6 a merge carried: its menu)
+    int       copies = 0;
+    bool      here = false;
+
+    for (const coop::PlayerNum who : coop::Players()) {
+        copies += NetplayCopyPlays(who) ? 1 : 0;
+        // localtaint: the engine is each copy's own, on its player's copy alone; what every copy writes (the bits, the counts, the town's mode) does not read it
+        here = here || (who.slot() == PlayerSlot(player) && coop::LinkPlayer() == who);
+    }
+    if (copies < 2 || (EdInteriorFlag == 0 ? ::GameMode != ED_MODE_MENU : CoopTownIndoorMode() != 7)) { // ED_IN_MODE_MENU
+        return;
+    }
+    const int kind = g_retail_open;
+
+    RetailMenuGoesLocal(player, kind, here);
+    std::printf("coop-townmenu: player %d's retail menu %d goes on as a local menu at link tick %lld (%s, indoors %d)\n", player, kind,
+                (long long) NetplayLinkTick(), here ? "its engine on this copy" : "on their own copy", EdInteriorFlag != 0 ? 1 : 0);
 }
 
 // coop-soakfix5 (the soak's apart seed 1269, copy A's crash 0xC0000005 in DrawPersonalBoard under CoopTownP1MenuDraw at link tick
@@ -1924,6 +1980,7 @@ void CoopTownMenusTick() {
         g_carried = false;
     }
     TestRetailMenu();
+    RetailMenuLeavesLockstep(); // coop-soakdesync (before the swap due: her menu goes local first, as at a take)
     CoopTownSwapDeferTick(); // coop-stage4 4e part 2
     ReopenParked();
     coop::MoreBagsMadeForPlaying(); // (B seat runs, G3: every playing seat's bag made on every copy, before a local menu's scope)
