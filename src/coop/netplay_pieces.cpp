@@ -105,6 +105,24 @@ void NextCatchPieces(const CatchRef &cx, PeerIx px) {
     cx.c.out_held_at = {};
 }
 
+// coop-joinpieces (random play on a slow, uneven link: player 1 out of a house a second time never got back to players 2 and 3, and nothing said so):
+// each join numbers its blobs from 1, and a player served over a link that stays up still holds the last join's record till the word that a new
+// one begins. A piece that came before that word was read as the last join's, sent again, and acknowledged as held: the sender never sent it
+// again, and took it for an answer, so it did not repeat the word either: lost, not only late, the word never came. So a piece and its
+// acknowledgement name their join: the sender's number and a count of its joins, begun from the link's session. One of another join is not acknowledged,
+// and an acknowledgement of another join counts for nothing. DC_NETPLAY_MUTATE=join_unmarked (twin): every join alike, as before.
+std::uint16_t g_join_count = 0;
+COOP_LOCAL(g_join_count, "this copy's link: the joins it has served (transport)");
+
+std::uint16_t JoinMark(const CatchRef &cx) {
+    if (cx.c.out_mark == 0 && !NetplayMutated("join_unmarked")) {
+        g_join_count = (std::uint16_t) (g_join_count == 0 ? g_link.session | 1u : g_join_count + 1u);
+        g_join_count = g_join_count == 0 ? 1 : g_join_count; // (0 is "not begun": past the last number it goes on at 1)
+        cx.c.out_mark = (std::uint16_t) ((g_link.player.get().slot() + 1u) << 11 | (g_join_count & 0x7FFu));
+    }
+    return cx.c.out_mark;
+}
+
 // coop-resendrtt: the blob in hand, not all held, goes into the flight as the next is made (CatchOutRoom said there is room for it).
 void OutToFlight(const CatchRef &cx) {
     if (cx.c.out.empty() || cx.c.out_id == 0 || !cx.c.out_pieces.pipelined) {
@@ -1050,7 +1068,7 @@ void CatchSend(const CatchRef &cx, PeerIx px) {
     FlightSend(cx, px);
     if (!cx.c.out.empty() && !OutHeldInHand(cx, px)) {
         // (coop-resendrtt: its pieces said to come ahead of a blob still unheld: a taker with no place for them drops them unacknowledged)
-        cx.c.out_pieces.part = cx.c.flight.empty() ? 0 : kPieceAhead;
+        cx.c.out_pieces.part = (std::uint16_t) (JoinMark(cx) | (cx.c.flight.empty() ? 0 : kPieceAhead));
         SendPieces(px, cx.c.out_pieces, cx.c.out, cx.c.out_held, kCatchBit | cx.c.out_id);
     }
 }
@@ -1415,6 +1433,7 @@ void CatchAckNow(const CatchRef &cx, PeerIx px, std::uint32_t id, bool all) {
     ack.player = (std::uint32_t) g_link.player.n();
     ack.session = g_link.session;
     ack.tick = kCatchBit | id;
+    ack.part = cx.c.in_mark;
 
     if (all) {
         std::memset(ack.held, 0xFF, sizeof ack.held);
@@ -1573,11 +1592,52 @@ bool PieceFits(const Chunk &chunk, const char *what) {
 } // namespace netplay_internal
 namespace {
 
+// coop-joinpieces: a piece of a join this copy has not begun (the word is on its way, and the piece comes again after it) or of one that is over:
+// not acknowledged. Said once a join.
+bool PieceOfAnotherJoin(const CatchRef &cx, const Chunk &chunk) {
+    const std::uint16_t mark = chunk.part & kJoinMark;
+
+    // (past_mark: the last join's late pieces must not begin the next one: its sender's count says which came first. That sender's alone: the same
+    // player with their game started again, their session another, counts from anywhere, and a good join of theirs was refused for good)
+    const bool begins = !cx.c.active && cx.c.in_done == 0;
+    const bool over = cx.c.past_mark != 0 && (chunk.session == cx.c.past_session || NetplayMutated("join_any_session")) && mark >> 11 == cx.c.past_mark >> 11 && ((cx.c.past_mark - mark) & 0x7FF) < 0x400;
+
+    if (begins ? !over : mark == cx.c.in_mark) {
+        return false;
+    }
+    if (COOP_LOCAL_FN(log) static std::uint16_t said = 0; said != mark) {
+        said = mark;
+        std::fprintf(stderr, "catchup: blob %u is of a join this copy has not begun or has over (%04x, its own %04x): its pieces are not acknowledged [t %lld]\n",
+                     chunk.tick & ~kCatchBit, (unsigned) mark, (unsigned) cx.c.in_mark, LogMs());
+    }
+    return true;
+}
+
+// coop-joinpieces: the sender of the join this copy is in counts a newer one already: it gave the old one up and serves this copy anew, and as the copy it
+// takes from is the same no word of it cleared the old one (CatchDead: another sender's). By reading: every piece was refused as another join's, for good.
+static void CatchServedAnew(const CatchRef &cx, const Chunk &chunk) {
+    const std::uint16_t mark = chunk.part & kJoinMark, ahead = (mark - cx.c.in_mark) & 0x7FF;
+
+    if (!cx.c.active || cx.c.in_mark == 0 || chunk.session != cx.c.in_session || mark >> 11 != cx.c.in_mark >> 11 || ahead == 0 || ahead >= 0x400) {
+        return;
+    }
+    std::fprintf(stderr, "catchup: the join this copy was in (%04x) is over, untold: its sender serves it a newer one now (%04x)\n", (unsigned) cx.c.in_mark, (unsigned) mark);
+    cx.so = Solo{};
+    CatchTakeFresh(cx, true);
+    g_join_hold = JoinHold{};
+}
+
 void CatchReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
     std::uint32_t id = chunk.tick & ~kCatchBit;
 
+    CatchServedAnew(cx, chunk);
+    if (PieceOfAnotherJoin(cx, chunk)) {
+        return;
+    }
     if (!cx.c.active && cx.c.in_done == 0) {
         cx.c = Catch{};
+        cx.c.in_mark = chunk.part & kJoinMark;
+        cx.c.in_session = chunk.session;
         cx.c.active = true;
         cx.c.heard = std::chrono::steady_clock::now();
         cx.c.began = cx.c.heard;
@@ -1712,10 +1772,77 @@ namespace netplay_internal {
 // A link's Begin cleared it, but player 1 taking his host-less group's state (H5) does so on the link he kept up, so his second join's
 // pieces read as the first's: never landed, never caught up, its leader sending him 2-tick blobs for good and his ticks waiting on each.
 // Every catch-up taken now starts here, on whichever path. DC_NETPLAY_MUTATE=hostless_catch_kept (twin): the H5 path keeps the last.
-void CatchTakeFresh(const CatchRef &cx) {
+void CatchTakeFresh(const CatchRef &cx, bool link_kept) {
+    const std::uint16_t past = !link_kept ? 0 : cx.c.in_mark != 0 ? cx.c.in_mark : cx.c.past_mark; // coop-joinpieces
+    const std::uint32_t past_session = !link_kept ? 0 : cx.c.in_mark != 0 ? cx.c.in_session : cx.c.past_session;
+
     cx.c = Catch{};
+    cx.c.past_mark = past;
+    cx.c.past_session = past_session;
+    // Test hook (DC_NETPLAY_TEST_PAST_SENDER=1): the last join reads as one an earlier process of its sender's served: counted ahead, another session.
+    if (static const bool earlier = TestEnvOn("DC_NETPLAY_TEST_PAST_SENDER"); earlier && past != 0) {
+        cx.c.past_mark = (std::uint16_t) ((past & ~0x7FFu) | ((past + 16u) & 0x7FFu));
+        cx.c.past_session ^= 1u;
+        std::fprintf(stderr, "catchup: test: the last join (%04x) reads as %04x of another session\n", (unsigned) past, (unsigned) cx.c.past_mark);
+    }
     cx.s = Snap{};
+    if (!NetplayMutated("join_unmarked")) {
+        g_ack_due.catchup = g_ack_due.catch_all = false; // (coop-joinpieces: one due is the last join's)
+    }
     TakeDropsOldSums();
+}
+
+// (Reached by reading, four players or more: player 3 leads a group and serves player 1's way back, leaves in the middle of it, and player 4 leads and
+// serves him next. Player 3 is not the link's own peer, so nothing closed his catch-up, and every piece of player 4's join was another join's: he
+// stayed alone for good. Its checkpoint goes too, or he would leave for the old one as the first new piece comes.)
+bool CatchDead(const CatchRef &cx, PeerIx px) {
+    if (!cx.c.active || cx.c.in_mark == 0 || cx.c.in_session == LinkPeer(px).peer_hello.session) {
+        return false;
+    }
+    std::fprintf(stderr, "catchup: the join this copy was in (%04x) is over, untold: another sender serves it one now\n", (unsigned) cx.c.in_mark);
+    cx.so = Solo{};
+    return true;
+}
+
+// coop-joinpieces (tests): see netplay_internal.hpp. The word waits here, or is dropped, once a run.
+static struct {
+    std::vector<unsigned char> word;
+    int                        peer = 0, pieces = 0;
+    bool                       over = false;
+} g_test_back_word;
+COOP_LOCAL(g_test_back_word, "a test hook's: the word that a join begins, held or lost");
+
+bool TestBackWordHolds(const CatchRef &cx, const unsigned char *hello, int size, int peer) {
+    static const char *const how = TestEnv("DC_NETPLAY_TEST_BACK_WORD");
+    const bool               late = how != nullptr && std::strcmp(how, "late") == 0;
+
+    if (how == nullptr || g_test_back_word.over || (g_test_back_word.word.empty() && cx.c.in_done == 0)) {
+        return false;
+    }
+    if (g_test_back_word.word.empty()) {
+        g_test_back_word.word.assign(hello, hello + size);
+        g_test_back_word.peer = peer;
+        std::fprintf(stderr, "netplay: test: the word that this copy's join begins is %s [link tick %lld]\n", late ? "late" : "lost", (long long) g_link.tick);
+    }
+    g_test_back_word.over = !late && g_test_back_word.pieces > 0;
+    if (g_test_back_word.over) {
+        std::fprintf(stderr, "netplay: test: the word is said again and heard, %d pieces came before it\n", g_test_back_word.pieces);
+    }
+    return !g_test_back_word.over;
+}
+
+static void TestBackWordPiece() {
+    if (g_test_back_word.word.empty() || g_test_back_word.over || ++g_test_back_word.pieces != 6 || std::strcmp(TestEnv("DC_NETPLAY_TEST_BACK_WORD"), "late") != 0) {
+        return;
+    }
+    RxItem item{g_test_back_word.word, false};
+
+    item.peer = g_test_back_word.peer;
+    g_test_back_word.over = true;
+    std::fprintf(stderr, "netplay: test: the word comes now, 6 pieces came before it\n");
+    std::lock_guard<std::mutex> hold(g_rx.lock);
+
+    g_rx.queue.push_back(std::move(item));
 }
 
 // The joiner: a piece of the host's state, kept and acknowledged. A piece of a resync already done
@@ -1728,10 +1855,11 @@ void ReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
     // coop-localfix2: a catch-up's pieces go to the copy that takes the state (player 1's for a stayer's merge); a
     // resync's to player 2 alone.
     if ((chunk.tick & kCatchBit) != 0) {
+        TestBackWordPiece();
         if (TakesState(cx)) {
             CatchReceiveChunk(cx, px, chunk);
             cx.c.piece_at = std::chrono::steady_clock::now(); // (after: its first piece starts g_catch afresh)
-        } else if ((chunk.tick & ~kCatchBit) != 0 && (chunk.tick & ~kCatchBit) <= cx.c.in_done) {
+        } else if ((chunk.tick & ~kCatchBit) != 0 && (chunk.tick & ~kCatchBit) <= cx.c.in_done && !PieceOfAnotherJoin(cx, chunk)) {
             CatchAck(cx, px, chunk.tick & ~kCatchBit, true); // (WS5: a blob this copy took, past its lockstep: its acknowledgement was lost; ReceiveAck)
         } else {
             std::fprintf(stderr, "catchup: a piece dropped: this copy does not take the state (player %d, source %d) [t %lld]\n", g_link.player.n(),
@@ -1796,6 +1924,10 @@ void ReceiveChunk(const CatchRef &cx, PeerIx px, const Chunk &chunk) {
 // source, and a copy past its lockstep acknowledges again a piece of a blob it took (one lost acknowledgement).
 void ReceiveAck(const CatchRef &cx, PeerIx px, const Ack &ack) {
     if ((ack.tick & kCatchBit) != 0) {
+        if (ack.part != cx.c.out_mark) {
+            return; // (coop-joinpieces: another join's)
+        }
+        cx.c.acked = true;
         const bool sent = !cx.c.out.empty();
 
         if (sent && (ack.tick & ~kCatchBit) == cx.c.out_id) {
@@ -1878,6 +2010,7 @@ void CatchReceiverAck(PeerIx px, std::uint32_t id, bool all) {
     ack.player = g_rx.player;
     ack.session = g_rx.session;
     ack.tick = kCatchBit | id;
+    ack.part = g_rx.mark;
     if (all) {
         std::memset(ack.held, 0xFF, sizeof ack.held);
     } else {
@@ -1899,6 +2032,7 @@ void RxWhole(std::uint32_t id, const Chunk &head, std::vector<unsigned char> &by
     item.tick = head.tick;
     item.total = head.total;
     item.count = head.count;
+    item.mark = head.part & kJoinMark;
     item.bytes.swap(bytes);
     g_rx.queue.push_back(std::move(item));
     g_rx.wholes++;
@@ -1922,6 +2056,12 @@ bool CatchReceiverTake(PeerIx px, const unsigned char *data, int got, bool &ack_
     }
     const std::uint32_t id = chunk.tick & ~kCatchBit;
 
+    if (g_rx.mark == 0) {
+        g_rx.mark = chunk.part & kJoinMark;
+    }
+    if ((chunk.part & kJoinMark) != g_rx.mark) {
+        return false; // (coop-joinpieces: another join's: the game thread's to judge)
+    }
     g_rx.piece_ms.store(NowMs(), std::memory_order_relaxed);
     if (id <= g_rx.done) {
         CatchReceiverAck(px, id, true);
@@ -2304,6 +2444,7 @@ void CatchReceiverTick(const CatchRef &cx, PeerIx px) {
         g_rx.peer = px;
         g_rx.id = cx.c.in_id;
         g_rx.done = cx.c.in_done;
+        g_rx.mark = cx.c.in_mark;
         g_rx.count = (std::uint32_t) ((cx.c.in.size() + kChunkBytes - 1) / kChunkBytes);
         std::memcpy(g_rx.held, cx.c.in_held, sizeof g_rx.held);
         g_rx.acks = g_rx.datagrams = g_rx.wholes = g_rx.pieces_out = g_rx.part_out = g_rx.parked = 0;
@@ -2316,6 +2457,7 @@ void CatchReceiverTick(const CatchRef &cx, PeerIx px) {
         g_rx.head.player = g_rx.peer_player;
         g_rx.head.session = g_rx.peer_session;
         g_rx.head.tick = kCatchBit | cx.c.in_id;
+        g_rx.head.part = cx.c.in_mark;
         g_rx.head.total = (std::uint32_t) cx.c.in.size();
         g_rx.head.count = (std::uint16_t) g_rx.count;
         {
@@ -2378,6 +2520,7 @@ void CatchReceiveWhole(const CatchRef &cx, PeerIx px, RxItem &item) {
     head.tick = item.tick;
     head.total = item.total;
     head.count = (std::uint16_t) item.count;
+    head.part = item.mark;
     g_catch_whole = &item.bytes;
     CatchReceiveChunk(cx, px, head);
     g_catch_whole = nullptr;

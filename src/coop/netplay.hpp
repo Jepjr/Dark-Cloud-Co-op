@@ -205,6 +205,7 @@ std::int32_t NetplayPlayerSteer(int player);
 // coop-six5 (M5): player p (3-6) has a copy of its own in the lockstep (a star copy), not a test seat played by copy 1 or 2.
 // This copy's own set: on the host taking its host-less group's state it is the host alone, so what every copy steps alike asks NetplayCopySteps.
 bool         NetplayCopyPlays(coop::MaybePlayer player);
+bool         NetplayOwnPadsCount(); // coop-menuyields: this copy plays in the lockstep at this tick and its own pads count there (past its landing)
 // pt4-sendlist: player is in this game wherever it plays (this lockstep, or apart in a group of its own), alike on every copy; not gone.
 bool         NetplayPlayerInGame(coop::MaybePlayer player);
 // coop-six5: player p reads one of the game's own pad ports (the PS2's two, R2), so its pad and steer come by port; the players past them

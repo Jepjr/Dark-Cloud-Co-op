@@ -2487,12 +2487,17 @@ void ReceivePass(const CatchRef &own, PeerIx px, std::chrono::steady_clock::time
                     continue;
                 }
                 if (g_link.source != LinkPeer(px).player.get()) {
+                    if (TestBackWordHolds(cx, buffer, got, g_rx_from_peer)) {
+                        continue;
+                    }
                     g_link.source = LinkPeer(px).player.get();
                     // pt4-dungeon-tps (DCO-623) / coop-pt4-serveend: the host back into its host-less group keeps its link, so its join is a
                     // catch-up of its own only by starting one here, as Begin does: the catch-up, the state set and the join's hold afresh.
                     // DC_NETPLAY_MUTATE=hostless_catch_kept (twin): kept, as before.
-                    if (!cx.c.active && !NetplayMutated("hostless_catch_kept")) {
-                        CatchTakeFresh(cx);
+                    const bool dead = CatchDead(cx, px);
+
+                    if ((!cx.c.active || dead) && !NetplayMutated("hostless_catch_kept")) {
+                        CatchTakeFresh(cx, true);
                         g_join_hold = JoinHold{};
                     }
                     g_link.arriving = mode == GAME_MODE_EDIT && !NetplayMutated("relay_arrival_shown"); // (coop-zonegroups: black to the lockstep, ArrivalHoldNow)
@@ -2515,8 +2520,8 @@ void ReceivePass(const CatchRef &own, PeerIx px, std::chrono::steady_clock::time
 
                 g_link.hostless = 0;
                 g_link.source = coop::kHost;
-                if (!cx.c.active) {
-                    CatchTakeFresh(cx);
+                if (!cx.c.active || CatchDead(cx, px)) {
+                    CatchTakeFresh(cx, true);
                     g_join_hold = JoinHold{};
                 }
                 std::fprintf(stderr, "netplay: star: the host (there first) serves this copy back into its lockstep: the host-less group (%02x) is "

@@ -40,6 +40,10 @@ bool CoopTownOwnMenuAlone(); // coop-menustays, G9: this copy's own player's tow
 // merge's link starts the sender's goes on as a local menu, the taker's parks and opens again once landed.
 bool CoopTownMenuCarries();
 void CoopTownMenuRetailToLocal(int player);
+// coop-menuyields: whether what keeps this copy's player from walking in a town or a room is a menu of their own that gives way to a landing (the
+// menu, a shop, the Georama, a pause), and its giving way: the menu and the Georama park and open again once landed, a shop and a pause close.
+bool CoopTownMenuYields();
+bool CoopTownMenuYield(); // (true: it has given way now)
 void CoopTownMenuPark(int player); // (coop-parkitem: what is on its cursor goes back into its player's bag first)
 void CoopTownMenuTestHoldStep(int player, bool weapon); // coop-parkitem's test hook: each tick; whether it holds; on the menu's ring
 bool CoopTownMenuTestHeld();

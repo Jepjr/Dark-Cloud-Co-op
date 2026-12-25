@@ -1946,6 +1946,41 @@ void CoopTownMenuPark(int player) {
     RetailMenuLeave();
 }
 
+// coop-menuyields (random play: player 1 opened a menu, the Georama or the pause as he came out of a house, and stayed apart from players 2 and 3 for
+// as long as it was open, his screen black for its first 8 s): a menu parked only as a link starts. His way back to a group that played on without
+// him keeps his link, and a menu can open after any link's start. So the rule is asked where it counts: his word that he is ready to come back,
+// and each landing of a player who comes back (CatchJoinTick). A pause over the fishing stays: his line is out.
+// DC_COOP_MUTATE=menu_holds_join (twin): he is not ready till the menu is closed, as before. =menu_holds_landing (twin): ready, but the join that
+// has begun lands only once it is closed.
+static bool PauseYields() {
+    return EdInteriorFlag == 0 ? ::GameMode == ED_MODE_RETURN_MENU_WALK && oldGameMode == ED_MODE_WALK : CoopTownIndoorMode() == 5; // ED_IN_MODE_PAUSE
+}
+
+bool CoopTownMenuYields() {
+    return mode == kTownMode && !Mutated("menu_holds_join") && (PauseYields() || CoopTownMenuCarries() || CoopGeoramaCarries());
+}
+
+bool CoopTownMenuYield() {
+    if (!CoopTownMenuYields() || Mutated("menu_holds_landing")) {
+        return false;
+    }
+    const int player = OwnNumber();
+
+    if (PauseYields()) {
+        std::printf("coop-townmenu: player %d's pause closes for the landing (indoors %d)\n", player, EdInteriorFlag != 0 ? 1 : 0);
+        PlayTimeCountFlag(1);
+        if (EdInteriorFlag == 0) {
+            ::GameMode = ED_MODE_WALK;
+        } else {
+            EdInMenuToWalk();
+        }
+        return true;
+    }
+    CoopTownMenuPark(player);
+    CoopGeoramaPark(player);
+    return true;
+}
+
 // Test hook (coop-parkitem: DC_WORLDS_TEST_MERGE_IN_MENU_P2=holditem / holdweapon, this copy apart with its menu open): once on the Items page, retail's
 // own pick-up puts the bag's first item (a Repair Powder where there is none) or a spare weapon (one like that in use where there is none) on the cursor.
 // Not the weapon in use: player 1's copy keeps that one while its slot there still names it. What is planted lies there 90 ticks first, so that player 1's

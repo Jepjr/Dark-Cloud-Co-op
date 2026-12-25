@@ -1283,13 +1283,10 @@ COOP_LOCAL(g_take_last_due, "this copy's own drawn frames, as g_frames_drawn");
 // group (StarJoinServeOne, in its join's scope). The place to land first, then the state set once a quiet frame comes, then those buttons.
 Served ServeArriver(const CatchRef &cx, PeerIx px, const NetplayHello &hello, std::int64_t tick) {
     const auto now = std::chrono::steady_clock::now();
-    bool       answered = LinkPeer(px).peer_ticking || cx.c.out_id > 1; // (a blob follows one it holds)
 
-    for (std::uint32_t word : cx.c.out_held) {
-        answered = answered || word != 0;
-    }
-    // (the Hellos that said the link may all be lost: again, twice a second)
-    if (!answered && now - cx.c.hello_at > std::chrono::milliseconds(500)) {
+    // (the Hellos that said the link may all be lost: again, twice a second, till a piece of this join is acknowledged. coop-joinpieces: not a tick of
+    // the other copy's, which plays on over a link that stays up, nor a second blob, which goes before the first is held)
+    if (!cx.c.acked && now - cx.c.hello_at > std::chrono::milliseconds(500)) {
         cx.c.hello_at = now;
         LinkSend(px, &hello, sizeof hello);
     }
@@ -1647,6 +1644,15 @@ bool CatchJoinTick(PeerIx px) {
         // reset").
         // Until the first part of the state set comes, this copy plays on where it is: the host may yet send the pads from
         // tick 0 instead (a scene under way on its side), and those replay from the checkpoint's load.
+        // coop-menuyields: a player who comes back lands with their menu open: it gives way as the state set is here. (A new player's first join waits
+        // for them instead: what they build in the wait goes to the host first, coop-joinbuilds.)
+        if (RootCatch().s.expected && RootCatch().s.in_total > 0 && (g_link.arriving || LinkPeer(px).peer_hello.start_mode == kStarBack) && InCheckpointPlace()) {
+            // (what they did in it, and what it held put back in the bag, goes to the group before the landing, as a wait that ends with their walk:
+            // CoopWorldsJoinWaitTaken below asks it by this clock, and lands on this tick when there is nothing untold)
+            if (CoopTownMenuYield()) {
+                RootCatch().c.walk_wait_said = std::chrono::steady_clock::now();
+            }
+        }
         const bool land_here = RootCatch().s.expected && InCheckpointZone(px);
 
         if (land_here && RootCatch().s.in_total == 0 && RootCatch().c.have_to <= 0) {

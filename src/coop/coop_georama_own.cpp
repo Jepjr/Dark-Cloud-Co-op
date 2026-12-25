@@ -2678,8 +2678,11 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
 // apart: hers as the stayer has no way into the set (it would be a state-set change), and an arriver's is overwritten by it. So it parks
 // as the link starts, as retail's Select leaves it, and opens again on its own Select once the copy has landed, from where the player
 // stands: every copy then steps it as any Georama of the linked town.
-static bool      g_parked = false;
-COOP_LOCAL(g_parked, "this copy's own Georama, parked across a merge until its player's Select");
+// (coop-menuyields: whose it is, 0 none, and only once that player's own pads count: player 1 back to a group that played on replays its ticks as
+// the player who served his join, linked and landed by every other mark, and the one Select went into that player's pad there and was lost.
+// DC_COOP_MUTATE=parked_press_early (twin): so, as before.)
+static int       g_parked = 0;
+COOP_LOCAL(g_parked, "whose own Georama this copy has parked across a merge until its player's Select, 0 none");
 static long long g_press_until = -1;
 COOP_LOCAL(g_press_until, "this copy's own Georama's reopening press window");
 
@@ -2706,15 +2709,17 @@ void CoopGeoramaPark(int player) {
     EditMenuStatus.parts = -1;
     GameMode = ED_MODE_WALK;
     EdInitVillagerOnOff(EdVillager, EdVillagerInfo, pEditGround);
-    g_parked = true;
+    g_parked = player;
 }
 
 bool CoopGeoramaParkedPress(int player) {
     const long long tick = NetplayLinkTick();
 
-    if (g_parked && NetplayLinkUp() && !CoopWorldsPairApart() && !NetplayNoLockstep() && mode == kTownMode && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK &&
+    const bool due = g_parked != 0 && (Mutated("parked_press_early") || (g_parked == player && NetplayOwnPadsCount()));
+
+    if (due && NetplayLinkUp() && !CoopWorldsPairApart() && !NetplayNoLockstep() && mode == kTownMode && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK &&
         coop::TownPartnerShown(nullptr, nullptr) && change_time_event == 0 && !coop::PlayerInMenu(player) && !CoopDayTransHoldsPlayer(player)) { // (coop-daytrans)
-        g_parked = false;
+        g_parked = 0;
         g_press_until = tick + 4;
         std::printf("coop-georama: player %d's parked Georama opens again by its Select at link tick %lld, landed\n", player, tick);
     }

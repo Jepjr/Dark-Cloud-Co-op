@@ -401,6 +401,8 @@ constexpr int kPieceWindowStart = 32;
 // DC_NETPLAY_MUTATE=blob_waits_held (twin): one blob at a time, its window as before.
 constexpr int           kWindowMost = 8 * kChunks;
 constexpr std::size_t   kFlightMost = 48;
+// coop-joinpieces: a catch-up piece's part word and its acknowledgement's: the join it is of (JoinMark). Each join numbers its blobs from 1.
+constexpr std::uint16_t kJoinMark = 0x3FFF;
 constexpr std::uint16_t kPieceAhead = 0x4000; // a catch-up piece's part word: sent while a blob before it was still unheld
 bool PipelinedTo(PeerIx px);
 bool OwnWindowLink(PeerIx px);
@@ -519,7 +521,7 @@ struct Chunk {
     std::uint32_t total;
     std::uint16_t index;
     std::uint16_t count;
-    std::uint16_t part; // coop-joinstuck: a resync's part (kResyncPartLast on its last), 0 otherwise
+    std::uint16_t part; // coop-joinstuck: a resync's part (kResyncPartLast on its last); a catch-up's: its join's mark (kJoinMark), kPieceAhead
     std::uint8_t  data[kChunkBytes];
 };
 
@@ -760,7 +762,7 @@ struct Ack {
     std::uint32_t player;
     std::uint32_t session;
     std::uint32_t tick;
-    std::uint32_t part; // coop-joinstuck: a resync's part the held bits are of (0 otherwise)
+    std::uint32_t part; // coop-joinstuck: a resync's part the held bits are of; a catch-up's: its join's mark (kJoinMark)
     std::uint32_t held[kChunks / 32];
 };
 
@@ -1501,6 +1503,8 @@ struct Catch {
     std::chrono::steady_clock::time_point edge_at{}; // coop-sendstop: when he first played her newest pads (kEdgeWordTicks)
     // The host: the blob in flight and the pieces the joiner holds, the pads sent so far, the joiner's last report.
     std::uint32_t                         out_id = 0;
+    bool                                  acked = false; // coop-joinpieces: a piece of this join was acknowledged: the other copy has the word of it
+    std::uint16_t                         out_mark = 0; // coop-joinpieces: this join's mark, on every piece of it (JoinMark)
     std::vector<unsigned char>            out;
     std::uint32_t                         out_held[kChunks / 32] = {};
     // coop-pagediff: when the blob in flight was all held (its "went in" time ends there, not when the next blob begins: the
@@ -1546,6 +1550,9 @@ struct Catch {
     // The joiner: the blob arriving, the last whole one (ids from 1), the pads held so far.
     std::uint32_t                         in_id = 0;
     std::uint32_t                         in_done = 0;
+    std::uint16_t                         in_mark = 0; // coop-joinpieces: the mark of the join these blobs are of (its first piece's)
+    std::uint16_t                         past_mark = 0; // ... and the last one's this copy took on this link: it is over
+    std::uint32_t                         in_session = 0, past_session = 0; // ... and the sessions their pieces named (a sender started again counts anew)
     std::vector<unsigned char>            in;
     std::vector<unsigned char>            in_whole;       // coop-joinstuck: a parted blob's parts so far (CatchTake)
     std::size_t                           in_whole_parts = 0;
@@ -1742,7 +1749,12 @@ void ZoneLeaveLog(int target, const char *cause, const char *site, bool no_load)
 bool SnapshotJoinOn(const CatchRef &cx, PeerIx px);
 // pt4-dungeon-tps: a catch-up this copy is about to take starts with nothing of the last one it took (its pieces, blobs, replay and
 // state set): a link's Begin and Close, and player 1 taking a host-less group's state on a link that stays up (CatchTakeFresh).
-void CatchTakeFresh(const CatchRef &cx);
+void CatchTakeFresh(const CatchRef &cx, bool link_kept = false);
+// coop-joinpieces (tests): DC_NETPLAY_TEST_BACK_WORD, player 1's copy, at his second or later way back to a group that played on without him:
+// late: the word that his join begins is heard only after six of the join's pieces; lost: it is not heard until a piece has come.
+// coop-joinpieces: the catch-up this copy is in is another sender's than px's, who serves it a join now: over, though nobody said so (cleared for the new one).
+bool CatchDead(const CatchRef &cx, PeerIx px);
+bool TestBackWordHolds(const CatchRef &cx, const unsigned char *hello, int size, int peer);
 bool StayerMergeOn(PeerIx px);
 } // namespace netplay_internal
 namespace dc::dialog {
@@ -2360,6 +2372,7 @@ struct RxItem {
     std::vector<unsigned char> bytes; // a datagram as read; or, whole, a blob's bytes (the thread's own, moved: no copy)
     bool                       whole = false;
     std::uint32_t              session = 0, tick = 0, total = 0, count = 0; // (whole: its pieces' head)
+    std::uint16_t              mark = 0; // (whole: its join's, kJoinMark)
     // coop-stayer36b (R2): the socket's peer it came from (NetSocketSenderPeer as the thread read it; -1 a sender it does not know): the
     // queue gave every datagram as peer 0's, so a third copy's Hellos during a catch-up (player 2's, while the host took player 3's state)
     // became peer 0's and its whole blobs were dropped on their session. DC_NETPLAY_MUTATE=rx_queue_peer_zero (twin): peer 0's, as before.
@@ -2377,6 +2390,7 @@ struct CatchReceiver {
     std::uint32_t peer_player = 0; // coop-foldlink: the link's peer, the pieces' sender (LinkPeerPlayer when the job is set)
     PeerIx        peer = PeerIx::Zero(); // coop-peerargs: that peer, the thread's acks' (was the game thread's scope as it sent)
     std::uint32_t id = 0, done = 0, count = 0;
+    std::uint16_t mark = 0; // coop-joinpieces: the join it takes the pieces of (0: the first piece says)
     std::uint32_t held[kChunks / 32] = {};
     std::uint32_t acks = 0, datagrams = 0;
     std::uint32_t link = 0; // g_links_up as it started (the stall hook's link)

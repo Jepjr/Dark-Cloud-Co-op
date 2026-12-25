@@ -378,6 +378,10 @@ bool NetplayCopyPlays(coop::MaybePlayer player) {
     return g_link.up && player.has() && (CopiesAt(g_link.tick) & CopyBit(player.get())) != 0;
 }
 
+bool NetplayOwnPadsCount() {
+    return NetplayCopyPlays(g_link.player) && g_link.tick >= g_link.live_from[g_link.player.get().slot()];
+}
+
 // pt4-sendlist (Jep's playtest 4 #9: player 1 apart from the joiners' group could send to player 2 alone, the joiners to everyone): player is
 // in this game wherever it plays, on every copy alike: its copy in this lockstep, or a player of this link (its own options' row, every copy's by
 // kCmdOwnOptions and the state set: it was its profile name, which a player without a profile never sends, so one apart had no party row and no

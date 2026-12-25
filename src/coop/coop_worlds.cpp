@@ -103,6 +103,7 @@
 #include "mainselect.hpp"
 #include "platform/config.hpp"
 #include "platform/input.hpp"
+#include "platform/input_script.hpp" // DC_WORLDS_TEST_BACK_IN_MENU: the script ends
 #include "userstatus.hpp"
 #include "runscript.hpp"
 #include "dataread.hpp"      // coop-doorgate: the rooms' scripts read at the table's scan
@@ -2020,18 +2021,20 @@ bool StarRowTake(int player, const Message &message) {
 }
 
 // The host linked: ready to take a player back (its group plays the zone on: not in a scene, an event or a menu of the town's own).
-bool StarHostReady() {
+// arrives (coop-menuyields): this copy is the one that comes back: a menu that gives way to its landing does not count.
+bool StarHostReady(bool arrives = false) {
     // coop-six6 (wave 4's door item: the mid-room join): inside a building the walk is the room's own mode (the town's GameMode stands at 12
     // there): a host walking in a room is ready too, so a player who followed its group in by the door joins it there. It read "busy" in
     // every room, and the player waited inside for good. DC_WORLDS_MUTATE=star_back_outdoors_only (twin): outdoors only, as before.
     const bool walks = EdInteriorFlag == 0 || Mutated("star_back_outdoors_only") ? ::GameMode == ED_MODE_WALK : CoopTownIndoorWalks();
+    const bool yields = arrives && CoopTownMenuYields();
     // coop-six6 (C3, the floor rejoin): on a floor, not while its opening or an entrance or arrival walk plays: a walk is each copy's own
     // memory of the record (not in the state set), so a player taken back in it had none and the copies parted (OUT OF SYNC 33 ticks after
     // its join, player 1's walk-in still playing on the group's copies). Its own entrance it played on its own copy as it arrived; it is
     // taken back as the floor's entrance is over. DC_WORLDS_MUTATE=star_back_in_walk (twin): during them, as before.
     const bool floor_quiet = mode != GAME_MODE_DUNGEON || Mutated("star_back_in_walk") || (coop::ArrivalWalkPlayer().none() && !coop::FloorIntro());
 
-    return !SceneHere() && !BusyHere() && (mode != GAME_MODE_EDIT || walks) && floor_quiet;
+    return !SceneHere() && !BusyHere() && (mode != GAME_MODE_EDIT || walks || yields) && floor_quiet;
 }
 
 // G11b (found by G11's 3-copy rows, 11-30): a member changed in one world while a player is apart from it was never told to that player's
@@ -2396,8 +2399,19 @@ void HostlessPresenceSend(std::chrono::steady_clock::time_point now) {
     const Zone here = Here();
     // (onepath H6: not ready to be taken while this copy was here first: the group is the arriver and comes back by its state, H6; its leader
     // serving this copy's join, H5, is for a group there first)
-    const bool ready = !g_state.leaving && StarHostReady() && !HostFirstGroupHere();
-    Message    message{kMagic, 1u, kPresence, ++g_state.seq, here.mode, here.map, here.floor, -1, -1, -1, 0u, ready ? 1u : 0u};
+    // Test hook (DC_WORLDS_TEST_BACK_IN_MENU=<button>, coop-menuyields): outdoors in town it is not ready before a menu of his is open (TestBackMenuPress
+    // opens it), so his join begins under it.
+    static const bool in_menu = TestEnv("DC_WORLDS_TEST_BACK_IN_MENU") != nullptr;
+    const bool        held = in_menu && mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && ::GameMode == ED_MODE_WALK;
+    const bool        ready = !held && !g_state.leaving && StarHostReady(true) && !HostFirstGroupHere();
+    COOP_LOCAL_FN(log) static int said = -1;
+
+    if (const int now_said = (ready ? 1 : 0) | (EdInteriorFlag != 0 ? 2 : 0) | (::GameMode == ED_MODE_WALK ? 4 : 0); said != now_said) {
+        said = now_said;
+        std::fprintf(stderr, "worlds: hostless: this copy (player 1, apart, %s) says it is %s [town mode %d]\n", EdInteriorFlag != 0 ? "indoors" : "outdoors",
+                     ready ? "ready to come back" : "not ready", (int) ::GameMode);
+    }
+    Message message{kMagic, 1u, kPresence, ++g_state.seq, here.mode, here.map, here.floor, -1, -1, -1, 0u, ready ? 1u : 0u};
 
     message.half = here.half;
     message.member = coop::Member(0);
@@ -15790,8 +15804,41 @@ static void QuestStageAtMerge() {
     }
 }
 
+// DC_WORLDS_TEST_BACK_IN_MENU=triangle / select / start (coop-menuyields): player 1, out of the building again and apart from the group, presses it 4 of
+// every 16 ticks till it opens something (a town still fading in takes no press), and no more after. The first pad is the hook's from then on: the
+// row's input script (its Cross took him in) ends there, or it would put its own pad back at each poll and no press would reach the game.
+static void TestBackMenuPress() {
+    static const char *const button = TestEnv("DC_WORLDS_TEST_BACK_IN_MENU");
+    COOP_LOCAL_FN(test) static bool was_in = false, opened = false;
+    COOP_LOCAL_FN(test) static int  ticks = 0;
+
+    if (button == nullptr || MyRole() != LinkRole::Host || !g_state.apart || mode != GAME_MODE_EDIT) {
+        return;
+    }
+    was_in = was_in || EdInteriorFlag != 0;
+    if (!was_in || EdInteriorFlag != 0) {
+        return;
+    }
+    if (InputScriptActive()) {
+        InputScriptInstall(InputScript{});
+        std::fprintf(stderr, "worlds: test: the input script ends, player 1's pad presses %s\n", button);
+    }
+    const bool walks = ::GameMode == ED_MODE_WALK;
+
+    opened = opened || ::GameMode == ED_MODE_MENU_INIT || ::GameMode == ED_MODE_MENU || ::GameMode == ED_MODE_RETURN_MENU_WALK || ApartBuilds();
+    InputPadState pad{};
+
+    pad.connected = true;
+    pad.left_x = pad.left_y = pad.right_x = pad.right_y = 0x80;
+    if (walks && !opened && ticks++ % 16 < 4) {
+        pad.buttons |= std::strcmp(button, "select") == 0 ? kInputSelect : std::strcmp(button, "start") == 0 ? kInputStart : kInputTriangle;
+    }
+    InputSetOverride(0, &pad);
+}
+
 static void TestApartPresses() {
     TestQuestApart(); // coop-pt1111e
+    TestBackMenuPress();
     TestApartDoor();
 
     static const char *p2_merge_menu = TestEnv("DC_WORLDS_TEST_MERGE_IN_MENU_P2");
