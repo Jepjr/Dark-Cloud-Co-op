@@ -368,6 +368,16 @@ if ($needData -and $dataPart.Length -gt 120) {
     Stop-Setup "The game data's folder would be $data ($($dataPart.Length - 5) characters; at most 115 fit under Windows' path limit with the disc's longest file name)." "Move $(if ($cloneChronicle) { 'this setup folder somewhere with a shorter path, e.g. C:\Dark Cloud Co-op setup' } else { 'your Chronicle folder somewhere with a shorter path, e.g. C:\Chronicle' }), and run it again."
 }
 
+# Letters that are not in the PC's code page (Cyrillic on an English Windows, say): the game and dcdata play and unpack there, but the
+# build's own tools were never proved in such a folder. Said before any download. (GetEncoding(0): the code page)
+function Test-PathFits([string]$Path) { $page = [Text.Encoding]::GetEncoding(0); return $page.GetString($page.GetBytes($Path)) -ceq $Path }
+$odd = @($chronicle, $Here | Where-Object { -not (Test-PathFits $_) })   # ($Here: the tools and downloads go there)
+if ($odd) {
+    $move = "Move or rename the folder, so that $(if ($odd[0] -eq $chronicle -and -not $cloneChronicle) { 'your Chronicle folder' } else { 'this setup' }) is in C:\Games, for example, and run the setup again. If the letters are in your Windows user name, the folder has to go outside your user folder."
+    Say "The path of this folder has letters Windows can't pass on here: $($odd[0]). The setup may stop while it builds the game. $move"
+    if (-not (Ask 'Go on anyway?' $false)) { Stop-Setup 'Stopped. Nothing was changed.' $move }
+}
+
 # 2. The disc image, only when Chronicle has no game data yet.
 $iso = $null
 if ($needData) {
@@ -502,7 +512,9 @@ Step '3/8 Tools' {
             Copy-Item -LiteralPath (Join-Path $dir 'x64\7za.exe') -Destination (Join-Path $dir '7z.exe')
             Copy-Item -LiteralPath (Join-Path $dir 'x64\7za.dll') -Destination (Join-Path $dir '7za.dll')
         } else {
-            Run (Join-Path $env:SystemRoot 'System32\tar.exe') @('-xf', $file, '-C', $dir) "the extraction of $($t.Name)" | Out-Null
+            # (relative paths: Windows' tar cannot open one with letters outside the PC's code page)
+            Push-Location -LiteralPath $dir
+            try { Run (Join-Path $env:SystemRoot 'System32\tar.exe') @('-xf', "..\..\downloads\$([IO.Path]::GetFileName($file))") "the extraction of $($t.Name)" | Out-Null } finally { Pop-Location }
         }
         if ($t.Name -eq 'python') {
             # The embeddable Python's ._pth file shuts out PYTHONPATH, which Kazarov's build scripts use: without it

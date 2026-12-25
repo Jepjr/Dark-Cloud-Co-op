@@ -96,8 +96,8 @@ std::uint64_t Hash(const unsigned char *data, std::size_t size) {
 
 std::string ExeSidePath(const char *extension) {
 #ifdef _WIN32
-    char        path[MAX_PATH];
-    DWORD       length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+    char        path[4 * MAX_PATH]; // (UTF-8: a letter takes up to three bytes)
+    DWORD       length = GetModuleFileNameA(nullptr, path, sizeof path);
     std::string out(path, length);
     std::size_t dot = out.rfind('.');
 

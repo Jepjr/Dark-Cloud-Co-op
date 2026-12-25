@@ -48,8 +48,8 @@ struct Pin {
             ArenaPinProbes(1);
             return;
         }
-        char exe[MAX_PATH];
-        const DWORD n = GetModuleFileNameA(nullptr, exe, MAX_PATH);
+        char exe[4 * MAX_PATH]; // (UTF-8: a letter takes up to three bytes)
+        const DWORD n = GetModuleFileNameA(nullptr, exe, sizeof exe);
         std::string path(exe, n);
         if (const std::size_t dot = path.rfind('.'); n > 0 && dot != std::string::npos) {
             path = path.substr(0, dot) + ".pinplan";

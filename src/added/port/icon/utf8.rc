@@ -1,0 +1,11 @@
+// Jep (co-op): the program's own code page is UTF-8 (Windows 10 1903 and later; an older one ignores it). Without this, every narrow
+// path (getenv, fopen, main's arguments, GetModuleFileNameA) goes through the PC's code page, and in a folder whose path has letters
+// that page lacks the program finds nothing: not the disc, not its own state files. In darkcloud.exe (chronicle.rc) and dcdata.exe.
+1 24
+BEGIN
+    "<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>"
+    "<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"">"
+    "<application xmlns=""urn:schemas-microsoft-com:asm.v3""><windowsSettings>"
+    "<activeCodePage xmlns=""http://schemas.microsoft.com/SMI/2019/WindowsSettings"">UTF-8</activeCodePage>"
+    "</windowsSettings></application></assembly>"
+END

@@ -124,3 +124,5 @@
 "0123-port-src-ui-menu_pointer.cpp.recipe","port/src/ui/menu_pointer.cpp","port/src/ui/menu_pointer.cpp","9","74","1","4"
 "0124-port-src-ui-menu_pointer.hpp.recipe","port/src/ui/menu_pointer.hpp","port/src/ui/menu_pointer.hpp","1","6","0","0"
 "0125-tools-dcdata-dcdata.hpp.recipe","tools/dcdata/dcdata.hpp","tools/dcdata/dcdata.hpp","1","3","0","0"
+"0126-port-icon-chronicle.rc.recipe","port/icon/chronicle.rc","port/icon/chronicle.rc","1","2","0","0"
+"0127-tools-dcdata-CMakeLists.txt.recipe","tools/dcdata/CMakeLists.txt","tools/dcdata/CMakeLists.txt","1","5","0","0"

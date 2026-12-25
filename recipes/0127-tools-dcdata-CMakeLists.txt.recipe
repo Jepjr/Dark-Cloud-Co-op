@@ -1,0 +1,11 @@
+# tools/dcdata/CMakeLists.txt from Chronicle's tools/dcdata/CMakeLists.txt (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target tools/dcdata/CMakeLists.txt
+base tools/dcdata/CMakeLists.txt
+from 411ad77c16a73ff39c67d67089a6d1c256f0204d
+to bff1f19cebe303d8007a33c63d0e90607249ee45
+@@ -24,0 +25,5
++if(WIN32)
++    # Jep (co-op): its code page is UTF-8, so the disc image's and the data's folder may have any letters in their names.
++    enable_language(RC)
++    target_sources(dcdata PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../port/icon/utf8.rc)
++endif()

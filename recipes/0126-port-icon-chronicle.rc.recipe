@@ -1,0 +1,8 @@
+# port/icon/chronicle.rc from Chronicle's port/icon/chronicle.rc (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/icon/chronicle.rc
+base port/icon/chronicle.rc
+from eac76374d7a5795764de50d23e8099db432a961d
+to 5009b8debdbe90c17525b1f43987ffd5de4205e4
+@@ -1,0 +2,2
++// Jep (co-op): the program's code page is UTF-8, so a folder's name may have any letters.
++#include "utf8.rc"
