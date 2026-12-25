@@ -34,6 +34,8 @@ struct Meet {
     bool                                  over = false;   // (lone) one of them left it: its word is passed on till answered
     bool                                  ended = false;  // (lone, over) the leave's answer passed back, or nobody to answer it: it ends
     coop::MaybePlayer                     leaver;         // (lone, over) the one whose leave is passed on
+    std::uint32_t                         leave_epoch = 0, leave_seq = 0; // (lone, over) that leave's outbox and number on its channel
+    std::uint32_t                         copies[2] = {}; // (lone, over) whose copies the leaver and the other one were as it was left (0 not known)
     coop::Where                           place[2];       // (lone) where the arriver and the first were as it began
     std::chrono::steady_clock::time_point at{};           // when it began (the tests' DC_NETPLAY_TEST_MEET_LATE)
     std::chrono::steady_clock::time_point hello_at{};     // (its Hello: a link's opener, said again by its own clock till linked)
@@ -137,6 +139,37 @@ void PassTooLongSay(std::uint32_t magic, int got) {
     }
 }
 
+// coop-newcopy3: the copy stamps in what player 1's copy passes on are not this link's. A Ctl was for his copy by its stamp: it goes on for no copy
+// (CtlForNoCopy). A Hello passed on as his own (as_his) has the stamp of the one who made it: its reader took player 1 for a new copy, forgot where he is and
+// was not told again, so it never linked with him while he stayed there. It goes on with none.
+// DC_NETPLAY_MUTATE=passed_word_for_host, passed_hello_stamped (twins): each as it came, as before.
+static void PassedStampsOff(unsigned char *word, int size, bool as_his) {
+    std::uint32_t magic = 0;
+
+    std::memcpy(&magic, word, 4);
+    if (magic == kCtlMagic && !NetplayMutated("passed_word_for_host")) {
+        CtlForNoCopy(word, size);
+    } else if (as_his && magic == kNetplayHelloMagic && size == (int) sizeof(NetplayHello) && !NetplayMutated("passed_hello_stamped")) {
+        std::memset(word + offsetof(NetplayHello, copy), 0, sizeof NetplayHello::copy);
+    }
+}
+
+// A lone player's word on to the other one (peer k) as player 1's own, of his link's session.
+static void PassAsHis(int k, const unsigned char *data, int got, std::uint32_t session) {
+    const std::uint32_t host = (std::uint32_t) coop::kHost.slot() + 1; // (the wire's number)
+    unsigned char       out[kPassMax];
+
+    std::memcpy(out, data, (std::size_t) got);
+    std::memcpy(out + 4, &host, 4);
+    std::memcpy(out + 8, &session, 4);
+    PassedStampsOff(out, got, true);
+    if (k >= 0) {
+        NetSocketSendTo(k, out, (std::size_t) got);
+    }
+}
+
+void MeetGaveUpSay(coop::PlayerNum player);
+
 // The host: a datagram of one of two lone players merging: the socket reader passes it on to the other as his own (MeetPassBy); here its
 // bookkeeping (its session, who has linked, a leave). False: his link's as any other.
 bool MeetPass(PeerIx px, coop::PlayerNum sender, std::uint32_t magic, const void *data, int got) {
@@ -153,6 +186,17 @@ bool MeetPass(PeerIx px, coop::PlayerNum sender, std::uint32_t magic, const void
             if (!meet->joined && !meet->over) { // (over: its next link's, his to take)
                 LinkPeer(px).last_peer_session = LinkPeer(px).peer_hello.session;
             }
+            // (coop-newcopy3: a game started anew says or answers none of the last one's words: the meeting ends here, and the one left hears it from
+            // player 1. It would have waited for that answer for good, the new game's Hellos taken for the meeting's)
+            const std::uint32_t was = meet->copies[meet->leaver == sender ? 0 : 1], now = LinkPeer(px).peer_hello.copy;
+
+            if (meet->over && !meet->ended && was != 0 && now != 0 && now != was) {
+                std::fprintf(stderr, "netplay: star: meeting: %02x is a new game since it was left: it ends [link tick %lld]\n", (unsigned) CopyBit(sender), (long long) g_link.tick);
+                meet->ended = true;
+                if (meet->leaver == sender && (meet->linked & CopyBit(other)) != 0) {
+                    MeetGaveUpSay(other.get());
+                }
+            }
         }
         return true;
     }
@@ -162,23 +206,37 @@ bool MeetPass(PeerIx px, coop::PlayerNum sender, std::uint32_t magic, const void
     if (!AmongPassed(kLonePassed, magic) || (magic == kCtlMagic && !CtlPassed(data, got))) {
         return false;
     }
+    // (coop-v04-meetproto: over, it ends as the leave's answer passes back to the one that left: the channel's own answer, no clock. It ended a
+    // second on)
+    // coop-newcopy3: an answer that holds the leave. A leave said with a word for player 1 before it (where its sender is) is held at the other end for
+    // that gap, and answered as not come yet: the meeting ended there, the leave said again was player 1's, and the other one waited for good.
+    // Whatever session it comes under: the other one closes on the leave, and may answer it said again under its next.
+    // DC_NETPLAY_MUTATE=leave_any_answer (twin): any answer, as before.
+    if (meet->over && meet->leaver.has() && magic == kCtlMagic && CtlInner(data, got) == 0 && CtlTo(data, got) == (std::uint8_t) (meet->leaver.get().slot() + 1) &&
+        (CtlAnswers(data, got, meet->leave_epoch, meet->leave_seq) || NetplayMutated("leave_any_answer"))) {
+        meet->ended = true;
+    }
     std::uint32_t session;
 
     std::memcpy(&session, (const unsigned char *) data + 8, 4);
     if (session != LinkPeer(px).peer_hello.session) {
+        std::uint32_t epoch = 0, seq = 0;
+
+        // (coop-newcopy3: the leave this meeting waits to see answered, said again after its sender's next Hello: the reader kept it back)
+        if (meet->over && meet->leaver == sender && magic == kCtlMagic && CtlNumber(data, got, epoch, seq) && epoch == meet->leave_epoch && seq == meet->leave_seq) {
+            PassAsHis(PeerOfPlayer(other.get()), (const unsigned char *) data, got, g_link.session);
+        }
         return true; // (an earlier link's)
     }
     LinkPeer(px).word_at = std::chrono::steady_clock::now();
-    // (coop-v04-meetproto: over, it ends as the leave's answer passes back to the one that left: the channel's own answer, no clock. It ended a
-    // second on)
-    if (meet->over && meet->leaver.has() && magic == kCtlMagic && CtlInner(data, got) == 0 && CtlTo(data, got) == (std::uint8_t) (meet->leaver.get().slot() + 1)) {
-        meet->ended = true;
-    }
     if (const std::uint32_t word = PassedWord(magic, data, got); word == kLeaveMagic) {
         if (!meet->over) {
             std::fprintf(stderr, "netplay: star: meeting: %02x leaves it before they play together [link tick %lld]\n", (unsigned) CopyBit(sender), (long long) g_link.tick);
             meet->over = true;
             meet->leaver = sender;
+            CtlNumber(data, got, meet->leave_epoch, meet->leave_seq);
+            meet->copies[0] = LinkPeer(px).copy;
+            meet->copies[1] = PeerOfPlayer(other) >= 0 ? g_link.peers[PeerOfPlayer(other)].copy : 0;
             meet->ended = (meet->linked & CopyBit(other)) == 0; // (the other never linked: nobody to answer it)
         }
     } else if (word != kBusyMagic && word != 0) { // (a Busy, or an answer alone, says no link)
@@ -471,21 +529,6 @@ void MeetPlanNow(MeetPlan &plan) {
     }
 }
 
-// coop-newcopy3: the copy stamps in what player 1's copy passes on are not this link's. A Ctl was for his copy by its stamp: it goes on for no copy
-// (CtlForNoCopy). A Hello passed on as his own (as_his) has the stamp of the one who made it: its reader took player 1 for a new copy, forgot where he is and
-// was not told again, so it never linked with him while he stayed there. It goes on with none.
-// DC_NETPLAY_MUTATE=passed_word_for_host, passed_hello_stamped (twins): each as it came, as before.
-static void PassedStampsOff(unsigned char *word, int size, bool as_his) {
-    std::uint32_t magic = 0;
-
-    std::memcpy(&magic, word, 4);
-    if (magic == kCtlMagic && !NetplayMutated("passed_word_for_host")) {
-        CtlForNoCopy(word, size);
-    } else if (as_his && magic == kNetplayHelloMagic && size == (int) sizeof(NetplayHello) && !NetplayMutated("passed_hello_stamped")) {
-        std::memset(word + offsetof(NetplayHello, copy), 0, sizeof NetplayHello::copy);
-    }
-}
-
 // The passing on of one datagram by plan: on the socket reader's thread (the game thread's only for one the plan could not judge), reading the
 // plan and sending, nothing else (one rule for every player's: ViaTake's, MeetPass's and ViaPassBack's decisions, their sends here).
 bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], std::uint32_t session, int from_peer, coop::MaybePlayer sender,
@@ -554,13 +597,7 @@ bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], s
         }
         const int k = peer_of[plan.lone_other[s].get().slot()];
 
-        std::memcpy(out, data, (std::size_t) got);
-        std::memcpy(out + 4, &host, 4);
-        std::memcpy(out + 8, &session, 4);
-        PassedStampsOff(out, got, true);
-        if (k >= 0) {
-            NetSocketSendTo(k, out, (std::size_t) got);
-        }
+        PassAsHis(k, data, got, session);
         return true;
     }
     if (!plan.via_on[s] || !AmongPassed(kViaPassed, magic) || (magic == kCtlMagic && !CtlPassed(data, got))) {

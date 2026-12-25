@@ -443,7 +443,11 @@ bool CtlReceive(PeerIx px, int from_peer, const unsigned char *data, int got) {
         in.held.erase(in.held.begin(), in.held.lower_bound(head.base));
     }
     in.ack_due = true;
-    if (head.seq < in.next || in.held.count(head.seq) != 0 || (int) in.held.size() >= kCtlHeldMax) {
+    // (coop-newcopy3: a word held for a gap that the base has closed since is delivered as it comes again: it was "again", and held for good.
+    // DC_NETPLAY_MUTATE=held_past_base, twin)
+    const bool again = in.held.count(head.seq) != 0;
+
+    if (head.seq < in.next || (again && (head.seq != in.next || NetplayMutated("held_past_base"))) || (!again && (int) in.held.size() >= kCtlHeldMax)) {
         return true; // (again: answered again)
     }
     std::vector<unsigned char> word(data + sizeof head, data + sizeof head + head.len);
@@ -454,7 +458,7 @@ bool CtlReceive(PeerIx px, int from_peer, const unsigned char *data, int got) {
         std::memcpy(word.data() + 4, &head.player, 4);
         std::memcpy(word.data() + 8, &head.session, 4);
     }
-    in.held.emplace(head.seq, std::move(word));
+    in.held.insert_or_assign(head.seq, std::move(word)); // (as it is said now: one withdrawn since is void)
     for (auto it = in.held.find(in.next); it != in.held.end() && it->first == in.next; it = in.held.find(in.next)) {
         std::uint32_t inner = 0;
 
@@ -534,6 +538,23 @@ void CtlForNoCopy(void *data, int got) {
         head.to_copy = 0;
         std::memcpy(data, &head, sizeof head);
     }
+}
+
+bool CtlNumber(const void *data, int got, std::uint32_t &epoch, std::uint32_t &seq) {
+    CtlHead head;
+
+    if (!HeadOf(data, got, head) || head.seq == 0) {
+        return false;
+    }
+    epoch = head.epoch;
+    seq = head.seq;
+    return true;
+}
+
+bool CtlAnswers(const void *data, int got, std::uint32_t epoch, std::uint32_t seq) {
+    CtlHead head;
+
+    return HeadOf(data, got, head) && head.seq == 0 && head.ack_epoch == epoch && head.ack >= seq;
 }
 
 std::uint8_t CtlTo(const void *data, int got) {

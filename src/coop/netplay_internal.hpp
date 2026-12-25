@@ -456,6 +456,8 @@ int  CtlNext(void *data, std::size_t size, int &from_peer); // a word the channe
 void CtlAnswerLeft(const unsigned char *data, int got);     // coop-v04-quitack: a leaver's word (its peer forgotten): answered to its sender, not taken
 std::uint32_t CtlInner(const void *data, int got);          // a Ctl's word's magic (0: an answer alone, or no Ctl)
 void          CtlForNoCopy(void *data, int got);            // a Ctl player 1's copy passes on: for whichever copy the far end is
+bool          CtlNumber(const void *data, int got, std::uint32_t &epoch, std::uint32_t &seq);     // a word's outbox and number (false: none)
+bool          CtlAnswers(const void *data, int got, std::uint32_t epoch, std::uint32_t seq);       // an answer that says this word is held
 std::uint8_t  CtlTo(const void *data, int got);             // an answer's player (0: a word for the copy at the far end)
 // The peer of a call's root (a tick, a game hook, a thread): peer 0, the one peer of a two-player link, by name.
 inline PeerIx RootPeer() { return PeerIx::Zero(); }
