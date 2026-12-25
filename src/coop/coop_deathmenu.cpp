@@ -217,8 +217,14 @@ void HelpHeard(coop::PlayerNum caller) {
     NetplayShowPlayerNotice(caller, text.c_str(), deathrules::kPartyRowRequest);
 }
 
-// The last call heard from each player apart (its count), so the copies of its world that each sent it are heard once.
-int g_heard_apart[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+// The last call heard from each player apart (its count and when), so one call that comes more than one way is heard once. coop-staleperson: a count
+// is a call's number within one time down (Death.requests begins again with each), so the same one later is another call.
+struct HeardCall {
+    int       count = -1;
+    long long at_ms = 0;
+};
+constexpr long long kSameCallMs = 1000; // (the knock-out before the next time down's menu, kFallTicks, is as long, and its first call comes after it)
+HeardCall           g_heard_apart[kMaxPlayers] = {};
 COOP_LOCAL(g_heard_apart, "this copy's calls for help heard from apart (presentation: a sound and a notice)");
 
 void Request(coop::PlayerNum player, Death &d) {
@@ -376,10 +382,17 @@ void DeathMenuHelpHeardApart(int caller_no, int member, int count, bool anywhere
         g_remote_down[caller.get().slot()] = RemoteDown{member, NowMs()};
     }
 
-    if (caller.none() || local == caller || g_heard_apart[caller.get().slot()] == count) {
+    if (caller.none() || local == caller) {
         return;
     }
-    g_heard_apart[caller.get().slot()] = count;
+    // coop-staleperson: the first call of a player's next time down has the number of the last one's first, and was taken for it: not heard.
+    // DC_COOP_MUTATE=call_number_alone (twin): by the number alone, as before.
+    HeardCall &last = g_heard_apart[caller.get().slot()];
+
+    if (last.count == count && (NowMs() - last.at_ms < kSameCallMs || Mutated("call_number_alone"))) {
+        return;
+    }
+    last = HeardCall{count, NowMs()};
     std::printf("coop-deathmenu: player %d's call for help from apart (member %d, call %d): %s on player %d's copy at link tick %lld\n", caller.n(), member, count,
                 hears ? "heard" : "not heard (its floor's alone)", local.n(), (long long) NetplayLinkTick());
     if (!hears) {

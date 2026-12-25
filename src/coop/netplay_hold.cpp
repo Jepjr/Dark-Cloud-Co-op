@@ -21,6 +21,7 @@ void SessionForget(PeerIx px) {
         return;
     }
     MeetForget(); // (first: it reads the link's peers)
+    CoopWorldsPlaceForget({}); // coop-staleperson
     JoinsForget();
     HoldReset();
     MembersBegin(0);

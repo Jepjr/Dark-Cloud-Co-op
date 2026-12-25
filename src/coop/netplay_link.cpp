@@ -397,6 +397,11 @@ static void AloneForget(const coop::Transition &t) {
     for (const coop::PlayerNum p : coop::Joiners()) {
         if ((t.players & CopyBit(p)) != 0) {
             coop::PlayerForget(p);
+            // (coop-staleperson: their place too, where they said they left. One whose line only dropped keeps the last one: they may come back, and
+            // the keys of the floor they were on stay for them, CoopWorldsOthersOnFloor)
+            if (t.why == (std::uint8_t) coop::LeaveWhy::Quit) {
+                CoopWorldsPlaceForget(p, true);
+            }
         }
     }
 }

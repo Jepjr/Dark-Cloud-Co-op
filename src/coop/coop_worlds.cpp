@@ -565,8 +565,21 @@ Message MessageRead(const void *data, std::size_t size) {
     return message;
 }
 
+// coop-staleperson: when each player was last known to leave the game. Their last presence can come after their leave: taken, it put their place back, and
+// nothing emptied it again. For kLeftDeaf from there none of theirs is taken; one who is back is heard again twice a second, and a new copy in the seat
+// at once (CoopWorldsNewCopy). DC_WORLDS_MUTATE=late_place_taken (twin): taken, as before.
+constexpr auto                        kLeftDeaf = std::chrono::seconds(5);
+std::chrono::steady_clock::time_point g_left_at[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_left_at, "when each player left the game, as this copy knows it (wall clock)");
+
+bool JustLeft(int player) {
+    const auto at = g_left_at[player - 1];
+
+    return at != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - at < kLeftDeaf && !Mutated("late_place_taken");
+}
+
 void WhereSeenPut(int player, const Zone &zone, int activity, std::chrono::steady_clock::time_point at) {
-    if (player < 1 || player > coop::kMaxPlayers || Mutated("whereall_off")) {
+    if (player < 1 || player > coop::kMaxPlayers || JustLeft(player) || Mutated("whereall_off")) {
         return;
     }
     Heard &seen = g_where_seen[player - 1];
@@ -2143,6 +2156,13 @@ void WhereAllSend(std::chrono::steady_clock::time_point now) {
     }
 }
 
+// coop-staleperson: player 1's lists in a row without a place for that player. A copy apart is in no lockstep that applies another's leave, and is told
+// of it by nothing else: the place of one who quit stayed in its list till it linked. In the game but just gone apart, or loading, has none for a moment
+// too, so by a count (kGoneLists, 5 s of lists); player 1 keeps one gone silent. DC_WORLDS_MUTATE=gone_lists_uncounted (twin): not counted, as before.
+constexpr int kGoneLists = 10;
+int           g_where_none[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_where_none, "the zones' link: player 1's lists in a row without that player's place (heard by this copy)");
+
 // A copy past the host: the host's relay, each other player's place (never this copy's own, which it knows).
 bool WhereAllTake(const void *data, int size) {
     WhereAll all;
@@ -2156,11 +2176,18 @@ bool WhereAllTake(const void *data, int size) {
     }
     const auto now = std::chrono::steady_clock::now();
 
-    for (int p = 1; p <= coop::kMaxPlayers; p++) {
-        const WhereAllEntry &e = all.entry[p - 1];
+    for (const coop::PlayerNum p : coop::Players()) {
+        const WhereAllEntry &e = all.entry[p.slot()];
 
-        if (e.known != 0 && coop::OwnPlayer() != coop::PlayerFromWire(p)) {
-            WhereSeenPut(p, Zone{e.mode, e.map, e.floor, e.half}, e.activity, now - std::chrono::milliseconds(100 * (int) e.age_ds));
+        // (coop-staleperson: gone, and no place in player 1's list either: what a relay sent before their leave put back here after it. One in the game
+        // whose place he has not heard yet, just gone apart, keeps the last one here)
+        int &none = g_where_none[p.slot()];
+
+        none = e.known == 0 ? std::min(none + 1, kGoneLists) : 0;
+        if (e.known == 0 && (!NetplayPlayerInGame(p) || (none == kGoneLists && !Mutated("gone_lists_uncounted")))) {
+            CoopWorldsPlaceForget(p);
+        } else if (e.known != 0 && coop::OwnPlayer() != coop::MaybePlayer(p)) {
+            WhereSeenPut(p.slot() + 1, Zone{e.mode, e.map, e.floor, e.half}, e.activity, now - std::chrono::milliseconds(100 * (int) e.age_ds));
         }
     }
     return true;
@@ -10640,8 +10667,15 @@ bool CoopWorldsReceive(PeerIx px, std::uint32_t magic, const void *data, int siz
         const char *why = message.seq == 2 ? "closed their game" : "quit their game";
 
         if (!g_state.apart) {
+            // (coop-staleperson: one who quits apart from this copy's group is in no lockstep that applies their leave: their place goes here, and with
+            // it from player 1's lists. DC_WORLDS_MUTATE=apart_quit_place_kept (twin): kept, as before)
+            const coop::MaybePlayer who = coop::PlayerFromWire(from);
+
+            if (message.kind == kQuit && NetplayLinkUp() && !NetplayPlayerInCopies(who) && !Mutated("apart_quit_place_kept")) {
+                CoopWorldsPlaceForget(who, true);
+            }
             if (message.kind == kQuit && NetplayLinkUp()) {
-                NetplayPeerLeftWord(px, coop::PlayerFromWire(from), (int) message.ready); // linked: as its Leave says
+                NetplayPeerLeftWord(px, who, (int) message.ready); // linked: as its Leave says
             } else if (message.kind == kQuit && g_state.quit_held_player == 0) {
                 g_state.quit_held_player = from;
                 g_state.quit_held_ended = (int) message.ready;
@@ -10701,7 +10735,7 @@ bool CoopWorldsReceive(PeerIx px, std::uint32_t magic, const void *data, int siz
         if (of != from) {
             RowTake(RowOf(of), message, of);
         }
-        if (of >= 1 && of <= coop::kMaxPlayers) { // coop-whereis
+        if (of >= 1 && of <= coop::kMaxPlayers && !JustLeft(of)) { // coop-whereis
             Heard &heard = g_heard[of - 1];
 
             static const bool gaps = TestEnv("DC_COOP_TEST_WHEREIS") != nullptr; // coop-lastseen: each gap over a second (the test's)
@@ -11012,6 +11046,26 @@ std::uint32_t MeetWhyNot(bool ready) {
 
 } // namespace
 
+// coop-staleperson: where a player was, as this copy heard it, goes with them: nothing emptied it, so the players' list went on naming the last one's place,
+// also for whoever took the seat next (30 s, then as "last seen"), and in the next session. Nobody named: every player's (the session is over).
+// DC_WORLDS_MUTATE=place_kept (twin): kept, as before.
+void CoopWorldsPlaceForget(coop::MaybePlayer player, bool left) {
+    if (player.none()) {
+        std::fill(std::begin(g_where_none), std::end(g_where_none), 0); // (the session is over: the next one's lists count anew)
+        std::fill(std::begin(g_left_at), std::end(g_left_at), std::chrono::steady_clock::time_point{});
+    }
+    if (Mutated("place_kept")) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (player.none() || player == p) {
+            g_heard[p.slot()] = Heard{};
+            g_where_seen[p.slot()] = Heard{};
+            g_left_at[p.slot()] = left ? std::chrono::steady_clock::now() : g_left_at[p.slot()];
+        }
+    }
+}
+
 // coop-newcopy: a player's game stopped and they are back in their seat: another copy, which starts counting again. What this copy heard of the last one
 // goes: its presence (its number was higher than any the new one said for minutes: none was taken), its characters, its arrival (the new one arrives
 // after everyone there), the offers between the two, and which of its words and records were taken, by their numbers: the new one's first ones have the
@@ -11028,6 +11082,9 @@ void CoopWorldsNewCopy(coop::PlayerNum player) {
 
     RowOf(s + 1) = JoinerRow{};
     statsync::NewCopy(player);
+    CoopWorldsPlaceForget(player); // coop-staleperson
+    g_left_at[s] = {}; // (the new one's places are taken at once)
+    g_where_none[s] = 0; // (and the lists without them were of the last one)
     g_there[s] = ThereStamp{};
     g_meet_out[s] = MeetOut{};
     g_meet_in[s] = MeetIn{};
@@ -16106,8 +16163,8 @@ void CoopWorldsPickupNotice(int item, bool everyone) {
 
 // coop-downrevive: a downed player's Request help, for the players apart (another world: a floor's other half, a town, another floor): told
 // on the progress channel with where it was made; each copy hears it by game.coop_revive_anywhere (every player) or its floor
-// (DeathMenuHelpHeardApart). Every copy of the caller's world may queue it (the one apart from a player sends it); its count makes the
-// heard copy keep one. Nothing to send while nobody is apart.
+// (DeathMenuHelpHeardApart). Every copy of the caller's world may queue it (the one apart from a player sends it); its count and the
+// moment it is heard make the heard copy keep one. Nothing to send while nobody is apart.
 void CoopWorldsHelpCall(int caller, int member, int count, bool anywhere) {
     if (!On() || MyRole() == LinkRole::None || CatchupUnderWay() || UserStatus == nullptr || mode != GAME_MODE_DUNGEON) {
         return;
@@ -21750,6 +21807,14 @@ void CoopWorldsFloorKept(int dungeon, int floor, std::uint32_t build, int half, 
     QueueProgress(kWhatFloorKeep, dungeon << 16 | half << 8 | word, (std::int32_t) bits, (std::int32_t) build, floor);
 }
 
+// coop-staleperson: whether that player plays anywhere, for the floors' keys and unlocks. One who quit or dropped out of a lockstep of three or more is
+// marked gone in it till they link with it again (MembersGone): back, loaded in and playing apart, they were on no floor, and the key they held for theirs
+// went as anyone started another. A place held for them says they are back: it is emptied as they leave (CoopWorldsPlaceForget), and what they said on
+// their way out is not taken (JustLeft). DC_WORLDS_MUTATE=gone_mark_alone (twin): by the mark, as before.
+static bool PlaysSomewhere(coop::PlayerNum player) {
+    return NetplayPlayerInGame(player) || ((g_heard[player.slot()].set || g_where_seen[player.slot()].set) && !Mutated("gone_mark_alone"));
+}
+
 // coop-joinmap: the players apart from this copy (bit player - 1) heard on floor `floor` of dungeon `map`, either half (not those in its
 // lockstep: they play this copy's own state).
 std::uint8_t CoopWorldsOthersOnFloorBits(int map, int floor) {
@@ -21758,7 +21823,7 @@ std::uint8_t CoopWorldsOthersOnFloorBits(int map, int floor) {
     for (const coop::PlayerNum p : coop::Players()) {
         coop::Where at;
 
-        if (p == coop::OwnPlayer().or_host() || NetplayPlayerInCopies(p) || !NetplayPlayerInGame(p) || !CoopWorldsWhere(p, &at)) {
+        if (p == coop::OwnPlayer().or_host() || NetplayPlayerInCopies(p) || !PlaysSomewhere(p) || !CoopWorldsWhere(p, &at)) {
             continue;
         }
         if (at.kind == coop::WhereKind::Dungeon && at.map == map && at.floor == floor) {
@@ -24020,8 +24085,18 @@ bool CoopWorldsOthersOnFloor(int map, int floor) {
     for (const coop::PlayerNum p : coop::Players()) {
         coop::Where at;
 
-        if (p == coop::OwnPlayer().or_host() || NetplayPlayerInCopies(p) || !NetplayPlayerInGame(p) || !CoopWorldsWhere(p, &at)) {
+        if (p == coop::OwnPlayer().or_host() || NetplayPlayerInCopies(p) || !PlaysSomewhere(p) || !CoopWorldsWhere(p, &at)) {
             continue; // (it comes along with this copy, or is not in the game)
+        }
+        // (coop-staleperson: one who left while apart still counts as in the game here, by its peer: on no floor, for as long as no place of theirs is
+        // held. Theirs is forgotten as they leave, and Unknown below is "maybe on it": no floor's key went any more. The quit's mark alone does not
+        // say they are gone: one who joined again loads in apart, marked till they link, and their own floor's key went. By the tables, not by
+        // Unknown: a place heard before this copy's own split reads Unknown too, and that one is somewhere.
+        // DC_WORLDS_MUTATE=quitter_on_floors, quit_mark_alone (twins))
+        const bool placed = g_heard[p.slot()].set || g_where_seen[p.slot()].set;
+
+        if ((NetplayPlayerQuit(p) || (g_where_none[p.slot()] == kGoneLists && !Mutated("gone_lists_uncounted"))) && (!placed || Mutated("quit_mark_alone")) && !Mutated("quitter_on_floors")) {
+            continue;
         }
         if (at.kind == coop::WhereKind::Unknown || (at.kind == coop::WhereKind::Dungeon && (at.floor == -2 || (at.floor >= 0 && (map < 0 || (at.map == map && at.floor == floor)))))) {
             return true;

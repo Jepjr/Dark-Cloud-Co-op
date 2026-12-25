@@ -477,6 +477,9 @@ void CoopFishingDraw(int pass) {
 // catch), their hook was the pond's food still, and the time of day's scene counted them busy. Now their fishing and parked event end
 // here as a session reset ends them, and the pond lets their fish go as their own quit does (CoopPondExit).
 // DC_COOP_MUTATE=fisher_gone_kept (twin): left on, as before.
+namespace {
+extern bool g_sys_made[coop::kMaxPlayers]; // role: by_number (the message slots', below)
+}
 void CoopEventSlotsForget(int k) {
     if (k < 0 || k >= coop::kMaxPlayers || Mutated("fisher_gone_kept")) {
         return;
@@ -509,6 +512,12 @@ void CoopEventSlotsForget(int k) {
     g_fishing[k].holds = false; // (its set and window stay made, as after its own quit: a session reset makes them anew)
     g_buffers[k].valid = false;
     g_fish_state_now[k] = -1;
+    // coop-staleperson: and their own message slot (a got-item message waiting for their Cross, the fishing's help bar): the next person in the seat
+    // had it on their screen, held by it till a Cross. Made anew, cleared, at its next use. DC_COOP_MUTATE=gone_message_kept (twin): kept, as before.
+    if (g_sys_made[k] && !Mutated("gone_message_kept")) {
+        std::fprintf(stderr, "coop-eventslots: player %d is gone: their message slot goes at link tick %lld\n", k + 1, (long long) NetplayLinkTick());
+        g_sys_made[k] = false;
+    }
 }
 
 // coop-fishline (tests): where player k's fishing line is tied on (rod_top: FishLineStep puts its first point there before each of
@@ -898,7 +907,7 @@ template <class T> void AsBooted(T &x) {
     std::memset(static_cast<void *>(&x), 0, sizeof x);
     ::new (static_cast<void *>(&x)) T();
 }
-extern bool g_sys_made[coop::kMaxPlayers]; // (the message slots', below)
+extern bool g_sys_made[coop::kMaxPlayers]; // role: by_number (the message slots', below)
 void        EntriesReset();                   // (the event entries', below)
 } // namespace
 

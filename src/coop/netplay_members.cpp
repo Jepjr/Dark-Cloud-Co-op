@@ -429,6 +429,9 @@ static void LeaveForget(const coop::Transition &t) {
     for (const coop::PlayerNum p : coop::Joiners()) {
         if ((t.players & CopyBit(p)) != 0) {
             coop::PlayerForget(p);
+            if (t.why == (std::uint8_t) coop::LeaveWhy::Quit || t.why == (std::uint8_t) coop::LeaveWhy::Drop) { // (coop-staleperson: any other plays on apart)
+                CoopWorldsPlaceForget(p, true);
+            }
         }
     }
 }

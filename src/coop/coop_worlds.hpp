@@ -45,6 +45,7 @@ bool CoopWorldsStarPeerFirst(coop::PlayerNum player); // (the same, the host alo
 bool CoopWorldsPairElsewhereStarHere(int player); // coop-stayer36b (R2): peer 0 elsewhere, player p apart last heard here
 void CoopWorldsPeersTraded();                    // coop-lesson3: two peers traded places (PeersTradePlaces)
 void CoopWorldsNewCopy(coop::PlayerNum player);  // coop-newcopy: another copy is in that player's seat (netplay_ctl.cpp CopyAt)
+void CoopWorldsPlaceForget(coop::MaybePlayer player, bool left = false); // coop-staleperson: a player is gone (nobody: the session is over): the place heard of them goes (left: they leave now)
 void CoopWorldsLoadMade(coop::MaybePlayer player); // likewise: that player's load is made
 void CoopWorldsPairRowFrom(int player);          // coop-stayer36b (R2): player p takes the link's own peer
 bool CoopWorldsStarBackReady(int player); // coop-six wave 4 (4g): the host: player p apart is back in its group's zone, ready
