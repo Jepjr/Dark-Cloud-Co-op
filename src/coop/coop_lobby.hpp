@@ -129,6 +129,8 @@ bool GuestIn();
 // (2-6): its seat is player - 1, the seat the lobby aims each player at (AimSeat), so the seat's member record (coop::Member) is its
 // own. 0: the first open seat, as before.
 int LateJoin(std::uint64_t identity, int player = 0);
+// coop-strangerseat: this player's join gave its own character on every copy: the one kept for its seat is its own from here.
+void SeatMemberGiven(int player);
 
 // coop-joinlobby: a joiner's link Hellos wait while its card is open (the host's game has not accepted its pick yet, and no
 // lobby of the host's started); its card closes as the host's table accepts it. The host: the pick LateJoin took for the

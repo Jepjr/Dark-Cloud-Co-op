@@ -443,7 +443,7 @@ bool PlayingShown() {
 // record yet). DC_LOBBY_MUTATE=play_seat_game_player (twin): this copy's seat the game's player, the others their lobby picks, as before.
 int PlayingSeatMember(int s) {
     const bool own = s == (g.guest ? g.me : 0);
-    if (const int holds = coop::Member(s); holds >= 0 && !Mutated("play_seat_game_player")) {
+    if (const int holds = KeptMemberOf(s, g.seats[s].identity, g.seats[s].name); holds >= 0 && !Mutated("play_seat_game_player")) {
         return holds;
     }
     return own && UserStatus != nullptr ? UserStatus->cur_chara : -1;

@@ -154,7 +154,11 @@ int LateJoin(std::uint64_t identity, int player) {
     // the merge gave her Xiao again, both held Xiao, and her copy's change to her member was refused at the tram's split
     // (MemberFree): her copy played on as Toan. DC_LOBBY_MUTATE=back_lobby_pick (twin): the lobby pick again, as before.
     // coop-soak3seat: a joiner in its own player's seat (seat == own) is that player back too: its member record is its own.
-    if (const int holds = (had || (seat == own && !Mutated("late_join_first_seat"))) && !Mutated("back_lobby_pick") ? coop::Member(seat) : -1; holds >= 0) {
+    // coop-strangerseat: the person's, not the seat's: a stranger in a dropped player's seat plays what they locked (KeptMemberOf).
+    const Profile *known = ProfileOf(identity);
+    const std::string name = g.seats[seat].present && !g.seats[seat].name.empty() ? g.seats[seat].name : known != nullptr ? known->name : std::string();
+
+    if (const int holds = (had || (seat == own && !Mutated("late_join_first_seat"))) && !Mutated("back_lobby_pick") ? KeptMemberOf(seat, identity, name) : -1; holds >= 0) {
         bool other = false;
 
         for (int p = 0; p < coop::kMaxPlayers; p++) {
@@ -198,6 +202,13 @@ int LateJoin(std::uint64_t identity, int player) {
     if (const Profile *profile = ProfileOf(identity); profile != nullptr && taken.name.empty()) {
         taken.name = profile->name;
     }
+    // coop-strangerseat: the seat's kept character is this person's, or will be once their own is given (SeatMemberGiven)
+    {
+        const bool theirs = coop::Member(seat) < 0 || KeptFor(seat, identity, taken.name);
+
+        g_kept_next[seat] = SeatPerson{};
+        (theirs ? g_kept_for : g_kept_next)[seat] = SeatPerson{identity, taken.name, true};
+    }
     std::fprintf(stderr, "lobby: late join: seat %d (%s) %s as %s%s\n", seat + 1, SeatName(seat).c_str(), had ? "is back" : "joined",
                  member >= 0 ? kMembers[member] : "nobody free", was >= 0 && member != was ? " (its member was in use)" : "");
     // coop-joinlobby: the join's member and profile, for the catch-up's last blob (both copies give them at the lockstep:
@@ -209,6 +220,13 @@ int LateJoin(std::uint64_t identity, int player) {
         std::fprintf(stderr, "lobby: late join: the pick is not carried (DC_LOBBY_MUTATE=join_pick_ignored)\n");
     }
     return member;
+}
+
+void SeatMemberGiven(int player) {
+    if (player >= 1 && player <= kSeats && g_kept_next[player - 1].noted) {
+        g_kept_for[player - 1] = g_kept_next[player - 1];
+        g_kept_next[player - 1] = SeatPerson{};
+    }
 }
 
 bool Listening() {
@@ -316,6 +334,7 @@ void SessionEnded(const char *why) {
     for (int s = 0; s < kSeats; s++) {
         g_gone_seats[s] = Seat{};
         g_remote[s] = Remote{};
+        g_kept_for[s] = g_kept_next[s] = SeatPerson{};
     }
     g_taken_seat_name.clear();
     g_join_pick_set = false;

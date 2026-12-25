@@ -1079,6 +1079,12 @@ void TryStart() {
         }
         if (g.seats[s].present) {
             picks += " seat" + std::to_string(s + 1) + "=" + kMembers[g.seats[s].pick];
+            // coop-strangerseat: the character is this person's from the start on. A split pane past player 2 links with the game's own start and
+            // has no late join, which alone noted it: a stranger in its seat after a drop played its character.
+            // DC_LOBBY_MUTATE=start_seats_unnoted (twin): noted at a late join alone.
+            if (s > 0 && !Mutated("start_seats_unnoted")) {
+                g_kept_for[s] = SeatPerson{g.seats[s].identity, g.seats[s].name, true};
+            }
         }
     }
     std::fprintf(stderr, "lobby: start (%d players, picks%s)\n", Present(), picks.c_str());

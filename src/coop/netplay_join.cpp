@@ -482,6 +482,7 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     // This copy's side of the pick now (she is apart: nothing of hers steps here until a merge, whose state set carries it).
     if (pick && member >= 0 && member < 6) {
         coop::SetPick((NetplayMutated("joiner_pick_two_only") ? 2 : JoinerPlayer()) - 1, member, coop::MemberWhy::kNet); // (R3 S7b: the joiner's own member, whoever joins)
+        coop::lobby::SeatMemberGiven((int) peer.player); // coop-strangerseat
     }
     // Where the joiner is, as Begin learns it: a host told no address answers whoever said Hello (its load and Hellos go there).
     if (NetSocketLearnsPeer()) {

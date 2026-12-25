@@ -464,6 +464,32 @@ std::vector<std::string> FreeProfiles(int s) {
 Seat g_gone_seats[kSeats];
 COOP_LOCAL(g_gone_seats, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
+// coop-strangerseat: whose the character kept for each seat's player is (coop::Member, by player number, every copy's: a drop keeps it for their
+// return). The seat may pass to somebody else meanwhile, who read it as their own: they locked Goro on their card and played the dropped
+// player's Xiao. Noted at the lobby's Start and at each late join (the host's), by the copy's id or the profile's name: a friend on another PC is the same one, as for
+// their bag. A stranger is `next` till their own character is given (SeatMemberGiven), so a join of theirs that fails leaves the note as it was.
+struct SeatPerson {
+    std::uint64_t identity = 0;
+    std::string   name;
+    bool          noted = false;
+};
+SeatPerson g_kept_for[kSeats];  // (nobody noted: the seat's own, as before)
+SeatPerson g_kept_next[kSeats];
+COOP_LOCAL(g_kept_for, "the host's lobby: whose character each seat's player's kept one is");
+COOP_LOCAL(g_kept_next, "the host's lobby: a joiner in another's seat, their own character not given yet");
+
+bool KeptFor(int s, std::uint64_t identity, const std::string &name) {
+    const SeatPerson &kept = g_kept_for[s];
+
+    return !kept.noted || (identity != 0 && kept.identity == identity) || (!name.empty() && kept.name == name);
+}
+
+// The character of this person in seat s as the members' own record has it: -1 none, or where it is still that of somebody who sat there before.
+// DC_LOBBY_MUTATE=stranger_kept_member (twin): the seat's, whoever sits there, as before.
+int KeptMemberOf(int s, std::uint64_t identity, const std::string &name) {
+    return KeptFor(s, identity, name) || Mutated("stranger_kept_member") ? coop::Member(s) : -1;
+}
+
 void TakeSeat(int s, bool local, std::uint64_t identity = 0) {
     Seat &seat = g.seats[s];
 

@@ -745,6 +745,7 @@ void EnterLockstep(PeerIx px, std::int64_t join) {
 
         if (RootCatch().c.pick_member >= 0 && RootCatch().c.pick_member < 6) {
             coop::SetPick(picker - 1, RootCatch().c.pick_member, coop::MemberWhy::kNet);
+            coop::lobby::SeatMemberGiven(picker); // coop-strangerseat
         }
         if (!RootCatch().c.pick_bag.empty()) {
             coop::ProfileBagsJoinTake(JoinerPlayer(), RootCatch().c.pick_name, RootCatch().c.pick_bag, !TakesState(RootCatch()));
