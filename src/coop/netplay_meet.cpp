@@ -706,6 +706,9 @@ void MeetServe(PeerIx px) {
                 std::fprintf(stderr, "netplay: star: meeting: the join of %02x into the group of %02x is given up [link tick %lld]\n", (unsigned) CopyBit(p), (unsigned) CopyBit(first), (long long) g_link.tick);
                 const std::uint8_t out = (std::uint8_t) (CopyBit(p) | (meet.lone && first.has() ? CopyBit(first) : 0));
 
+                if (!meet.lone && first.has()) { // (coop-groupquit: however it ended: the group's leader may not have heard)
+                    HostlessJoinOff(p, first.get());
+                }
                 // (coop-groupleave: apart from him, to be taken back: who is still of the group. Not a game started anew, nor one that quit
                 // (HostlessWatch took it out): marked so, its next join was refused, here and in the lobby)
                 for (const coop::PlayerNum q : coop::Joiners()) {

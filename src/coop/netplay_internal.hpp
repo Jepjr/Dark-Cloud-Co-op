@@ -2064,6 +2064,7 @@ extern bool                   g_input_holds_read;
 void NetplayTestInputMark(const char *event);
 extern std::int64_t g_script_frame;
 
+void HostlessJoinOff(coop::PlayerNum p, coop::PlayerNum first); // coop-groupquit: the host, to first: p's join to its group is over
 void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
 std::uint8_t HostlessGroupOf(coop::MaybePlayer player); // coop-zonegroups (netplay_hold.cpp)
 void         HostlessGroupAdd(std::uint8_t group);

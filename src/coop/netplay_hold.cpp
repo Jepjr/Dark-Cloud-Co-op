@@ -766,6 +766,15 @@ bool HostlessMemberOut(const CatchRef &cx, PeerIx px, coop::PlayerNum p, const c
 }
 
 void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer said, std::int64_t at, bool drop) {
+    // coop-groupquit: one this copy still serves into the group (its leader's): that join is over, as at its own leave. It was kept till 30 s with no word
+    // from it, and nobody else could join the group. (In the group already, its J past: out as any member, below.) DC_NETPLAY_MUTATE=join_off_unheard (twin): as before.
+    if (const int k = said.joiner() ? PeerOfPlayer(said.get()) : -1; !g_link.player.host() && k > 0 && !RosterHostless().has(said) && (g_sjs[k].on || g_sjs[k].want) &&
+                                                                         !NetplayMutated("join_off_unheard")) {
+        std::fprintf(stderr, "netplay: star: player %d's join is over, player 1's word [link tick %lld]\n", said.get().slot() + 1, (long long) g_link.tick);
+        g_sjs[k].want = false;
+        g_link.peers[k].peer_gave_up = true; // (StarJoinServeOne ends it; not peer_left: it may not have quit, its character stays its own)
+        return;
+    }
     if (g_link.player.host() || !said.joiner() || (g_link.hostless & CopyBit(said.get())) == 0 || (g_link.hostless & CopyBit(g_link.player.get())) == 0) {
         return;
     }
@@ -836,6 +845,21 @@ static void HostlessOutSay(coop::PlayerNum q, const Busy &out) {
     }
 }
 
+// The host: player p's join to first's group is over on his copy: its leader hears so (HostlessOutHeard), and can take in another.
+void HostlessJoinOff(coop::PlayerNum p, coop::PlayerNum first) {
+    HostlessOutSay(first, HostlessOutWord(p, false, -1));
+}
+
+// Whether no group he relays is left with player p out of it (HostlessWatch's end: his link closes then).
+static bool HostlessOverWithout(coop::PlayerNum p) {
+    for (const coop::PlayerNum q : coop::Joiners()) {
+        if (q != p && RosterHostless().has(q) && (HostlessPlayerCount((std::uint8_t) (HostlessGroupOf(q) & ~CopyBit(p))) >= 2 || ComingTo(q))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void HostlessWatch(PeerIx px) {
     COOP_LOCAL_FN(own) static LinkCheck checks[coop::kMaxPlayers]; // (by player: peers trade places)
     const auto       now = std::chrono::steady_clock::now();
@@ -887,21 +911,22 @@ void HostlessWatch(PeerIx px) {
         // It was said here on his copy alone, off any tick, with no forget, and the players beside him were told nothing.
         // DC_NETPLAY_MUTATE=group_drop_host_said (twin): said here on his copy alone, as before.
         // coop-hostlessquit (main, S10): a member whose copy said it leaves the game (its Leave, no split of its own) is named as a drop is.
-        // Alone in his lockstep its link's own close names it (NetplayPeerGoneApart: its leave alone, a quit's), so here only a drop's; with
+        // Alone in his lockstep, his link's own close names it (NetplayPeerGoneApart: its leave alone, a quit's), if the last group ends with it; with
         // company the out command says it left (kOutLeft). (Both here and at the close, player 1 named it twice: its merge, job
-        // 00639323350992435707-44872.)
+        // 00639323350992435707-44872.) coop-groupquit: with two or more still in a group no close comes, so it is named here: one of three playing in a group,
+        // or one still joining two, quit and player 1 was not told, its seat and character taken for good. DC_NETPLAY_MUTATE=group_quit_by_close (twin).
         if ((gone || left) && !NetplayMutated("group_over_as_drop")) {
-            if (RosterAt(g_link.tick).count() <= 1 && !gone && (NetplayMeeting() & CopyBit(p)) == 0) {
-                // (a leaver: named once, by its link's close. One still joining a group, coop-groupleave: the group plays on, no close follows)
+            if (RosterAt(g_link.tick).count() <= 1 && !gone && (((NetplayMeeting() & CopyBit(p)) == 0 && HostlessOverWithout(p)) || NetplayMutated("group_quit_by_close"))) {
+                // (a leaver: named once, by its link's close)
             } else if (RosterAt(g_link.tick).count() <= 1) { // (his lockstep: himself alone)
                 const CatchRef root = RootCatch(); // (kept across LeaveAlone)
                 AloneLeave     a;
 
                 a.cx = &root;
                 a.px = px;
-                a.why = why;
+                a.why = a.release_how = why;
                 a.opener = a.forget = a.seat = true;
-                LeaveAlone(a, false, CopyBit(p), "HostlessWatch");
+                LeaveAlone(a, left, CopyBit(p), "HostlessWatch"); // (left: its character free too, as at a quit beside him)
             } else {
                 if (NetplayMutated("group_drop_host_said")) {
                     SetPlayerNotice(p.n(), PeerName(px, LinkPeer(px).peer_hello) + " has left", kRowLeftGame);
