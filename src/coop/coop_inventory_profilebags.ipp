@@ -561,6 +561,68 @@ void ProfileBagsStart(const std::vector<std::string> &players, bool new_game) {
 
 void FishProfilesGive(const std::string owners[], const std::string names[], int count); // (coop-eventslots, below)
 
+// coop-panebags: what KeepOf set aside for that profile (name#2, #3 ...) goes into player p+1's bag, now theirs, as far as there is room; the rest
+// stays set aside for the next start. As ProfileBagsGive, on the copy whose lobby seats the players alone (player 1's). A quick slot's things go in one by one, the last of them with the uses left in it (as Take gives them).
+// DC_COOP_MUTATE=asides_left (twin): all of it stays aside, where no player can reach it.
+void AsidesInto(std::map<std::string, ProfileBag> &kept, int p, CUserStatus &status, const std::string &name) {
+    ITEM_PACK &pack = p == 0 ? status.item_pack : g_bags[p].pack;
+
+    for (auto it = kept.begin(); it != kept.end() && !Mutated("asides_left");) {
+        const std::string &key = it->first;
+
+        if (name.empty() || key.size() < name.size() + 2 || key.compare(0, name.size() + 1, name + "#") != 0 ||
+            !std::all_of(key.begin() + (std::ptrdiff_t) name.size() + 1, key.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+            ++it;
+            continue;
+        }
+        ProfileBag &aside = it->second;
+        int         in = 0, left = 0;
+
+        // (its places, and the three past them while it is over its room, coop-bagoverflow: what stands behind those is no thing, as Carried reads it)
+        for (int i = 0; i < std::min(aside.pack.num + (aside.overflow != 0 ? 3 : 0), 103); i++) {
+            if (aside.pack.item[i] < ITEM_DUNGEON_START) {
+                continue;
+            }
+            if (HasRoom(pack) && Put(pack, aside.pack.item[i], aside.pack.item_vol[i])) {
+                aside.pack.item[i] = -1;
+                aside.pack.item_vol[i] = 0;
+                in++;
+            } else {
+                left++;
+            }
+        }
+        for (int k = 0; k < 3; k++) {
+            s16 &item = aside.pack.quick_item_slot[k];
+            s16 &count = aside.pack.quick_item_qty[k];
+
+            while (item != -1 && count > 0 && HasRoom(pack) && Put(pack, item, count == 1 && aside.active_item_vol[k] > 0 ? aside.active_item_vol[k] : ItemDataToHaveCopy(item))) {
+                count--;
+                in++;
+            }
+            if (item != -1 && count <= 0) {
+                item = -1;
+                count = 0;
+                aside.active_item_vol[k] = 0;
+            }
+            left += item != -1 ? count : 0;
+        }
+        const int purse = p == 0 ? (int) status.money : (int) g_bags[p].gilda;
+        const int gilda = std::clamp(kMostGilda - purse, 0, (int) aside.gilda);
+
+        if (p == 0) {
+            status.money = (decltype(status.money)) (purse + gilda);
+        } else {
+            g_bags[p].gilda = (std::uint16_t) (purse + gilda);
+        }
+        aside.gilda = (std::uint16_t) (aside.gilda - gilda);
+        aside.pack.item_count = (s8) Carried(aside.pack);
+        std::fprintf(stderr, "coop-inv: profile bags: %s was set aside for %s: %d things and %d gilda go into P%d's bag, %d and %d stay\n", key.c_str(), name.c_str(), in, gilda,
+                     p + 1, left, (int) aside.gilda);
+        it = left == 0 && aside.gilda == 0 ? kept.erase(it) : std::next(it);
+    }
+    pack.item_count = (s8) Carried(pack);
+}
+
 void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &players) {
     CUserStatus *status = &status_ref;
     std::string  names[kMaxPlayers];
@@ -587,11 +649,10 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
     }
 
     // coop-joinlobby (Jep, 2026-11-07: a nameless bag is never dropped). A bag nobody owns (a seat nobody named: a lobby
-    // started alone, a save from before the profile bags) stays in its seat while nobody takes that seat, and is kept apart
-    // under a name no player can type ("?P2": the lobby's names are A-Z and 0-9) when its seat's new player has a bag of
-    // their own. Before, both were dropped.
-    bool        stays[kMaxPlayers] = {};
-    std::string filed[kMaxPlayers]; // (coop-waitingsave: the name the seat's last bag was kept under)
+    // started alone, a save from before the profile bags; v0.4's split players 3-6) stays in its seat while nobody takes that seat.
+    // coop-panebags: else it is its seat's new player's, beside the one they have (KeepOf: the fuller one has the name, the other goes into it as
+    // far as there is room, AsidesInto). It was kept apart as "?P2", a name no player can type, for good.
+    bool stays[kMaxPlayers] = {};
 
     for (int p = 0; p < count; p++) {
         if (!seated[p]) {
@@ -601,18 +662,8 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
 
         if (owner.empty()) {
             stays[p] = true;
-        } else if (!g_bag_owner[p].empty() || g_kept.count(owner) == 0) {
+        } else {
             KeepOf(g_kept, owner, held[p]);
-        } else if (!Nothing(held[p])) {
-            std::string key = "?P" + std::to_string(p + 1);
-
-            for (int n = 2; g_kept.count(key) != 0; n++) {
-                key = "?P" + std::to_string(p + 1) + "#" + std::to_string(n);
-            }
-            g_kept[key] = held[p];
-            filed[p] = key;
-            std::fprintf(stderr, "coop-inv: profile bags: P%d's nameless bag kept apart as %s (%d carried, %d gilda; %s has a bag of their own)\n", p + 1, key.c_str(),
-                         Carried(held[p].pack), held[p].gilda, owner.c_str());
         }
     }
     // Each player takes their profile's bag, else an empty one.
@@ -636,10 +687,12 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
         GiveBag(p, *status, bag);
         std::fprintf(stderr, "coop-inv: profile bags: P%d is %s, bag %s (%d carried, %d gilda; was %s's)\n", p + 1, names[p].empty() ? "?" : names[p].c_str(), how,
                     Carried(bag.pack), bag.gilda, g_bag_owner[p].empty() ? "nobody's yet" : g_bag_owner[p].c_str());
-        filed[p] = !g_bag_owner[p].empty() ? g_bag_owner[p] : filed[p];
+        AsidesInto(g_kept, p, *status, names[p]);
+        const std::string was = g_bag_owner[p]; // (coop-waitingsave: the name the seat's last bag was kept under; "": it is names[p]'s)
+
         g_bag_owner[p] = names[p];
         if (!ThisCopyJoins()) {
-            ItemsSeatPasses(p + 1, names[p], filed[p], true);
+            ItemsSeatPasses(p + 1, names[p], was, true);
         }
     }
 }
@@ -880,7 +933,7 @@ void BagSizeTestTick() {
 // coop-joinlobby: a joiner's profile bag at a join into a game in progress. The host (ProfileBagsJoinBag, as the catch-up's
 // last blob is made) reads the bag the joiner's profile takes: player 2's bag as it is when it is that profile's already (a
 // rejoin), else the profile's kept bag, else an empty one; both copies (ProfileBagsJoinTake, at the lockstep, on one tick)
-// give it to player 2. The host also files the bag player 2 had under its owner, or as ?P2 when nobody owned it (step 1's
+// give it to player 2. The host also files the bag player 2 had under its owner, or set aside for the joiner when nobody owned it (step 1's
 // rule: a nameless bag is never dropped). Bags off (OwnBags): nothing.
 // cand1112 (Jep): the give is always the blob's bag, even when this copy's owner record already names the joiner. The
 // record is not in the state set: a lobby joiner that loaded in first (coop-joinload: its own copy took the profile's bag
@@ -963,14 +1016,17 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
         if (!was.empty()) {
             KeepOf(g_kept, was, held);
         } else if (Carried(held.pack) > 0 || held.gilda > 0) {
-            const std::string seat = "?P" + std::to_string(player);
-            std::string       key = seat;
+            // coop-panebags: it is the joiner's, as at the lobby's start: set aside for them (name#2, #3 ...), and in their bag at the next start with
+            // them in the lobby, or slot load with them in the game (AsidesInto; a join alone does not put it in). DC_COOP_MUTATE=nameless_apart (twin): under "?P2", a name nobody can have, for good, as before.
+            const bool        theirs = !name.empty() && !Mutated("nameless_apart");
+            const std::string seat = theirs ? name : "?P" + std::to_string(player);
+            std::string       key = theirs ? name + "#2" : seat;
 
-            for (int n = 2; g_kept.count(key) != 0; n++) {
+            for (int n = theirs ? 3 : 2; g_kept.count(key) != 0; n++) {
                 key = seat + "#" + std::to_string(n);
             }
             g_kept[key] = held;
-            filed = key;
+            filed = theirs ? std::string() : key; // (what waits for it is the joiner's too)
             std::fprintf(stderr, "coop-inv: profile bags: the joiner's seat's nameless bag kept apart as %s (%d carried, %d gilda)\n", key.c_str(),
                          Carried(held.pack), held.gilda);
         }

@@ -1150,9 +1150,13 @@ void FishProfilesGive(const std::string owners[], const std::string names[], int
     for (int p = 0; p < count; p++) {
         held[p] = g_fish_records[p];
     }
+    // coop-panebags: a record nobody has named is its seat's new player's, as the seat's bag is: at the first lobby's start of a save, player 1's fishing
+    // points and log were put out of the game by an empty record. DC_COOP_MUTATE=nameless_fish_dropped (twin): as before.
     for (int p = 0; p < count; p++) {
-        if (!owners[p].empty() && owners[p] != names[p]) {
-            KeepOf(g_fish_kept, owners[p], held[p]);
+        const std::string &owner = !owners[p].empty() || Mutated("nameless_fish_dropped") ? owners[p] : names[p];
+
+        if (!owner.empty() && owners[p] != names[p]) {
+            KeepOf(g_fish_kept, owner, held[p]);
         }
     }
     for (int p = 0; p < count; p++) {

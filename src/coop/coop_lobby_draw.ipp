@@ -1568,12 +1568,19 @@ Result Step() {
                     }
                     CoopPartyLobbyPicks(picks, g.new_game);
                     // Each player's bag is their profile's (Jep, 2026-11-01 23:57Z).
-                    std::string guest_name;
+                    // coop-panebags: every seat's name, by its seat. Two were given: a split player 3-6 had whatever bag lay in the seat, and it
+                    // was nobody's. DC_LOBBY_MUTATE=start_bags_two (twin): player 1's and the first other seat's, as before.
+                    std::vector<std::string> names(kSeats);
 
-                    for (int s = 1; s < kSeats && guest_name.empty(); s++) {
-                        guest_name = g.seats[s].present ? SeatName(s) : std::string();
+                    for (int s = 0; s < kSeats; s++) {
+                        names[s] = g.seats[s].present ? SeatName(s) : std::string();
                     }
-                    coop::ProfileBagsStart({SeatName(0), guest_name}, g.new_game);
+                    if (Mutated("start_bags_two")) {
+                        const auto first = std::find_if(names.begin() + 1, names.end(), [](const std::string &n) { return !n.empty(); });
+
+                        names = {names[0], first != names.end() ? *first : std::string()};
+                    }
+                    coop::ProfileBagsStart(names, g.new_game);
                     // Test hook (DC_LOBBY_TEST_RELOAD_SLOT=N): slot N read again right after the start, as a load made then (Jep's
                     // pack 7 session, 2026-11-03: his load after the start put the slot's old bags back).
                     if (const int reload = TestEnvInt("DC_LOBBY_TEST_RELOAD_SLOT", -1); reload >= 0 && !g.new_game) {
