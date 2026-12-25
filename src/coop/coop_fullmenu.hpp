@@ -173,6 +173,9 @@ bool MenuBuildsWorldWeapon(int chara);
 // player's, who left with it open, Jep's 2026-10-24) ends with the menu's own way out (ExitBattleMenu), and the
 // pad leaves the menu's stick mode, or this copy's player walks with the stick stepping the quick-use slot.
 void FullMenuEndForSplit(bool keep_local = false); // coop-016: keep_local, this copy's own local menu goes on (option A)
+bool FullMenuHandKeep(int player); // coop-forcedclose: see coop_fullmenu_select.ipp
+bool FullMenuWritesOut();
+void FullMenuInOwnView(int player, void (*act)());
 // coop-pt1106-lockup: the sender's own retail floor menu goes on as a local menu as a take comes due (coop_fullmenu.cpp).
 bool FullMenuRetailToLocal(int stayer = 0);
 // coop-soakfix4: the menu beside the world (g_full), opened during a catch-up, goes on as a local menu as the lockstep starts.

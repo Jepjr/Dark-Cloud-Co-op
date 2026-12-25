@@ -2718,7 +2718,18 @@ bool CoopGeoramaParkedPress(int player) {
         g_press_until = tick + 4;
         std::printf("coop-georama: player %d's parked Georama opens again by its Select at link tick %lld, landed\n", player, tick);
     }
+    // (coop-forcedkeep, found reading: over once it is over. Each link's ticks begin at 0: at the next merge, or the next game, Select was down again for as many
+    // ticks as the link it was pressed in had run, and the Georama opened uninvited)
+    if (g_press_until >= 0 && (tick >= g_press_until || tick < g_press_until - 4)) {
+        g_press_until = -1;
+    }
     return tick < g_press_until;
+}
+
+// The session ends on this copy, or player 1 loads a save: a Georama parked and not opened again is not the next game's.
+void CoopGeoramaParkForget() {
+    g_parked = 0;
+    g_press_until = -1;
 }
 
 // coop-stage4 r4 (Jep, 2026-11-08, answer 2: the state-set change approved): her Georama as the stayer stays exactly where it is at a

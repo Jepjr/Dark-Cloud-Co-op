@@ -46,6 +46,7 @@ struct Known {
     bool                       listed = false;  // a purse's change: seen in its world's list once
     std::uint8_t               said = 0;        // a purse's change: the players who said themselves that it is in their sum, in a world of their own (bit player - 1)
     std::int64_t               told = 0;        // a purse's change: the tick this copy last told a player of it (0: never)
+    bool                       homeless = false; // coop-forcedkeep: this copy alone knew of it (ItemsWaits), in no list yet: player 1 is told, linked too
     std::string                owner;            // coop-waitingsave: a bag's thing: the profile whose bag it was for as this copy first knew of it
     std::vector<std::uint32_t> record;
 };
@@ -289,6 +290,8 @@ void Compare(CUserStatus *party, bool apart, bool put, bool alone = false) {
             here.insert(p.uid);
             const auto [it, fresh] = g_known.try_emplace(p.uid);
             Known                     &k = it->second;
+
+            k.homeless = false;
             std::vector<std::uint32_t> now(record, record + ListWords(list));
 
             if (fresh || (!k.gone && Later(p.rev, now, k.rev, k.record))) {
@@ -412,6 +415,12 @@ bool TestHoldsWord(int from, const ItemMsg &msg) {
     return true;
 }
 
+// coop-forcedkeep: what this copy alone knows of goes to player 1 also while linked: his copy writes the save, and goes on if this one's player quits.
+// DC_COOP_MUTATE=no_room_hand_untold (twin): only once it is apart, as other things.
+std::uint8_t ToldTo(const Known &k, std::uint8_t to) {
+    return k.homeless && !k.gone && LinkedAs() != kHost && !Mutated("no_room_hand_untold") ? (std::uint8_t) (to | 1) : to;
+}
+
 // What the players elsewhere have not got, till they say so: player 1 to everyone apart from him, another to player 1 (a group's leader for it).
 void TellAll() {
     std::uint8_t to = 0;
@@ -433,7 +442,7 @@ void TellAll() {
         std::vector<std::pair<const std::uint64_t, Known> *> tell;
 
         for (auto &known : g_known) {
-            if ((known.second.list == kPurses) == purses && Shared(known.second) && (to & ~known.second.has) != 0) {
+            if ((known.second.list == kPurses) == purses && Shared(known.second) && (ToldTo(known.second, to) & ~known.second.has) != 0) {
                 tell.push_back(&known);
             }
         }
@@ -445,7 +454,7 @@ void TellAll() {
 
             k.told = g_tick;
             for (const PlayerNum p : Players()) {
-                if ((to & ~k.has & (1u << p.slot())) == 0) {
+                if ((ToldTo(k, to) & ~k.has & (1u << p.slot())) == 0) {
                     continue;
                 }
                 ItemMsg msg{};
@@ -620,6 +629,37 @@ bool ItemsGiftWaits(int player, std::uint32_t gift, int item, int uses) {
         it->second.owner = OwnerNow(it->second.list);
         it->second.record = {(std::uint32_t) (std::uint16_t) item | (std::uint32_t) (std::uint16_t) uses << 16};
     }
+    return true;
+}
+
+bool ItemsWaits(int player, RecordKind kind, int chara, const void *record, std::size_t size) {
+    // (one bag for all: player 1's. The weapons are each character's, the attachments the party's)
+    const int list = kind == RecordKind::Item ? kBags + (OwnBags() ? player : 1) - 1 : kind == RecordKind::Weapon ? 1 + chara : 0;
+
+    if (player < 1 || player > kMaxPlayers || chara < 0 || chara >= 6 || !ListOwn(list) || size != (std::size_t) ListWords(list) * 4) {
+        return false;
+    }
+    std::vector<std::uint32_t> words(size / 4);
+
+    std::memcpy(words.data(), record, size);
+    if ((std::int16_t) (words[0] & 0xFFFF) <= 0 || !RecordFits(list, words.data(), words.size())) {
+        return false;
+    }
+    if (g_known_world != Lists().world) {
+        g_known.clear();
+        g_known_world = Lists().world;
+    }
+    // (an id of its own, as what a save held gets: the one it had went as it was picked up)
+    const std::uint64_t uid = (std::uint64_t) std::random_device{}() << 32 | std::random_device{}() | 1;
+    Known              &k = g_known[uid];
+
+    k = Known{};
+    k.list = list;
+    k.owner = OwnerNow(list);
+    k.homeless = true;
+    k.record = std::move(words);
+    std::fprintf(stderr, "items: %016llx (list %d, item %d) was in no bag and no place is free: it goes in once there is room\n", (unsigned long long) uid, list,
+                 (int) (std::int16_t) (k.record[0] & 0xFFFF));
     return true;
 }
 

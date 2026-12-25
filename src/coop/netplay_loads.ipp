@@ -734,6 +734,7 @@ static void EndSessionHere(PeerIx px, bool ending) {
     coop::KeyPickEndRunsForQuit(); // coop-xiaogap2: player 1's run too (the reset below keeps it through a drop or a join)
     CoopResetForSession();   // every co-op module's own state as a fresh session starts it
     coop::MembersSessionEnded(); // coop-leftover: who played which character (not in the reset above: a resync and a join's take run that too)
+    CoopMenuHandsForget();   // coop-forcedclose: not in that reset: a state taken runs it right after it kept what a menu held
     coop::lobby::SessionEnded(ending ? "the ending" : "Quit Game"); // coop-lobbyreset: the session's seats with it (its windows closed above)
     // coop-soloxiao (Jep's 11-18 playtest: a host who started the next game alone saw Xiao stand in town for a few seconds): whether
     // player 2 counts as there (coop_party.cpp's presence latch, held 5 s past her last sign) is the session's own, and went
@@ -925,11 +926,11 @@ void NetplayQueueCommand(const NetCommand &command) {
     ApplyCommand(RootCatch(), RootPeer(), g_link.player.or_host(), command, g_link.tick); // (as player above: no link, the game's own player 1)
 }
 
-// Whether one of this copy's own commands of that kind is queued or on a tick not played yet.
 std::size_t NetplayCommandsWaiting() {
     return g_command_queue.size();
 }
 
+// Whether one of this copy's own commands of that kind is queued or on a tick not played yet.
 bool NetplayCommandOnItsWay(std::uint8_t kind) {
     const auto is = [kind](const NetCommand &command) { return command.kind == kind; };
     bool       found = std::any_of(g_command_queue.begin(), g_command_queue.end(), is) || std::any_of(g_commands_left.begin(), g_commands_left.end(), is) ||

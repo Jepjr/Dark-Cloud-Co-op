@@ -96,6 +96,7 @@ void CoopGeoramaBuildersTick();
 bool CoopGeoramaCarries();
 void CoopGeoramaPark(int player);
 bool CoopGeoramaParkedPress(int player);
+void CoopGeoramaParkForget(); // the session ends on this copy, or player 1 loads a save
 // coop-stage4 r4: her Georama as the stayer goes on through the merge as her own (her copy, as the link starts), carried with the set.
 void           CoopGeoramaHerToOwn();
 void           CoopGeoramaOwnToGame(); // coop-georamasplit: at a split, on her staying copy, her own Georama becomes the game's

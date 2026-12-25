@@ -43,6 +43,11 @@ void                     ItemsWaitingTake(std::vector<ItemWaiting> things); // a
 void ItemsSeatPasses(int player, const std::string &now, const std::string &filed, bool keep);
 // a gift (its number) for player whose bag has no room: it waits for it, as any other thing would (every copy of the group alike)
 bool ItemsGiftWaits(int player, std::uint32_t gift, int item, int uses);
+// coop-forcedkeep: a thing of player's in no bag (what a menu closed under them held) that no place is free for: it waits for one, as any other thing would,
+// also in the save. kind says the record's (a bag's item: item and uses in one word). Called on that player's own copy alone, which tells player 1's
+// (linked too) and puts it in by its commands. False: this list does not go by ids, or the record is no such thing
+enum class RecordKind { Item, Attachment, Weapon };
+bool ItemsWaits(int player, RecordKind kind, int chara, const void *record, std::size_t size);
 void ItemsLoaded();                         // player 1 loaded a save: another world
 std::vector<unsigned char> ItemsBytes(int loads = 0); // with the load a joining player (loads) starts from
 void ItemsTake(const unsigned char *data, std::size_t size);
@@ -56,7 +61,6 @@ void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's
 bool ItemsReceive(int from, const void *data, int size);
 // coop-netleft: whether a record another copy sent (a bag's or ring's item, an attachment, a weapon with what is set in it) is of an item the
 // game has, of the kind that list holds, or empty. False: said as refused; the game's menus look such a number up and read through nothing.
-enum class RecordKind { Item, Attachment, Weapon };
 bool ItemRecordFits(RecordKind kind, const void *record, std::size_t size, const char *what);
 void ItemsSay(long long tick); // pt0305: at a desync, the ids' state (world, chain, gone, each list's ids) on stderr
 

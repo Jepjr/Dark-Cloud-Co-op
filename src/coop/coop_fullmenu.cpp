@@ -645,6 +645,25 @@ void SecondOut() {
     }
 }
 
+// coop-forcedclose: a menu every copy steps, closed under its player (they go down, the other escapes): what is on its cursor back into their bag.
+void FirstHandHome() {
+    BodyScope own(MenuSlot(g_full.owner));
+
+    OwnerViewBegin(g_full.owner);
+    CoopMenuHandHome(g_full.owner);
+    OwnerViewEnd();
+}
+
+void SecondHandHome() {
+    BodyScope own(MenuSlot(g_second.owner));
+
+    SecondIn();
+    OwnerViewBegin(g_second.owner);
+    CoopMenuHandHome(g_second.owner);
+    OwnerViewEnd();
+    SecondOut();
+}
+
 // A player's pad on a game pad's port 1, all of it.
 void PlayerPadIn(CGamePad &pad, int player, InputPadState &before) {
     InputPadState now{};

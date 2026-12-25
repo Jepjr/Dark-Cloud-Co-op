@@ -392,6 +392,7 @@ int  CoopWorldsArrivalHeldAs(); // (0 not held, 1 held as a joiner, 2 as the sta
 int  CoopWorldsArrivalRelease();
 bool CoopWorldsRecordClockHeld(bool held, long long tick); // swapfix2: the lone town clock's hold into a catch-up's recording (kWhatClockHeld): recorded
 bool CoopWorldsArrivalBlack();
+void CoopWorldsInOwnBag(int player, const std::function<void()> &act); // coop-parkitem: act with player's own bag in the game's pack, then each bag back where it was
 void CoopWorldsBagsOf(int player); // coop-stage4 4e part 2: player's bag (a joiner 2-6) in the party's place (CoopWorldsBagsBack undoes it)
 // coop-splitaudio: a town scene runs on this copy now (a room's event, or the town's outdoors: SceneIndoors / SceneOutdoors), as the
 // state set may bring one (a merge into a scene): its music is the scene's (coop_audio.cpp AudioSnapshotApplied).

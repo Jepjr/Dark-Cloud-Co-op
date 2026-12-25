@@ -2,7 +2,7 @@
 target port/src/game/shop.cpp
 base port/src/game/shop.cpp
 from 65af951a4155087aeb491b1cce181ee525303ca2
-to 63fb75857db6e3887c6163ff2ae2565b19b19c84
+to 0ef2ee61f59cc4ca76b4be1dde39d92da009a2a8
 @@ -31,0 +32,2
 +#include "coop/coop_menu.hpp" // coop-menus
 +#include "coop/coop_inventory.hpp" // coop-fishpools: FishExchangeOpens, FishExchangeOpenPoint
@@ -46,7 +46,108 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 +
 @@ -690,0 +718,1
 +        coop::MenuShopEnd(); // coop-menus: the purses and bags back, the walk back to player 1
-@@ -1386,0 +1415,92
+@@ -695,0 +724,100
++// coop-forcedclose: co-op closes this shop under its player (coop_townmenu.cpp): an icon on its way lands, and the goods on both sides of the counter
++// go back as retail's own way out puts them (ExitItemShop2).
++void ShopGoodsHome() {
+=1377 de98442846f900d1
+=1378 1ea4d05abc81b15f
++    }
++    if (ChargeOrShopFlag == SHOP_KIND_ITEM) {
+~2699 f52b9f51bf0985ee|        |
++    }
++}
++
++// The same as a state comes over the shop, or the town changes under it: the bag cannot be written then. Each thing of the player's in no bag (on its way,
++// or laid on the counter) and each of the shop's in the bag and not paid for (unpaid, at its place) is told to `each`, and is the shop's screen's no more.
++void ShopGoodsTake(void (*each)(int item, int place, const MENU_ITEMDATA &data, bool unpaid)) {
++    if (ShopDataMove.icon_no >= 0 && ShopDataMove.item_no >= ITEM_ATTACH_START) {
++        const int           item = ShopDataMove.item_no;
++        const MENU_ITEMDATA data = ShopDataMove.data;
++
++        each(item, ShopDataMove.to_stock ? -1 : ShopDataMove.slot_no, data, false);
++        ShopDataMove.item_no = ShopDataMove.slot_no = ShopDataMove.icon_no = -1;
++    }
++    if (ChargeOrShopFlag != SHOP_KIND_ITEM) {
++        return;
++    }
+=3361 b69555ec661e0544
++        if (ShopBoardInfo[i] == SHOP_SLOT_PLAYER_ITEM && ShopListPt[i].item_no >= ITEM_ATTACH_START) {
++            each(ShopListPt[i].item_no, -1, ShopListPt[i].data, false);
+=2602 a67fa322b2cb48d7
+=2601 1ebd69fc084d1627
++        }
++    }
++    for (int i = 0; i < 200; i++) { // (100 items, 60 weapons, 40 attachments)
++        const int     place = i < 100 ? i : i < 160 ? i - 100 : i - 160;
++        s32          &info = i < 100 ? ItemBoardInfo[place] : i < 160 ? WeaponBoardInfo[place / 10][place % 10] : AttachBoardInfo[place];
++        MENU_ITEMDATA data{};
++        int           item;
++
++        if (info != SHOP_SLOT_SHOP_GOOD) {
++            continue;
++        }
++        if (i < 100) {
++            item = ShopUserStatusPt->item_pack.item[place];
++            data.volume = ShopUserStatusPt->item_pack.item_vol[place];
++        } else if (i < 160) {
++            data.weapon = ShopUserStatusPt->chara_weapons[place / 10][place % 10];
++            item = data.weapon.item_no;
++        } else {
++            data.attach = reinterpret_cast<ATTACH_LIST *>(ShopUserStatusPt->consumable_items)[place];
++            item = data.attach.item_no;
++        }
+~1864 d815a8417bf62521|        |
++            each(item, place, data, true);
++        }
++        info = SHOP_SLOT_EMPTY;
++    }
++}
++
++// (a test's: one of the shop's items, not of the kind `other`, lifted into the bag and not paid for: which, 0 none)
++int ShopTestTakeGood(int other) {
+=2533 ed284f6085c2feba
++
++    for (int i = 0; i < 30 && ShopMenu.ready != 0 && ChargeOrShopFlag == SHOP_KIND_ITEM; i++) {
++        const int item = ShopListPt[i].item_no;
++
++        if (ShopBoardInfo[i] != SHOP_SLOT_SHOP_GOOD || item < ITEM_DUNGEON_START || item == other || WhatIsKindofItem(item) != BOARD_PAGE_ITEM) {
++            continue;
++        }
++        for (int place = 0; place < pack->num; place++) {
++            if (pack->item[place] < ITEM_ATTACH_START) {
++                pack->item[place] = item;
++                pack->item_vol[place] = ShopListPt[i].data.volume;
++                ItemBoardInfo[place] = SHOP_SLOT_SHOP_GOOD;
+~2602 a67fa322b2cb48d7|                |
+~2601 1ebd69fc084d1627|                |
++                return item;
++            }
++        }
++    }
++    return 0;
++}
++
++// (a test's: the bag's item at place laid on the counter, not dealt for yet)
++bool ShopTestLayGood(int place) {
+=1041 f4452733c96e1a19
++
++    for (int i = 0; i < 30 && ShopMenu.ready != 0 && ChargeOrShopFlag == SHOP_KIND_ITEM; i++) {
+=3406 4cf8cec694b967db
+=2602 a67fa322b2cb48d7
++            ShopListPt[i].item_no = pack->item[place];
++            ShopListPt[i].data.param[0] = pack->item_vol[place];
++            ShopBoardInfo[i] = SHOP_SLOT_PLAYER_ITEM;
++            pack->item[place] = 0;
++            pack->item_vol[place] = 0;
++            ItemBoardInfo[place] = SHOP_SLOT_EMPTY;
++            return true;
++        }
++    }
++    return false;
++}
++
+@@ -1386,0 +1515,92
 +// coop-small2: a storage cell's item, the held record as a storage record, and its size (CoopStorage*)
 +static int CoopStockCellItem(int page, int slot) {
 =3259 7ae06fa63fd15a75
@@ -139,12 +240,12 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 =3946 ee548f6a205301dc
 +    }
 +}
-@@ -1395,0 +1516,4
+@@ -1395,0 +1616,4
 +    if (ShopMenu.ready != 0 && CoopStorageOn()) {
 +        CoopChargeLanded(); // coop-small2
 +    }
 +
-@@ -1510,1 +1634,11
+@@ -1510,1 +1734,11
 - 21c765e05aa69ad7
 +                if (GamePad.Down(PAD_TRIANGLE | PAD_CROSS) != 0 && CoopStorageOn()) {
 +                    // coop-small2: the take claims the cell; its icon to the bag when the claim lands (CoopChargeLanded)
@@ -157,7 +258,7 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 +                    }
 =1451 60b2100c6f816219
 =1461 2493a3ae0adab9ee
-@@ -1726,0 +1861,9
+@@ -1726,0 +1961,9
 +                                if (CoopStorageOn()) {
 +                                    // coop-small2: back to its cell (or, taken by then, the page's first free one) as one move
 +                                    MENU_ITEMDATA held;
@@ -167,7 +268,7 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 =1748 b386e0891bc39629
 +                                    break;
 +                                }
-@@ -2021,0 +2165,26
+@@ -2021,0 +2265,26
 +                if ((mode == kind || kind == BOARD_PAGE_NONE) && CoopStorageOn()) {
 +                    // coop-small2: a lift (or a swap's) claims the cell, the held record lands in the hand when it does; a drop on an
 +                    // empty cell goes at once as one move (CoopChargeLanded, coop_storage.cpp)
@@ -194,15 +295,15 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 +                    return 0;
 +                }
 +
-@@ -2180,0 +2350,5
+@@ -2180,0 +2450,5
 +            } else if (GamePad.Down(PAD_SQUARE) && CoopStorageOn()) {
 +                if (ShopMenu.board.page != BOARD_PAGE_WEAPON) {
 +                    CoopStorageSort(ShopMenu.board.page); // coop-small2: one move, on the board as it then is
 +                }
 =2193 16f3fe3453b2f293
-@@ -5271,0 +5446,1
+@@ -5271,0 +5546,1
 +    coop::FishExchangeOpens(FishMenu.point); // coop-fishpools: what it showed, so its close writes what it took, not what it showed
-@@ -5336,0 +5512,20
+@@ -5336,0 +5612,20
 +    // coop-fishpools2: linked, a buy is claimed and granted or refused on every copy in the lockstep's order (another player's buy
 +    // from the same points may come first): the shown points as they stand, and a claim that landed taken here, as the buy below.
 +    coop::FishExchangeLive(&FishMenu.point);
@@ -223,10 +324,10 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 ~1433 fee065472be65a31|        |
 +    }
 +
-@@ -5550,1 +5745,1
+@@ -5550,1 +5845,1
 - fcf8c3bd2e614c47
 +            } else if (GamePad.Down(PAD_CIRCLE) != 0 && !coop::FishBuyWaiting()) { // (coop-fishpools2: not while a claim is out)
-@@ -5614,1 +5809,7
+@@ -5614,1 +5909,7
 - cd23c3df5ae71a15
 +                if (FishMenu.confirm == 0 && coop::FishBuyByCommand()) { // coop-fishpools2: claimed (FishBuyLanded above takes its answer)
 +                    if (enough != 0 && !coop::FishBuyWaiting()) {
@@ -235,19 +336,19 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 =4333 f4084070043a8cf4
 +                    }
 +                } else if (FishMenu.confirm == 0) {
-@@ -5892,1 +6093,3
+@@ -5892,1 +6193,3
 - 5e2423ab5c87db9d
 +    // coop-fishpools: what the exchange took off what it showed at its open, off the points as they are now (retail sets what it
 +    // showed less what it took: alone the same; together another player's catch while it was open was written over).
 +    SaveData->AddFishingPoint(FishMenu.point - coop::FishExchangeOpenPoint());
-@@ -6139,1 +6342,5
+@@ -6139,1 +6442,5
 - 9c9ffb150d2178d3
 +    // coop-fishing3 (Jep 11-18): RANK | NAME | FISH | SIZE of FISH when the log names its catchers: the board's own buttons, NAME over
 +    // the players' names, FISH made of the SIZE of FISH button's left cap and its FISH end (coop::fishlog).
 +    const bool named = coop::FishLogColumnsOn();
 +
 +    for (int i = 0; i <= 2 && !named; i++, head.y += head.height) {
-@@ -6146,0 +6354,10
+@@ -6146,0 +6454,10
 +    if (named) {
 +        using namespace coop::fishlog;
 +        const int h = head.height - 1;
@@ -258,13 +359,13 @@ to 63fb75857db6e3887c6163ff2ae2565b19b19c84
 +        DrawMenu2DSprite(FishMenuTex, CRect_i_(x + kHeadFishX + kFishCapW, head_y, kFishWordW, h), CRect_i_(0x160 + kFishWordX, 0x1A + 0x38, kFishWordW, head.height), alpha);
 +        DrawMenu2DSprite(FishMenuTex, CRect_i_(x + kHeadSizeX, head_y, kSizeHeadW, h), CRect_i_(0x160, 0x1A + 0x38, kSizeHeadW, head.height), alpha);
 +    }
-@@ -6195,2 +6412,3
+@@ -6195,2 +6512,3
 - 7c2f3bdb18531663
 - 1a670fb65de16ff8
 +            const int size_x = named ? x + coop::fishlog::kSizeX : pos_x + 0xFE; // coop-fishing3: right of the fish column
 +            DrawMenuNumber(size, size_x, pos_y + 0x18, FishMenuTex, digits, 1, alpha);
 +            DrawMenu2DSprite(FishMenuTex, CRect_i_(size_x, pos_y + 0x16, digits.width * 2, digits.height), CRect_i_(digits.x + digits.width * 10, digits.y, digits.width * 2, digits.height), alpha);
-@@ -6224,1 +6442,4
+@@ -6224,1 +6542,4
 - 5e837e8c89af0dfd
 +    if (!named) {
 ~2360 0d2c2d7c977cf6d0|        |

@@ -586,6 +586,7 @@ void LocalMenuExit(const char *unwritten, bool exit) {
             writes.emplace(true);
         }
         if (exit) {
+            CoopMenuHandHome(g_local.owner); // coop-forcedclose: before the way out counts the bag
             ExitBattleMenu(1);
         }
     }
@@ -612,6 +613,11 @@ int LocalGameLoop() {
             PartsWritesScope parts_writes(true); // coop-pt1108
             LocalWrites writes(true);
             TestMenuEscape(g_local.owner, g_local.ticks); // coop-localmenu 3d: the escape rows' hook, on the menu's own copy
+            COOP_TEST_SWITCH(int, holder, TestEnvPlayer("DC_COOP_TEST_MENU_HOLD", 0)); // coop-forcedclose (at this run's seats)
+            COOP_TEST_SWITCH(int, flier, TestEnvPlayer("DC_COOP_TEST_MENU_FLY", 0)); // (the same)
+            if (holder == g_local.owner || flier == g_local.owner) {
+                CoopTownMenuTestHoldHere(g_local.owner, flier == g_local.owner);
+            }
             // coop-localmenu 3c test hook (DC_COOP_TEST_MENU_WRITE=<player>): at that player's menu's 30th tick its step adds 7
             // gilda, as a commit in the menu would write the party status.
             COOP_TEST_SWITCH(int, writer, TestEnvPlayer("DC_COOP_TEST_MENU_WRITE", 0)); // (at this run's seats)

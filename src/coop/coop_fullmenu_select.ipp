@@ -1184,6 +1184,7 @@ int FullMenuGameLoop() {
     // menu ends here (its player goes on in the floor that stays, or leaves with the pair) and the close below starts it,
     // instead of waiting for the second to close. DC_COOP_MUTATE=second_escape_lost (twin): it waits, as before.
     if (open == 0 && g_second.live && MenuMapJumpMode != 0 && !Mutated("second_escape_lost")) {
+        SecondHandHome();
         SecondIn();
         ExitBattleMenu(1);
         SecondOut();
@@ -1211,6 +1212,7 @@ int FullMenuGameLoop() {
 
         MenuMapJumpMode = g_second.escape;
         if (!g_second.first_closed && open != 0) {
+            FirstHandHome();
             ExitBattleMenu(1);
             std::printf("coop-fullmenu: player %d's menu ends: player %d escapes from the second menu\n", g_full.owner, who);
         }
@@ -1336,6 +1338,7 @@ int FullMenuGameLoop() {
     };
 
     if (g_second.live && is_down(g_second.owner) && !Mutated("menudown")) {
+        SecondHandHome();
         g_second.live = false;
         DeleteSecondBlocks();
         std::printf("coop-fullmenu: player %d's second menu closes: down\n", g_second.owner);
@@ -1349,11 +1352,13 @@ int FullMenuGameLoop() {
         // pad stayed in the menu's stick mode (MenuModeOn 0x78), so his stick pressed the d-pad and D-pad Left/Right
         // moved the slots. DC_COOP_MUTATE=deadstick (twin): no exit, as before.
         if (FirstOpen() && !Mutated("deadstick")) {
+            FirstHandHome();
             OwnerViewBegin(g_full.owner);
             ExitBattleMenu(1);
             OwnerViewEnd();
         }
         if (g_second.live) {
+            SecondHandHome();
             g_second.live = false;
             DeleteSecondBlocks();
         }
@@ -1477,6 +1482,68 @@ void FullMenuResetForSession(bool keep_own_local) {
     }
 }
 
+// (coop-forcedclose: a menu every copy steps: what it holds is kept by its player's copy alone)
+static bool SteppedHandKeep(int player) {
+    const bool first = FirstOpen() && g_full.owner == player, second = g_second.live && g_second.owner == player;
+
+    if (!first && !second) {
+        return false;
+    }
+    BodyScope own(MenuSlot(player));
+
+    if (second) {
+        SecondIn();
+    }
+    OwnerViewBegin(player);
+    CoopMenuHandKeep(player, ED_MENU_BATTLE);
+    OwnerViewEnd();
+    if (second) {
+        SecondOut();
+    }
+    return true;
+}
+
+// coop-forcedclose: this copy's own floor menu's held thing kept as a state is taken over it (CoopMenuHandsKeep). False: none open.
+bool FullMenuHandKeep(int player) {
+    if (!g_local.live) {
+        return SteppedHandKeep(player);
+    }
+    BodyScope own(MenuSlot(g_local.owner));
+
+    OwnerViewBegin(g_local.owner);
+    {
+        LocalWrites writes(false); // (its own edits not applied yet over the bag, as its draw reads it)
+        CoopMenuHandKeep(g_local.owner, ED_MENU_BATTLE);
+    }
+    OwnerViewEnd();
+    return true;
+}
+
+// ... and act on a floor in that player's view, its writes to every copy, as a menu's step (CoopMenuHandsBack). Not where its body is not placed yet.
+void FullMenuInOwnView(int player, void (*act)()) {
+    if (mode != 3 /* GAME_MODE_DUNGEON */ || UserStatus == nullptr) {
+        return;
+    }
+    BodyScope  own(MenuSlot(player));
+    const bool view = OwnerHasView(player);
+
+    if (view && CurBody().loaded_chara < 0) {
+        return;
+    }
+    OwnerViewBegin(player);
+    if (!view || !OwnBags() || g_full.bag_swapped || CoopWorldsBagsSwapped()) {
+        LocalWrites writes(true);
+
+        act();
+    }
+    OwnerViewEnd();
+}
+
+// ... and whether writes of this copy's menus are on no tick yet.
+bool FullMenuWritesOut() {
+    return !g_pokes.empty();
+}
+
 void FullMenuEndForJob() {
     if (g_full.live || g_local.live || g_second.live) {
         std::printf("coop-fullmenu: a job starts with a menu open (full %d, local %d, second %d): it ends first\n", g_full.live ? 1 : 0,
@@ -1484,9 +1551,13 @@ void FullMenuEndForJob() {
     }
     FullMenuEndForSplit();
     FullMenuResetForSession();
+    CoopMenuHandsForJob();
 }
 
 void FullMenuEndForSplit(bool keep_local) {
+    if (g_second.live) {
+        SecondHandHome(); // coop-forcedclose
+    }
     if (g_full.live) {
         g_full.live = false;
         // (coop-ghostfeather: in its owner's view, as its down close's is: its tidy and count its owner's bag, not player 1's.
@@ -1497,6 +1568,7 @@ void FullMenuEndForSplit(bool keep_local) {
         if (view) {
             OwnerViewBegin(g_full.owner);
         }
+        CoopMenuHandHome(g_full.owner); // coop-forcedclose
         ExitBattleMenu(1);
         if (view) {
             OwnerViewEnd();

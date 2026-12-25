@@ -941,14 +941,16 @@ void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put, 
     const coop::TakeWhy   why = own ? coop::TakeWhy::OwnCheckpoint : as;
 
     NetplayTestResyncLeftovers();
+    std::memcpy(&header, state.data(), sizeof header);
+    if ((why == coop::TakeWhy::CatchUp || why == coop::TakeWhy::Resync) && header.menu_load == 0) {
+        CoopMenuHandsKeep(why == coop::TakeWhy::Resync); // coop-forcedclose: before the state's bags are put
+    }
     if (!own && !raw_put) {
         PutResyncRaw(state);
     }
     coop::TransitionTakeState(why, coop::TakePart::Puts, "TakeState"); // coop-dungeonp2: each bag home before the save is put
 
     poison_counter = 0; // as a fresh session (Begin): both copies bite on one clock
-
-    std::memcpy(&header, state.data(), sizeof header);
 
     // The own_load twin (on the joiner): a load the host made leaves this copy's SaveData as it was.
     std::memcpy((void *) SaveData, state.data() + sizeof header, sizeof(CSaveData));

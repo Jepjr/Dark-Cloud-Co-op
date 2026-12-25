@@ -59,6 +59,7 @@
 #include "btactstatus.hpp" // coop-cutsceneview: whether the scene draws its player
 #include "npcharacter.hpp" // coop-mayorhouse: the room's villagers drawn
 #include "menu_draw.hpp" // coop-floorgate: MENU_SOUND_*
+#include "menu_inventory.hpp" // coop-forcedkeep: ItemDataToHaveCopy (a test hook)
 #include "menu_save.hpp" // coop-apartsync: GetAddAttachItem, as _SITEM_GET
 #include "snd.hpp"       // coop-floorgate: SndSePlay
 #include "save/save_slots.hpp" // coop-waitingsave: TestGive's save
@@ -1748,6 +1749,9 @@ static bool MergeHeldForTestMenu() {
     }
     if (her && std::strcmp(p2_spec, "talk") == 0) {
         return !(EdInteriorFlag == 0 && GameMode == ED_MODE_TALK); // (coop-stage4 4e part 2: held till her talk runs)
+    }
+    if (her && std::strncmp(p2_spec, "hold", 4) == 0) {
+        return !CoopTownMenuTestHeld(); // (coop-parkitem: held till something is on the menu's cursor)
     }
     return build ? !ApartBuilds() : !(EdInteriorFlag == 0 && (GameMode == ED_MODE_MENU_INIT || GameMode == ED_MODE_MENU));
 }
@@ -6846,6 +6850,7 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
     } else if (delta[0] == kWhatSlot) {
         return slotsync::Replay((std::uint32_t) delta[1]);
     } else if (delta[0] == kWhatLoaded) {
+        CoopMenuHandsForget(); // coop-forcedclose: what this copy kept was the game's before his load
         // coop-saveload: the merge takes both copies to his. coop-loadpull: at once, wherever this copy is (MergeReady).
         g_state.load_pull = true;
         std::snprintf(line, sizeof line, "applied: player 1 loaded a save (file %d); %s", delta[1],
@@ -10180,6 +10185,31 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
             next = index >= 0 ? std::strchr(next, ',') : next;
             next += next != nullptr && *next == ',' ? 1 : 0;
             slotsync::TestSetSlot(region, index, value, "linked");
+        }
+    }
+    // coop-forcedkeep: DC_WORLDS_TEST_LINKED_FULL=PLAYER:ITEM: once that player's bag's first place, held till then, has been empty for 30 ticks (its thing
+    // is on their menu's cursor), every free place of the bag gets ITEM, those past its room too, on every linked copy on one tick
+    if (static const char *const full = TestEnv("DC_WORLDS_TEST_LINKED_FULL"); full != nullptr && up && !g_state.apart) {
+        COOP_LOCAL_FN(test) static int empty = -1; // (-1: not held yet)
+        int        player = 0, item = 0;
+        ITEM_PACK *pack = std::sscanf(full, "%d:%d", &player, &item) == 2 ? CoopWorldsBagPack(TestSeatOf(player), false) : nullptr;
+
+        if (pack != nullptr && empty < 30) {
+            empty = pack->item[0] >= ITEM_ATTACH_START ? 0 : empty >= 0 ? empty + 1 : empty;
+            if (empty == 30) {
+                int filled = 0;
+
+                for (int i = 0; i < pack->num + 3 && i < 103; i++) {
+                    if (pack->item[i] < ITEM_ATTACH_START) {
+                        pack->item[i] = (s16) item;
+                        pack->item_vol[i] = (s16) ItemDataToHaveCopy(item);
+                        filled++;
+                    }
+                }
+                coop::ItemsRecount(*pack);
+                std::fprintf(stderr, "worlds: test: this copy (linked) fills player %d's bag with item %d: %d places, none free, at link tick %lld\n",
+                             TestSeatOf(player), item, filled, (long long) tick);
+            }
         }
     }
     // DC_WORLDS_TEST_LINKED_USE=T:EVERY:ITEM+ITEM...: likewise, player 2's bag and the key ring lose one ITEM more at each EVERY ticks from T on
@@ -15776,7 +15806,13 @@ static void TestApartPresses() {
             return;
         }
         // =shop (coop-stage4 r6): shop 1 as its keeper's talk opens it, once she walks apart outdoors, her menu for the merge.
-        if (std::strcmp(p2_merge_menu, "shop") == 0) {
+        // =holdgood (coop-forcedclose): and the first item of her bag laid on its counter.
+        const bool lays = std::strcmp(p2_merge_menu, "holdgood") == 0;
+
+        if (lays && CoopWorldsApart() && mode == GAME_MODE_EDIT && !NetplayLinkUp()) {
+            CoopTownMenuTestLayStep(Self());
+        }
+        if (lays || std::strcmp(p2_merge_menu, "shop") == 0) {
             COOP_LOCAL_FN(test) static bool opened = false;
 
             if (walks && !NetplayLinkUp() && !opened) {
@@ -15786,6 +15822,16 @@ static void TestApartPresses() {
                 std::fprintf(stderr, "worlds: test: her shop opens apart\n");
             }
             g_test_p2_buttons = 0;
+            return;
+        }
+        // =holditem, holdweapon (coop-parkitem): her Triangle, then Cross on the ring to its first page, the Items.
+        if (std::strncmp(p2_merge_menu, "hold", 4) == 0) {
+            const bool ring = CoopWorldsApart() && mode == GAME_MODE_EDIT && CoopTownMenuTestRing();
+
+            if (CoopWorldsApart() && mode == GAME_MODE_EDIT && !NetplayLinkUp()) {
+                CoopTownMenuTestHoldStep(Self(), std::strcmp(p2_merge_menu, "holdweapon") == 0);
+            }
+            g_test_p2_buttons = !(walks || ring) || NetplayLinkUp() || walk_ticks++ % 16 >= 4 ? 0 : ring ? kInputCross : kInputTriangle;
             return;
         }
         g_test_p2_buttons = walks && !NetplayLinkUp() && walk_ticks++ % 8 < 4 ? (std::strncmp(p2_merge_menu, "build", 5) == 0 ? kInputSelect : kInputTriangle) : 0;
@@ -23847,6 +23893,14 @@ void CoopWorldsLendHome() {
 
 void CoopWorldsLendIn() {
     slotsync::LendIn();
+}
+
+void CoopWorldsInOwnBag(int player, const std::function<void()> &act) {
+    const int was = slotsync::g_swapped_player;
+
+    slotsync::SwapBagsTo(coop::OwnBags() && player >= 2 ? player : 0, false, true);
+    act();
+    slotsync::SwapBagsTo(was, false, true);
 }
 
 void CoopWorldsBagsOf(int player) {

@@ -577,6 +577,8 @@ void ActorMenuSync() {
         g_menu_handler = true;
     }
 
+    CoopMenuHandsBack(); // coop-forcedclose
+
     const coop::MaybePlayer local = coop::LinkPlayer();
 
     for (int i = 0; i < kMaxPlayers; i++) {

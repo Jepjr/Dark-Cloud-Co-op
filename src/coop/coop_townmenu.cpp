@@ -50,6 +50,8 @@
 #include "gamepad.hpp"
 #include "gamepad.hpp"
 #include "menu_draw.hpp"
+#include "menu_inventory.hpp"  // coop-parkitem: PersonalBoardItemGetorSwap, WhatIsKindofItem
+#include "menuiconautoget.hpp" // coop-parkitem
 #include "mglib.hpp"
 #include "rect.hpp"
 #include "texture.hpp"
@@ -59,6 +61,7 @@
 #include "menu_save.hpp"
 #include "savedata.hpp"
 #include "shop.hpp"
+#include "shop_menu.hpp" // coop-parkitem: ShopMenu, ChargeOrShopFlag
 #include "snd.hpp"
 #include "userstatus.hpp"
 
@@ -70,6 +73,8 @@
 #include "coop/coop_fullmenu.hpp"
 #include "coop/coop_georama.hpp"
 #include "coop/coop_interact.hpp" // coop-gatepopup3: DrawCallQuestion
+#include "coop/coop_inventory.hpp" // coop-forcedclose: OwnBags
+#include "coop/coop_items.hpp" // coop-forcedkeep: ItemsWaits
 #include "coop/coop_menu.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_townmenu.hpp"
@@ -97,6 +102,10 @@ void EdSaveFrameImage(CTexture texture); // coop-menubackdrop: the menu's still 
 extern s32 mode;
 extern s32 MapNo;
 int EdGetShopNo(); // coop-p1parts (edit.cpp)
+void ShopGoodsHome();            // coop-forcedclose (shop.cpp)
+bool ShopTestLayGood(int place); // (a test's)
+int  ShopTestTakeGood(int other); // (a test's)
+void ShopGoodsTake(void (*each)(int item, int place, const MENU_ITEMDATA &data, bool unpaid));
 void EdInMenuToWalk(); // coop-stage4 4c (edit_in.cpp)
 } // namespace dc::game
 namespace dc::quest {
@@ -104,6 +113,9 @@ void CustomShopEnd();   // coop-stage4 r6: a parked shop puts retail's prices ba
 bool CustomShopActive();                // coop-pt1111e
 s16 *PortGetItemShopList(int shop_no);
 } // namespace dc::quest
+
+static bool EngineHandKeep(int player); // coop-forcedclose (below)
+static void TestShopLayStep(int player); // (a test's)
 
 namespace {
 
@@ -684,6 +696,7 @@ void HisTick() {
     const bool alone = HisAlone();
 
     if ((!Linked() && !MergeUnderWay() && !alone) || MapNo != g_his.map) {
+        EngineHandKeep(kHisPlayer); // coop-forcedclose
         HisEnd("the town changed");
         return;
     }
@@ -697,6 +710,7 @@ void HisTick() {
     InputPadState pad;
 
     if (!NetplayMenuPad(coop::kHost, pad) && !(alone && NetplayAgreedPad(coop::kHost, pad))) {
+        EngineHandKeep(kHisPlayer); // coop-forcedclose
         HisEnd("no player 1");
         return;
     }
@@ -764,6 +778,7 @@ bool ShopCall(Own &engine, int player) {
     EngineIn(engine, player);
     FullMenuStepping(player);
     FullMenuWritesBegin(true);
+    TestShopLayStep(player); // coop-forcedclose (a test's)
     const bool closed = CommonShopLoop() != 0;
     FullMenuWritesEnd();
     FullMenuStepping(0);
@@ -1355,8 +1370,13 @@ bool CoopTownP1MenuLocal() {
     return HisLocalMenu();
 }
 
+// This copy's own player as the town menus' records name it: by number.
+static int OwnNumber() {
+    return coop::PlayerToWire(coop::OwnPlayer());
+}
+
 bool CoopTownOwnMenuAlone() {
-    return GoesOnAlone(coop::PlayerToWire(coop::OwnPlayer())); // (the town menus' records are by number)
+    return GoesOnAlone(OwnNumber());
 }
 
 // coop-foldtalks (v0.3 same rules): the players whose retail town menu parks or goes on through a merge: every player (players 3-6 by
@@ -1395,12 +1415,523 @@ static void RetailMenuLeave() {
     }
 }
 
+// coop-parkitem (found reading coop-joinpieces; no player's report): what is picked up in a menu is on its cursor and in no bag. Retail's menus do not
+// close while something is held, but a park closed them under it, and the board's opening empties the cursor: the thing (a weapon with all it was
+// built up to) was gone, and the lists told every copy so. It goes home first: to the place it came from, or, that one taken since, the first free
+// one of its kind (the three past the bag's room last, as a give past the room). Inside its player's own bag (CoopWorldsInOwnBag: a park comes in
+// the link's tick, every bag home). DC_COOP_MUTATE=park_drops_hand (twin): closed under it, as before.
+template <class Free> static int FreePlace(int first, int count, Free is_free) {
+    if (first >= 0 && first < count && is_free(first)) {
+        return first;
+    }
+    for (int i = 0; i < count; i++) {
+        if (is_free(i)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static bool HandGoesHome(const IHAVEITEM &hand, const WEAPON_HAVE &weapon, const ATTACH_LIST &attach, int equipped, bool from_quick) {
+    CUserStatus *party = Status();
+    const s16    item = hand.item_no;
+
+    if (party == nullptr) {
+        return false;
+    }
+    switch (WhatIsKindofItem(item)) {
+        case BOARD_PAGE_ITEM: {
+            ITEM_PACK &pack = party->item_pack;
+
+            if (from_quick && hand.from_slot >= 0 && hand.from_slot < 3) {
+                const int        quick = hand.from_slot;
+                const ITEM_DATA *data = GetItemData(item);
+
+                if (pack.quick_item_slot[quick] < ITEM_ATTACH_START) {
+                    pack.quick_item_slot[quick] = item;
+                    pack.quick_item_qty[quick] = 1;
+                    party->active_item_vol[quick] = std::max<int>(hand.volume, 0);
+                    return true;
+                }
+                if (pack.quick_item_slot[quick] == item && pack.quick_item_qty[quick] < 9 && data != nullptr && data->stack_kind == ITEM_STACK_MULTI) {
+                    pack.quick_item_qty[quick]++;
+                    return true;
+                }
+            }
+            const int place = FreePlace(!from_quick && hand.from_page == BOARD_PAGE_ITEM && hand.from_slot < pack.num ? hand.from_slot : -1, pack.num + 3,
+                                        [&](int i) { return pack.item[i] < ITEM_ATTACH_START; });
+
+            if (place < 0) {
+                return false;
+            }
+            pack.item[place] = item;
+            pack.item_vol[place] = hand.volume;
+            party->overflow_flag = place >= pack.num ? 1 : party->overflow_flag;
+            return true;
+        }
+        case BOARD_PAGE_WEAPON: {
+            const int chara = WhoIsWeaponEquip(item);
+
+            if (chara < 0 || chara >= 6) {
+                return false;
+            }
+            WEAPON_HAVE *row = party->chara_weapons[chara];
+            const int    place = FreePlace(hand.from_page == BOARD_PAGE_WEAPON && hand.from_slot / 10 == chara ? hand.from_slot % 10 : -1, 11,
+                                           [&](int i) { return row[i].item_no < ITEM_WEAPON_START; });
+
+            if (place < 0) {
+                return false;
+            }
+            row[place] = weapon;
+            row[place].item_no = item;
+            if (equipped >= 0 && place < 10) {
+                party->equipped_weapon_slot[chara] = (s8) place; // (it was the one in use: in use again)
+            }
+            party->overflow_flag = place >= 10 ? 1 : party->overflow_flag;
+            return true;
+        }
+        case BOARD_PAGE_ATTACH: {
+            ATTACH_LIST *list = reinterpret_cast<ATTACH_LIST *>(party->consumable_items);
+
+            if (hand.from_page == WEP_MENU_ATTACH_SOCKETS && BtlHaveItemPt == &hand && DngWepHavePt != nullptr && hand.from_slot >= 0 && hand.from_slot < 6) {
+                ATTACH_LIST &socket = DngWepHavePt[WepMenu.weapon_slot].attach[hand.from_slot]; // (out of a weapon: back into it)
+
+                if (socket.item_no < ITEM_ATTACH_START) {
+                    socket = attach;
+                    socket.item_no = item;
+                    return true;
+                }
+            }
+            const bool board = hand.from_page == BOARD_PAGE_ATTACH || hand.from_page == WEP_MENU_ATTACH_BOARD;
+            const int  place = FreePlace(board && hand.from_slot < 40 ? hand.from_slot : -1, 43, [&](int i) { return list[i].item_no < ITEM_ATTACH_START; });
+
+            if (place < 0) {
+                return false;
+            }
+            list[place] = attach;
+            list[place].item_no = item;
+            party->overflow_flag = place >= 40 ? 1 : party->overflow_flag;
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+static void HandHomeSay(int item, bool home, bool waits = false) {
+    std::fprintf(stderr, "coop-townmenu: item %d, on the menu's cursor as it closed, %s\n", item,
+                 home ? "is back in its bag" : waits ? "waits for room in its bag" : "has no place to go");
+}
+
+// coop-forcedkeep (found reading coop-forcedclose; no player's report): with no free place at all, not even past the room, the held thing was gone (or, kept
+// over a state, on this copy alone: gone if its player quit or player 1 loaded a save). It waits on the items' list instead (ItemsWaits), as a gift for a
+// full bag does, on its player's own copy alone. DC_COOP_MUTATE=no_room_hand_lost (twin): as before.
+static bool HandWaits(int player, const IHAVEITEM &hand, const WEAPON_HAVE &weapon, const ATTACH_LIST &attach) {
+    const s16 item = hand.item_no;
+
+    if (player != OwnNumber() || Mutated("no_room_hand_lost")) {
+        return false;
+    }
+    switch (WhatIsKindofItem(item)) {
+        case BOARD_PAGE_ITEM: {
+            const std::uint32_t word = (std::uint32_t) (std::uint16_t) item | (std::uint32_t) (std::uint16_t) hand.volume << 16;
+
+            return ItemsWaits(player, RecordKind::Item, 0, &word, sizeof word);
+        }
+        case BOARD_PAGE_WEAPON: {
+            WEAPON_HAVE record = weapon;
+
+            record.item_no = item;
+            return ItemsWaits(player, RecordKind::Weapon, WhoIsWeaponEquip(item), &record, sizeof record);
+        }
+        case BOARD_PAGE_ATTACH: {
+            ATTACH_LIST record = attach;
+
+            record.item_no = item;
+            return ItemsWaits(player, RecordKind::Attachment, 0, &record, sizeof record);
+        }
+        default:
+            return false;
+    }
+}
+
+static int g_closing = 0;
+COOP_LOCAL(g_closing, "a call's: the player whose menu is being closed");
+
+// (what ShopGoodsHome found no place for lies on the counter still)
+static void LeftGood(int item, int, const MENU_ITEMDATA &data, bool unpaid) {
+    IHAVEITEM   hand{};
+    WEAPON_HAVE weapon{};
+    ATTACH_LIST attach{};
+    const int   page = WhatIsKindofItem((s16) item);
+
+    if (unpaid) {
+        return;
+    }
+    hand.item_no = (s16) item;
+    if (page == BOARD_PAGE_ITEM) {
+        hand.volume = (s16) data.volume;
+    } else if (page == BOARD_PAGE_WEAPON) {
+        weapon = data.weapon;
+    } else if (page == BOARD_PAGE_ATTACH) {
+        attach = data.attach;
+    }
+    HandHomeSay(item, false, HandWaits(g_closing, hand, weapon, attach));
+}
+
+static void MenuHandHome(int kind, int player) {
+    if (IsShop(kind)) {
+        if (ShopMenu.ready == 0) {
+            return; // (its opening still runs: what its board and counter say is an older visit's)
+        }
+        // coop-forcedclose: an icon on its way, and the goods laid on an item shop's counter and not dealt for (theirs were lost, the shop's kept
+        // unpaid). DC_COOP_MUTATE=close_keeps_counter (twin): left as they lie, as before.
+        if (!Mutated("close_keeps_counter")) {
+            ShopGoodsHome();
+            g_closing = player;
+            ShopGoodsTake(LeftGood);
+            g_closing = 0;
+        }
+        // (a storage's or a shop's: a thing out of the storage is theirs too; a shop's good not paid for is the shop's)
+        const bool goods = ChargeOrShopFlag == SHOP_KIND_ITEM && ShopHaveItemPt != nullptr && ShopHaveItemPt->slot_state == SHOP_SLOT_SHOP_GOOD;
+
+        if (ShopHaveItemPt != nullptr && ShopHaveWepPt != nullptr && ShopHaveAttachPt != nullptr && ShopHaveItemPt->item_no >= ITEM_ATTACH_START && !goods) {
+            const bool home = HandGoesHome(*ShopHaveItemPt, *ShopHaveWepPt, *ShopHaveAttachPt, ShopMenu.board.held_equipped_slot, false);
+
+            HandHomeSay(ShopHaveItemPt->item_no, home, !home && HandWaits(player, *ShopHaveItemPt, *ShopHaveWepPt, *ShopHaveAttachPt));
+            InitAllHaveData();
+            ShopMenu.board.held_equipped_slot = -1;
+        }
+        return;
+    }
+    const bool items = BattleMenuFlag == BTLMENU_STATE_ITEM, weapons = BattleMenuFlag == BTLMENU_STATE_WEAPON;
+
+    if (!items && !weapons) {
+        return; // (nothing can be held on another page: what the cursor's record says there is an older visit's)
+    }
+    for (int i = 0; items && i < 64 && IconAutoGet.IsMoveIcon() != 0; i++) {
+        IconAutoGet.IconAutoMove(); // (on its way to a quick-use slot, in no place yet: it lands now)
+    }
+    PERSONAL_BOARD &board = items ? ItemMenuMode.board : WepMenu.board;
+    IHAVEITEM      &hand = board.held_item;
+
+    if (BtlHaveItemPt == &hand && hand.item_no >= ITEM_ATTACH_START) {
+        const bool home = HandGoesHome(hand, board.weapon, board.held_attach, board.held_equipped_slot, items && hand.slot_state == ITEM_MENU_QUICK_SLOTS);
+
+        HandHomeSay(hand.item_no, home, !home && HandWaits(player, hand, board.weapon, board.held_attach));
+        InitHaveData(&hand);
+        InitHaveWep(&board.weapon);
+        InitHaveAttach(&board.held_attach);
+        board.held_equipped_slot = -1;
+    }
+}
+
+// coop-forcedclose (found reading, after coop-parkitem): the other ways a menu is closed under its player lose what is on its cursor the same
+// way, so they put it back too (HandGoesHome). A floor's, as its player goes down in it (the likeliest: the floor runs on under a menu of one's own), at a
+// split or a question (coop_fullmenu's LocalMenuExit, FullMenuEndForSplit): at once, in its player's view, its writes to every copy as the menu's own.
+// A state taken over the menu (a resync, a catch-up from another place), and a town menu that ends as the town changes under it or its player is shown
+// nowhere (EngineHandKeep): the bag cannot be written then, so the held thing is kept here and goes back once this copy plays on with its player shown
+// (CoopMenuHandsBack), unless the state has it in the bag again: that one was taken before the pick-up. A save loaded by player 1 puts nothing back
+// (the held thing was the game's before the load). DC_COOP_MUTATE=close_drops_hand (twin): all of these drop it, as before.
+void CoopMenuHandHome(int player) {
+    if (!Mutated("close_drops_hand")) {
+        MenuHandHome(ED_MENU_BATTLE, player);
+    }
+}
+
+struct KeptHand {
+    int         player = 0;
+    IHAVEITEM   hand{};
+    WEAPON_HAVE weapon{};
+    ATTACH_LIST attach{};
+    int         equipped = -1;
+    bool        quick = false;
+    int         had = 0;    // how many its player's bag held as the state came, this one not among them
+    int         waited = 0; // ticks played on since
+    int         rest = 0;   // ticks till it is tried again: its player's bag had no place at all
+    bool        full = false; // that was so once: said, and not looked for in the bag any more (more of its kind may have come since)
+    bool        unpaid = false; // the shop's, in the bag and not paid for (had: this one among them): out of it again, not back
+};
+static std::vector<KeptHand> g_kept_hands;
+COOP_LOCAL(g_kept_hands, "this copy's own: what its player's menu held as a state closed it, till it goes back (as the menu's own writes, by command)");
+
+static int CountOf(int item) {
+    const CUserStatus *party = Status();
+    int                n = 0;
+
+    for (int i = 0; party != nullptr && i < 103; i++) {
+        n += party->item_pack.item[i] == item ? 1 : 0;
+    }
+    for (int i = 0; party != nullptr && i < 3; i++) {
+        n += party->item_pack.quick_item_slot[i] == item ? (int) party->item_pack.quick_item_qty[i] : 0;
+    }
+    for (int i = 0; party != nullptr && i < 66; i++) {
+        const WEAPON_HAVE &weapon = party->chara_weapons[i / 11][i % 11];
+
+        n += weapon.item_no == item ? 1 : 0;
+        // (an attachment taken out of a weapon: a state from before that has it in there still)
+        for (const ATTACH_LIST &set : weapon.attach) {
+            n += weapon.item_no >= ITEM_WEAPON_START && set.item_no == item ? 1 : 0;
+        }
+    }
+    for (int i = 0; party != nullptr && i < 43; i++) {
+        n += reinterpret_cast<const ATTACH_LIST *>(party->consumable_items)[i].item_no == item ? 1 : 0;
+    }
+    return n;
+}
+
+// What lies on an item shop's counter, or is on its way to a place, is in no bag either, and the shop's goods in the bag are not paid for: kept the same way
+// (ShopGoodsTake, shop.cpp). The shop's first: their places are free again for the player's own. DC_COOP_MUTATE=close_keeps_counter (twin): left, as before.
+static int g_keeping = 0;
+COOP_LOCAL(g_keeping, "a call's: the player whose shop's goods are being kept");
+
+static void KeepGood(int item, int place, const MENU_ITEMDATA &data, bool unpaid) {
+    KeptHand  kept;
+    const int page = WhatIsKindofItem((s16) item);
+
+    kept.player = g_keeping;
+    kept.unpaid = unpaid;
+    kept.hand.item_no = (s16) item;
+    kept.hand.volume = page == BOARD_PAGE_ITEM ? (s16) data.volume : (s16) 0;
+    kept.hand.from_page = place < 0 ? (int) BOARD_PAGE_NONE : page;
+    kept.hand.from_slot = place;
+    if (page == BOARD_PAGE_WEAPON) {
+        kept.weapon = data.weapon;
+    } else if (page == BOARD_PAGE_ATTACH) {
+        kept.attach = data.attach;
+    }
+    kept.had = CountOf(item);
+    g_kept_hands.insert(unpaid ? g_kept_hands.begin() : g_kept_hands.end(), kept);
+    std::fprintf(stderr, "coop-townmenu: item %d, %s as player %d's shop is closed under them, is kept till this copy plays on\n", item,
+                 unpaid ? "the shop's and not paid for" : "on the counter or on its way", g_keeping);
+}
+
+// (and an item on its way to a quick-use slot from the Items page)
+static void KeepFlying(int player) {
+    for (MENU_AUTO_GET_ICON &icon : IconAutoGet.icon) {
+        if (icon.item < ITEM_ATTACH_START || icon.slot < 0 || icon.slot >= 3) {
+            continue;
+        }
+        KeptHand kept;
+
+        kept.player = player;
+        kept.hand.item_no = icon.item;
+        kept.hand.volume = icon.volume;
+        kept.hand.from_page = BOARD_PAGE_NONE;
+        kept.hand.from_slot = icon.slot;
+        kept.quick = true;
+        kept.had = CountOf(icon.item);
+        g_kept_hands.push_back(kept);
+        std::fprintf(stderr, "coop-townmenu: item %d, on its way to player %d's quick-use slot %d as a state is taken over the menu, is kept till this copy plays on\n",
+                     (int) icon.item, player, (int) icon.slot);
+        std::memset((void *) &icon, -1, sizeof icon);
+    }
+}
+
+void CoopMenuHandKeep(int player, int kind) {
+    if (IsShop(kind) && ShopMenu.ready != 0 && !Mutated("close_keeps_counter")) {
+        g_keeping = player;
+        ShopGoodsTake(KeepGood);
+        g_keeping = 0;
+    }
+    if (!IsShop(kind) && BattleMenuFlag == BTLMENU_STATE_ITEM && !Mutated("close_drops_hand")) {
+        KeepFlying(player);
+    }
+    const bool      shop = IsShop(kind), items = BattleMenuFlag == BTLMENU_STATE_ITEM;
+    PERSONAL_BOARD *board = shop ? &ShopMenu.board : items ? &ItemMenuMode.board : BattleMenuFlag == BTLMENU_STATE_WEAPON ? &WepMenu.board : nullptr;
+
+    if (Mutated("close_drops_hand") || board == nullptr || (shop && ShopMenu.ready == 0) || (shop ? ShopHaveItemPt : BtlHaveItemPt) != &board->held_item ||
+        board->held_item.item_no < ITEM_ATTACH_START ||
+        (shop && ChargeOrShopFlag == SHOP_KIND_ITEM && board->held_item.slot_state == SHOP_SLOT_SHOP_GOOD)) { // (not paid for: the shop's)
+        return;
+    }
+    KeptHand kept;
+
+    kept.player = player;
+    kept.hand = board->held_item;
+    kept.weapon = board->weapon;
+    kept.attach = board->held_attach;
+    kept.equipped = board->held_equipped_slot;
+    kept.quick = !shop && items && kept.hand.slot_state == ITEM_MENU_QUICK_SLOTS;
+    kept.had = CountOf(kept.hand.item_no);
+    // (an attachment goes back to the board, not into the weapon it came out of: the state may have another weapon there)
+    if (kept.hand.from_page == WEP_MENU_ATTACH_SOCKETS) {
+        kept.hand.from_page = BOARD_PAGE_NONE;
+    }
+    g_kept_hands.push_back(kept);
+    InitHaveData(&board->held_item);
+    std::fprintf(stderr, "coop-townmenu: item %d, on player %d's menu's cursor as a state is taken over it, is kept till this copy plays on\n", (int) kept.hand.item_no,
+                 player);
+}
+
+static bool EngineHandKeep(int player) {
+    Own &engine = g_owns[player - 1];
+
+    if (!engine.on || !engine.local_engine || engine.state.empty()) {
+        return false;
+    }
+    EngineIn(engine, player);
+    FullMenuWritesBegin(false); // (its own edits not applied yet over the bag, as its draw reads it)
+    CoopMenuHandKeep(player, engine.kind);
+    FullMenuWritesEnd();
+    EngineOut(engine, player);
+    return true;
+}
+
+void CoopMenuHandsKeep(bool in_lockstep) {
+    const int player = OwnNumber();
+
+    if (player < 1 || player > kMaxPlayers || EngineHandKeep(player) || coop::FullMenuHandKeep(player) || !CoopTownMenuCarries()) {
+        return;
+    }
+    // (retail's own, in place: apart, the pack is its player's bag. In a lockstep that menu is player 1's on every copy: his copy alone keeps what is in it.
+    // And only once it is built: as it opens, a shop's counter is an older visit's)
+    const bool built = EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU : CoopTownRoomModeNow() == 7; // ED_IN_MODE_MENU
+
+    if (built && (!in_lockstep || player == kHisPlayer)) {
+        CoopMenuHandKeep(player, g_p1_menu);
+    }
+}
+
+// (of several of one kind kept, one is settled: `more` in the bag than they counted)
+static void KeptSettled(int item, int more) {
+    g_kept_hands.erase(g_kept_hands.begin());
+    for (KeptHand &other : g_kept_hands) {
+        other.had += other.hand.item_no == item ? more : 0;
+    }
+}
+
+// A shop's good out of the bag again, from its place or from where the state has it. False: it is not there.
+static bool UnpaidOut(const KeptHand &kept) {
+    CUserStatus *party = Status();
+    const int    item = kept.hand.item_no, at = kept.hand.from_slot;
+
+    if (party == nullptr) {
+        return false;
+    }
+    switch (WhatIsKindofItem((s16) item)) {
+        case BOARD_PAGE_ITEM: {
+            ITEM_PACK &pack = party->item_pack;
+            const int  place = FreePlace(at, 103, [&](int i) { return pack.item[i] == item; });
+
+            if (place < 0) {
+                return false;
+            }
+            pack.item[place] = 0;
+            pack.item_vol[place] = 0;
+            return true;
+        }
+        case BOARD_PAGE_WEAPON: {
+            // (another of its kind may be the player's own, built up: only this very one)
+            const int place = FreePlace(at, 60, [&](int i) { return std::memcmp(&party->chara_weapons[i / 10][i % 10], &kept.weapon, sizeof(WEAPON_HAVE)) == 0; });
+
+            if (place < 0) {
+                return false;
+            }
+            InitHaveWep(&party->chara_weapons[place / 10][place % 10]);
+            return true;
+        }
+        case BOARD_PAGE_ATTACH: {
+            ATTACH_LIST *list = reinterpret_cast<ATTACH_LIST *>(party->consumable_items);
+            const int    place = FreePlace(at, 43, [&](int i) { return std::memcmp(&list[i], &kept.attach, sizeof(ATTACH_LIST)) == 0; });
+
+            if (place < 0) {
+                return false;
+            }
+            InitHaveAttach(&list[place]);
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+static void HandBackNow() {
+    KeptHand  &kept = g_kept_hands.front();
+    const int  item = kept.hand.item_no;
+
+    if (kept.unpaid) {
+        const bool out = CountOf(item) >= kept.had && UnpaidOut(kept);
+
+        std::fprintf(stderr, "coop-townmenu: item %d, the shop's and not paid for, %s\n", item, out ? "is out of the bag again" : "is not in the bag");
+        KeptSettled(item, -1);
+        return;
+    }
+    const bool there = !kept.full && CountOf(item) > kept.had;
+    const bool home = there || HandGoesHome(kept.hand, kept.weapon, kept.attach, kept.equipped, kept.quick);
+
+    if (there) {
+        std::fprintf(stderr, "coop-townmenu: item %d, held as its menu was closed, is in its bag already\n", item);
+    } else if (home || !kept.full) {
+        HandHomeSay(item, home);
+    }
+    if (home) {
+        KeptSettled(item, 1);
+        return;
+    }
+    if (HandWaits(kept.player, kept.hand, kept.weapon, kept.attach)) {
+        HandHomeSay(item, false, true);
+        KeptSettled(item, 0);
+        return;
+    }
+    kept.full = true; // (it stays kept till a place is free, and those kept after it go first)
+    kept.rest = 30;
+    std::rotate(g_kept_hands.begin(), g_kept_hands.begin() + 1, g_kept_hands.end());
+}
+
+void CoopMenuHandsBack() {
+    if (g_kept_hands.empty()) {
+        return;
+    }
+    const int player = g_kept_hands.front().player;
+
+    if (player != OwnNumber()) { // (this copy is another player's now: another game)
+        g_kept_hands.erase(g_kept_hands.begin());
+        return;
+    }
+    if (NetplayLinkUp() && (NetplayNoLockstep() || NetplayArrivingNow() || CoopWorldsPairApart())) {
+        return; // (landing)
+    }
+    for (KeptHand &kept : g_kept_hands) {
+        kept.rest -= kept.rest > 0 ? 1 : 0;
+    }
+    const auto due = std::find_if(g_kept_hands.begin(), g_kept_hands.end(), [](const KeptHand &kept) { return kept.rest == 0; });
+
+    if (due == g_kept_hands.end()) {
+        return;
+    }
+    std::rotate(g_kept_hands.begin(), due, g_kept_hands.end()); // (the first one due to the front)
+    // (its menu's writes still on their way first: the pick-up may be one of them)
+    if (coop::FullMenuWritesOut() && g_kept_hands.front().waited++ < 300) {
+        return;
+    }
+    if (mode != kTownMode) {
+        coop::FullMenuInOwnView(player, HandBackNow);
+        return;
+    }
+    if (NetplayLinkUp() && !Allowed(coop::LinkPlayer())) {
+        return; // (not shown in the town yet: its writes land in its bag by its walker)
+    }
+    Own view;
+
+    ViewBegin(view, player);
+    if (player == kHisPlayer || !coop::OwnBags() || view.bag_swapped || CoopWorldsBagsSwapped()) {
+        FullMenuWritesBegin(true);
+        HandBackNow();
+        FullMenuWritesEnd();
+    }
+    ViewEnd(view);
+}
+
 void CoopTownMenuPark(int player) {
     if (!CoopTownMenuCarries() || player < 1 || player > PlayersCarried()) {
         return;
     }
     const bool built = EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU : CoopTownRoomModeNow() == 7; // ED_IN_MODE_MENU
 
+    if (built && !Mutated("park_drops_hand")) {
+        CoopWorldsInOwnBag(player, [player] { MenuHandHome(g_p1_menu, player); });
+    }
     if (IsShop(g_p1_menu)) {
         // coop-stage4 r6: an arriver's shop closes at the link (Jep 11-08: an arriver's menu may): its visit was in the world the set replaces.
         std::printf("coop-townmenu: player %d's shop closes for the landing (indoors %d)\n", player, EdInteriorFlag != 0 ? 1 : 0);
@@ -1413,6 +1944,230 @@ void CoopTownMenuPark(int player) {
     g_reopen[player - 1] = built ? MenuSelect[1] : 0;
     std::printf("coop-townmenu: player %d's menu parks for the landing on page %d (indoors %d)\n", player, g_reopen[player - 1], EdInteriorFlag != 0 ? 1 : 0);
     RetailMenuLeave();
+}
+
+// Test hook (coop-parkitem: DC_WORLDS_TEST_MERGE_IN_MENU_P2=holditem / holdweapon, this copy apart with its menu open): once on the Items page, retail's
+// own pick-up puts the bag's first item (a Repair Powder where there is none) or a spare weapon (one like that in use where there is none) on the cursor.
+// Not the weapon in use: player 1's copy keeps that one while its slot there still names it. What is planted lies there 90 ticks first, so that player 1's
+// copy has it (the lists tell every 30) and can lose it. Held from 40 ticks after the pick-up, told by then, as the merge comes. Said again each second
+// once landed: how many of it its player has.
+struct TestHand {
+    bool weapon = false;
+    int  item = 0, had = 0, chara = 0, slot = 0, waited = 0, ticks = 0, player = 0;
+};
+static TestHand g_test_hand;
+COOP_LOCAL(g_test_hand, "a test's");
+
+static int TestHandCount() {
+    const CUserStatus *party = Status();
+    int                n = 0;
+
+    for (int i = 0; party != nullptr && i < party->item_pack.num + 3; i++) {
+        n += party->item_pack.item[i] == g_test_hand.item ? 1 : 0;
+    }
+    for (int i = 0; party != nullptr && i < 11; i++) {
+        n += party->chara_weapons[g_test_hand.chara][i].item_no == g_test_hand.item ? 1 : 0;
+    }
+    return n;
+}
+
+bool CoopTownMenuTestRing() {
+    return ::GameMode == ED_MODE_MENU && EdInteriorFlag == 0 && BattleMenuFlag == BTLMENU_STATE_MAIN;
+}
+
+bool CoopTownMenuTestHeld() {
+    return g_test_hand.ticks > 40;
+}
+
+static void TestHandPlant() {
+    CUserStatus *party = Status();
+    TestHand    &hand = g_test_hand;
+
+    if (party == nullptr) {
+        return;
+    }
+    hand.chara = std::clamp((int) party->cur_chara, 0, 5);
+    const int used = std::clamp((int) party->equipped_weapon_slot[hand.chara], 0, 9);
+
+    hand.slot = !hand.weapon ? 0 : used == 1 ? 2 : 1;
+    if (hand.weapon && party->chara_weapons[hand.chara][hand.slot].item_no < ITEM_WEAPON_START) {
+        party->chara_weapons[hand.chara][hand.slot] = party->chara_weapons[hand.chara][used];
+    }
+    if (!hand.weapon && party->item_pack.item[0] < ITEM_ATTACH_START) {
+        party->item_pack.item[0] = ITEM_REPAIR_POWDER;
+        party->item_pack.item_vol[0] = 0;
+    }
+}
+
+static void TestHandTake() {
+    CUserStatus *party = Status();
+    TestHand    &hand = g_test_hand;
+
+    if (party == nullptr) {
+        return;
+    }
+    const int slot = hand.slot;
+
+    hand.item = hand.weapon ? party->chara_weapons[hand.chara][slot].item_no : party->item_pack.item[0];
+    hand.had = TestHandCount();
+    ItemMenuMode.mode = ITEM_MENU_BOARD;
+    ItemMenuMode.board.page = hand.weapon ? BOARD_PAGE_WEAPON : BOARD_PAGE_ITEM;
+    ItemMenuMode.board.cursor = hand.weapon ? hand.chara * 10 + slot : 0;
+    const int took = PersonalBoardItemGetorSwap(ItemMenuMode.board.cursor);
+
+    ItemMenuMode.board.held_item.slot_state = ITEM_MENU_BOARD; // (as the page's Cross sets it)
+    std::fprintf(stderr, "coop-townmenu: test: item %d is on the menu's cursor (taken %d): %d had, %d left\n", hand.item, took, hand.had, TestHandCount());
+}
+
+// (coop-forcedclose: DC_COOP_TEST_MENU_FLY=<player>: the bag's first item sent to a quick-use slot instead, and kept on its way there)
+static void TestHandFly() {
+    CUserStatus *party = Status();
+    TestHand    &hand = g_test_hand;
+
+    if (party == nullptr) {
+        return;
+    }
+    ITEM_PACK &pack = party->item_pack;
+    int        slot = 0;
+
+    while (slot < 2 && pack.quick_item_slot[slot] >= ITEM_ATTACH_START) {
+        slot++;
+    }
+    hand.item = pack.item[0];
+    hand.had = TestHandCount();
+    IconAutoGet.IconMoveTarSet(0, slot, hand.item, pack.item_vol[0], 376.0f, 120.0f);
+    pack.item[0] = -1;
+    std::fprintf(stderr, "coop-townmenu: test: item %d is on its way to quick-use slot %d: %d had, %d left\n", hand.item, slot, hand.had, TestHandCount());
+}
+
+// (coop-forcedclose: DC_COOP_TEST_MENU_HOLD=<player>: the same on a floor, once on its own menu's Items page, inside that menu's view and writes)
+void CoopTownMenuTestHoldHere(int player, bool fly) {
+    if (fly && g_test_hand.item != 0) {
+        IconAutoGet.icon[0].x = IconAutoGet.icon[0].item > 0 ? 376.0f : IconAutoGet.icon[0].x;
+        return;
+    }
+    if (g_test_hand.item == 0 && BattleMenuFlag == BTLMENU_STATE_ITEM && ItemMenuMode.state == ITEM_MENU_STATE_IDLE) {
+        g_test_hand.player = player;
+        if (const int waited = g_test_hand.waited++; waited == 0) {
+            TestHandPlant();
+        } else if (waited >= 90) {
+            fly ? TestHandFly() : TestHandTake();
+        }
+    }
+}
+
+// The session ends on this copy (Quit Game, the ending): a thing kept is not the next game's.
+void CoopMenuHandsForget() {
+    g_kept_hands.clear();
+    CoopGeoramaParkForget();
+}
+
+// (a test run's next job, FullMenuEndForJob: its own pick-up, and nothing kept from the last one's)
+void CoopMenuHandsForJob() {
+    g_test_hand = TestHand{};
+    CoopMenuHandsForget();
+}
+
+void CoopTownMenuTestHoldStep(int player, bool weapon) {
+    if (g_test_hand.item != 0) {
+        g_test_hand.ticks++;
+    } else if (::GameMode == ED_MODE_MENU && EdInteriorFlag == 0 && BattleMenuFlag == BTLMENU_STATE_ITEM && ItemMenuMode.state == ITEM_MENU_STATE_IDLE) {
+        g_test_hand.weapon = weapon;
+        g_test_hand.player = player;
+        if (const int waited = g_test_hand.waited++; waited == 0) {
+            CoopWorldsInOwnBag(player, TestHandPlant);
+        } else if (waited >= 90) {
+            CoopWorldsInOwnBag(player, TestHandTake);
+        }
+    }
+}
+
+// (coop-forcedclose: =holdgood, the shop open: the bag's first item laid on its counter)
+static void TestHandLay() {
+    CUserStatus *party = Status();
+
+    if (party == nullptr) {
+        return;
+    }
+    if (party->item_pack.item[0] < ITEM_ATTACH_START) {
+        party->item_pack.item[0] = ITEM_REPAIR_POWDER;
+        party->item_pack.item_vol[0] = 0;
+    }
+    const int item = party->item_pack.item[0];
+
+    g_test_hand.item = item;
+    g_test_hand.had = TestHandCount();
+    if (!ShopTestLayGood(0)) { // (its board not up yet)
+        g_test_hand.item = 0;
+        return;
+    }
+    std::fprintf(stderr, "coop-townmenu: test: item %d is on the shop's counter: %d had, %d left\n", item, g_test_hand.had, TestHandCount());
+}
+
+void CoopTownMenuTestLayStep(int player) {
+    if (g_test_hand.item != 0) {
+        g_test_hand.ticks++;
+    } else if (::GameMode == ED_MODE_MENU && EdInteriorFlag == 0) { // (her shop: the hook opens no other menu)
+        g_test_hand.player = player;
+        if (const int waited = g_test_hand.waited++; waited == 0) {
+            CoopWorldsInOwnBag(player, TestHandPlant);
+        } else if (waited >= 90) {
+            CoopWorldsInOwnBag(player, TestHandLay);
+        }
+    }
+}
+
+// (coop-forcedclose: DC_COOP_TEST_SHOP_LAY=<player>:<tick>, the same on every copy: that player's shop opens in the linked town as a keeper's talk opens it, and
+// inside its view and writes the bag's first item is laid on its counter and one of the shop's is in the bag, not paid for)
+static bool TestShopLayFor(int player, int *at) {
+    COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_SHOP_LAY"));
+    int who = 0;
+
+    return spec != nullptr && std::sscanf(spec, "%d:%d", &who, at) == 2 && who == player;
+}
+
+static void TestShopLayOpens(int player) {
+    COOP_LOCAL_FN(test) static bool opened = false;
+    int at = 0;
+
+    COOP_TEST_TRACE_RESET(opened, false);
+    if (!opened && TestShopLayFor(player, &at) && NetplayLinkTick() >= at) {
+        opened = true;
+        EdSetShopNo(1);
+        CoopTownHerShopOpens(ED_MENU_SHOP);
+    }
+}
+
+static void TestShopLayStep(int player) {
+    int at = 0;
+
+    if (!TestShopLayFor(player, &at) || g_test_hand.item != 0 || ShopMenu.ready == 0) {
+        return;
+    }
+    g_test_hand.player = player;
+    if (const int waited = g_test_hand.waited++; waited == 0) {
+        TestHandPlant();
+    } else if (waited >= 90) {
+        TestHandLay();
+        if (g_test_hand.item != 0) {
+            std::fprintf(stderr, "coop-townmenu: test: the shop's item %d is in the bag, not paid for\n", ShopTestTakeGood(g_test_hand.item));
+        }
+    }
+}
+
+static void TestHandLine() {
+    const CUserStatus *party = Status();
+
+    if (party != nullptr) {
+        std::fprintf(stderr, "coop-townmenu: test: landed, link tick %lld: %d of item %d (%d had), weapon in use: slot %d\n", (long long) NetplayLinkTick(),
+                     TestHandCount(), g_test_hand.item, g_test_hand.had, (int) party->equipped_weapon_slot[g_test_hand.chara]);
+    }
+}
+
+static void TestHandSay() {
+    if (g_test_hand.item != 0 && NetplayLinkUp() && !NetplayArrivingNow() && !CoopWorldsPairApart() && NetplayLinkTick() % 60 == 0) {
+        CoopWorldsInOwnBag(g_test_hand.player, TestHandLine);
+    }
 }
 
 // Retail's menu, open, as player's local one: its globals, pad and work memory in place as that player's engine where it runs (here), the bits set and
@@ -1983,6 +2738,7 @@ void CoopTownMenusTick() {
     RetailMenuLeavesLockstep(); // coop-soakdesync (before the swap due: her menu goes local first, as at a take)
     CoopTownSwapDeferTick(); // coop-stage4 4e part 2
     ReopenParked();
+    TestHandSay(); // (coop-parkitem's test)
     coop::MoreBagsMadeForPlaying(); // (B seat runs, G3: every playing seat's bag made on every copy, before a local menu's scope)
     HisTick(); // coop-stage4 4b: his local menu (every copy its bit, his its engine)
 
@@ -2014,6 +2770,7 @@ static void PlayerTownTick(int player) {
 
     if (!NetplayPlayerPad(who, pad) && !(alone && NetplayAgreedPad(who, pad))) {
         if (g_own.on) {
+            EngineHandKeep(player); // coop-forcedclose
             End("no player");
         }
         return;
@@ -2023,6 +2780,7 @@ static void PlayerTownTick(int player) {
         std::printf("coop-townmenu: player %d's menu goes on %s at page %d after %d ticks\n", player, alone ? "alone (the link is down)" : "linked again",
                     g_own.page, g_own.ticks);
     }
+    TestShopLayOpens(player);  // coop-forcedclose (a test's)
     if (HerShopDue(pad)) { // coop-p1parts
         g_own.before = pad;
         return;
@@ -2034,6 +2792,7 @@ static void PlayerTownTick(int player) {
     g_bit_ticks = PlayerInMenu(player, kActorMenuTown) ? g_bit_ticks + 1 : 0;
 
     if (g_own.on && ((!Allowed(who) && !(g_local_engine && MergeUnderWay()) && !alone) || MapNo != g_own.map)) {
+        EngineHandKeep(player); // coop-forcedclose
         End("the town changed");
         return;
     }
@@ -2367,6 +3126,7 @@ bool CoopMenuLoadAllowed() {
 }
 
 void CoopMenuLoaded() {
+    CoopMenuHandsForget(); // coop-forcedclose: a thing kept from before this load is not the loaded game's (apart and alone too)
     // Apart (her copy in its own world, no lockstep): she hears it; the merge takes both copies to his.
     if (Enabled() && CoopWorldsPairApart()) {
         std::fprintf(stderr, "coop-saveload: player 1's load done while apart (file %d)\n", (int) ::SaveMenu.file_no);
@@ -2385,6 +3145,7 @@ void CoopMenuLoaded() {
 }
 
 void CoopTownMenuClosedByLoad() {
+    g_kept_hands.clear(); // (coop-forcedclose: a thing held before the load is not the loaded game's)
     // What she was doing as the load's resync came (the resync then resets every module: her Georama, her pause).
     const char *was = g_own.on ? "in her menu" : CoopP2Building() ? "in her Georama" : PausedOf(2) ? "paused" : mode == kTownMode ? "in town" : "elsewhere";
 

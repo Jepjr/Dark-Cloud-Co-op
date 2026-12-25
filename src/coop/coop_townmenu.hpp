@@ -40,7 +40,21 @@ bool CoopTownOwnMenuAlone(); // coop-menustays, G9: this copy's own player's tow
 // merge's link starts the sender's goes on as a local menu, the taker's parks and opens again once landed.
 bool CoopTownMenuCarries();
 void CoopTownMenuRetailToLocal(int player);
-void CoopTownMenuPark(int player);
+void CoopTownMenuPark(int player); // (coop-parkitem: what is on its cursor goes back into its player's bag first)
+void CoopTownMenuTestHoldStep(int player, bool weapon); // coop-parkitem's test hook: each tick; whether it holds; on the menu's ring
+bool CoopTownMenuTestHeld();
+void CoopTownMenuTestHoldHere(int player, bool fly);
+void CoopTownMenuTestLayStep(int player);
+// coop-forcedclose: what is on the cursor of the menu in place, back into its player's bag (in that player's view and the menu's writes, the caller's);
+// kept as a state is taken over the menu (CoopMenuHandsKeep, before the state is put; CoopMenuHandKeep: the menu in place), and put back each tick once
+// this copy plays on (CoopMenuHandsBack).
+void CoopMenuHandHome(int player);
+void CoopMenuHandsKeep(bool in_lockstep); // (a resync's: this copy steps the group's lockstep)
+void CoopMenuHandKeep(int player, int kind);
+void CoopMenuHandsBack();
+void CoopMenuHandsForget(); // the session ends on this copy: what is kept is not the next game's
+void CoopMenuHandsForJob(); // (tests)
+bool CoopTownMenuTestRing();
 // coop-soakfix5: a resync that loads the town again (not the sender's own checkpoint take) parks a menu carried through the merge.
 void CoopTownMenuParkCarriedForResync();
 // coop-inbuild: inside a building, player 2's copy draws the room under his menu (his drawn out of sight), as in town.
