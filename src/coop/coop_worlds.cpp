@@ -769,8 +769,15 @@ void JoinerApartSplit(bool stays, int leaver) {
     }
 }
 
-// (each tick: a leaver whose copy was out of this copy's lockstep and is in it again is back: its row ends. Not before it was out: a star's
-// leaver plays its members change's last ticks in the set after its split)
+// (a leaver whose copy was out of this copy's lockstep and is in it again is back. Not before it was out: a star's leaver plays its members
+// change's last ticks in the set after its split. coop-leaverback: and back on the tick this copy steps, not by its own set alone: player 1's
+// copy replaying a group it is about to join has itself alone there, and stood a leaver who walked on every other copy.
+// DC_NETPLAY_MUTATE=step_own_set (twin): its own set, as before)
+bool LeaverBack(const JoinerApart &row, coop::PlayerNum p) {
+    return row.out_seen && NetplayCopySteps(p);
+}
+
+// (each tick: the row of a leaver who is back ends)
 void JoinerApartTick() {
     for (const coop::PlayerNum p : coop::Joiners()) {
         JoinerApart &row = g_joiner_apart[p.slot()];
@@ -778,10 +785,10 @@ void JoinerApartTick() {
         if (!row.left) {
             continue;
         }
-        if (!NetplayCopyPlays(p)) {
-            row.out_seen = true;
-        } else if (row.out_seen) {
+        if (LeaverBack(row, p)) {
             row.left = false;
+        } else if (!NetplayCopySteps(p)) { // (the group's set, as LeaverBack asks: by its own, player 1's replay called a leaver still in its last ticks back)
+            row.out_seen = true;
         }
     }
 }
@@ -16033,6 +16040,12 @@ long long CoopWorldsLeftMs(coop::MaybePlayer player) {
     for (const coop::PlayerNum p : coop::Joiners()) {
         const JoinerApart &row = g_joiner_apart[p.slot()];
 
+        // coop-soakf8: a leaver who is back is asked for here, not read from the row alone, which ends on this copy's next worlds tick: a copy taking
+        // the group's state steps its first replayed tick before that one, and its town step stood the leaver, walking on every other copy, through
+        // a way out long over. DC_WORLDS_MUTATE=leaver_back_next_tick (twin): the row alone, as before.
+        if (LeaverBack(row, p) && !Mutated("leaver_back_next_tick")) {
+            continue;
+        }
         if (On() && row.left && (player.none() || player == p) && (newest == nullptr || row.left_at > newest->left_at)) {
             newest = &row;
         }
