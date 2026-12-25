@@ -22158,6 +22158,12 @@ bool CoopWorldsWalkJoinLatched() {
     return g_scene_join_walk && g_scene_join_key != -1000;
 }
 
+bool CoopWorldsFloorSceneLatched() {
+    return On() && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && !g_scene_join_walk && g_scene_join_role != 0 &&
+           g_scene_join_key == selectMapNo * 256 + UserStatus->cur_floor &&
+           g_floor_started_key != g_scene_join_key; // (the latch outlives the scene while apart: once the floor has started, who comes walks down)
+}
+
 int CoopWorldsSceneJoining() {
     if (!On() || !g_state.apart || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
         g_scene_join_key = -1000;
@@ -22210,6 +22216,19 @@ int CoopWorldsSceneJoining() {
     const bool walk_join = (walk == 1 && OtherRow().peer_walk_role == 2) || (walk == 2 && OtherRow().peer_walk_role == 1);
 
     if (!held && !plays && !both && !walk_join) {
+        return 0;
+    }
+    // coop-soakf7 test hook (DC_WORLDS_TEST_SCENE_JOIN_LATE=1): this copy joins the floor's scene only once linked, as one whose scene begins a tick
+    // after its link does: the merge finds the other copy in the scene and this one not.
+    static const bool late = TestEnvOn("DC_WORLDS_TEST_SCENE_JOIN_LATE");
+
+    if (late && !walk_join && !NetplayLinkUp()) {
+        COOP_LOCAL_FN(test) static bool said = false;
+
+        if (!said) {
+            said = true;
+            std::fprintf(stderr, "worlds: test: this copy joins the opening scene of floor %d only once linked\n", (int) UserStatus->cur_floor + 1);
+        }
         return 0;
     }
     g_scene_join_key = key;
@@ -22307,7 +22326,12 @@ bool OwnArrivalHeld() {
 
 void PickJoinMerged() {
     if (g_pick_join_key != -1000 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr) {
-        g_floor_started_key = selectMapNo * 256 + UserStatus->cur_floor;
+        // coop-soakf7: not when the merge is in the floor's opening scene (its own arrival began before it knew of the scene): the floor starts after it,
+        // on both copies. It counted as started on the arriver's copy alone, which then stood no partner in the scene (CoopWorldsPartnerStandsInScene):
+        // OUT OF SYNC. (OwnFloorScene: and the state taken is still in it.) DC_WORLDS_MUTATE=pick_join_starts_floor (twin): started, as before.
+        if (!NetplayMergeInFloorScene() || !OwnFloorScene() || Mutated("pick_join_starts_floor")) {
+            g_floor_started_key = selectMapNo * 256 + UserStatus->cur_floor;
+        }
         g_pick_join_key = -1000;
     }
 }

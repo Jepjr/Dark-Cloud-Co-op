@@ -1724,6 +1724,7 @@ void StarJoinStart(int k) {
     // the join: the stand, as today (kCmdSeatStand). DC_NETPLAY_MUTATE=star_back_cut_stands (twin): the stand always, as before.
     sj.cut = cut;
     g_link.star_hello.cut_walk = sj.cut ? (std::uint8_t) p : 0;
+    g_link.star_hello.floor_scene = LinkPeer(px).peer_hello.floor_scene; // coop-soakf7: (its own, as it said it: not the word this copy's link began with)
     if (sj.cut) {
         std::fprintf(stderr, "netplay: star: player %d comes back on the floor while its own arrival plays: it walks on from where its screen was, at J\n", p);
     }

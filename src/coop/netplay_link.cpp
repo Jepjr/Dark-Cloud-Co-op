@@ -1097,6 +1097,12 @@ bool Begin(PeerIx px, const NetplayHello &mine, bool lone = false) {
 
     g_link.cut_word = g_link.player.host() ? (cut_said != 0 ? arriver : coop::MaybePlayer{}) : coop::PlayerFromWire(LinkPeer(px).peer_hello.cut_walk);
     g_link.my_hello.cut_walk = g_link.player.host() ? (std::uint8_t) g_link.cut_word.n() : 0;
+    // coop-soakf7: whether the merge is in a floor's opening scene, so nobody walks down at the lockstep: the host's word, from both Hellos, as the
+    // cut arrival's above. Each copy went by its own view, and the walk played on one copy alone when its scene began a tick after its link.
+    const bool scene_word = LinkPeer(px).peer_hello.floor_scene != 0 || (g_link.player.host() && mine.floor_scene != 0);
+
+    g_link.floor_scene = scene_word;
+    g_link.my_hello.floor_scene = g_link.player.host() ? (std::uint8_t) (scene_word ? 1 : 0) : mine.floor_scene;
     if (!g_link.player.host()) { // coop-floorrejoindesync: which of the host's Hellos this link goes by (his link's own, a meeting's, a star join's)
         std::fprintf(stderr, "netplay: this copy links on the host's Hello: start mode %d%s, link stayer %d, cut walk %d, entrance walk %d\n",
                      (int) LinkPeer(px).peer_hello.start_mode, LinkPeer(px).peer_hello.start_mode == kStarBack ? " (a star join's return)" : "",
@@ -1327,8 +1333,14 @@ bool Begin(PeerIx px, const NetplayHello &mine, bool lone = false) {
     if (star_back_link) {
         g_link.entrance_walk = coop::MaybePlayer{};
     }
-    g_link.arrival_walk = floor_join && mode == GAME_MODE_DUNGEON && g_link.entrance_walk.none() && !star_back_link &&
-                                  (CoopWorldsSceneJoining() == 0 || CoopWorldsSceneJoinIsWalkIn())
+    // coop-soakf7: DC_NETPLAY_MUTATE=arrival_walk_own_view (twin): by this copy's own view of the scene, as before
+    const bool in_scene = NetplayMutated("arrival_walk_own_view") ? CoopWorldsSceneJoining() != 0 && !CoopWorldsSceneJoinIsWalkIn() : scene_word;
+
+    if (floor_join && mode == GAME_MODE_DUNGEON && (mine.floor_scene != 0 || LinkPeer(px).peer_hello.floor_scene != 0)) {
+        std::fprintf(stderr, "netplay: floor scene: this copy says %d, the other's Hello %d, the host's word %d\n",
+                     (int) mine.floor_scene, (int) LinkPeer(px).peer_hello.floor_scene, scene_word ? 1 : 0);
+    }
+    g_link.arrival_walk = floor_join && mode == GAME_MODE_DUNGEON && g_link.entrance_walk.none() && !star_back_link && !in_scene
                               ? CatcherPlayer(px) // coop-foldlink: the one catching up walks in (was the source's other of the two)
                               : coop::MaybePlayer{};
     g_link.arrival_cut = g_link.arrival_walk.has() && g_link.cut_word == g_link.arrival_walk; // coop-b4arrive
@@ -1916,6 +1928,7 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
         g_link.star_hello.link_stayer = 0;
         g_link.star_hello.entrance_walk = 0;
         g_link.star_hello.cut_walk = 0;
+        g_link.star_hello.floor_scene = LinkPeer(px).peer_hello.floor_scene; // coop-soakf7: (a star joiner's walk is the group's, not this link's word)
         for (int i = 0; i < 5; i++) {
             LinkSend(px, &g_link.star_hello, sizeof g_link.star_hello);
         }

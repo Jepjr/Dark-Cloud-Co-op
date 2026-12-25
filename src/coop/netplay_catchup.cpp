@@ -2002,7 +2002,8 @@ void NetplayHelloSaysStayer() {
 
     // (coop-entrwin: and its place in a floor's entrance window, which the host's entrance word reads from this Hello)
     if (g_link.sent_hello_set && g_link.sent_hello.session == hello.session && g_link.sent_hello.stayer == hello.stayer &&
-        g_link.sent_hello.walk_in == hello.walk_in && g_link.sent_hello.walk_gap == hello.walk_gap && g_link.sent_hello.arrival_cut == hello.arrival_cut) {
+        g_link.sent_hello.walk_in == hello.walk_in && g_link.sent_hello.walk_gap == hello.walk_gap && g_link.sent_hello.arrival_cut == hello.arrival_cut &&
+        g_link.sent_hello.floor_scene == hello.floor_scene) { // (coop-soakf7: and whether it is in the floor's scene)
         return;
     }
 

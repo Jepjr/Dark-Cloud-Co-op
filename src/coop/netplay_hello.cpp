@@ -416,6 +416,7 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
     hello.walk_gap = (std::uint8_t) std::clamp(CoopWorldsWalkInGap() < 0 ? 255 : CoopWorldsWalkInGap(), 0, 255); // coop-entrance2 rule 3
     hello.arrival_cut = CoopWorldsArrivalCut() ? 1 : 0; // coop-b4arrive
     hello.cut_walk = 0;
+    hello.floor_scene = CoopWorldsFloorSceneLatched() ? 1 : 0; // coop-soakf7
     hello.link_stayer = 0; // coop-six wave 3 (set by netplay.cpp in the Hello the host links with)
     std::snprintf(hello.profile, sizeof hello.profile, "%s", coop::lobby::OwnName().c_str()); // coop-joinname
     PutSettings(hello);

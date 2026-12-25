@@ -585,6 +585,7 @@ int  CoopWorldsWalkInRole();
 int  CoopWorldsWalkInGap(); // coop-entrance2 rule 3: a walker's ticks after the lead's walk-in began, -1 none
 bool CoopWorldsSceneJoinIsWalkIn();
 bool CoopWorldsWalkJoinLatched(); // coop-entrance2: the same, read without latching
+bool CoopWorldsFloorSceneLatched(); // coop-soakf7: the scene join latched and a floor's scene, not that window (NetplayHello::floor_scene), read without latching
 
 // coop-b2join: the floor's arrival (script 100) plays a scene of its own, not only the walk-in: B2's, the cat (an event
 // actor loaded). The scene join takes it as a scene, and the partner's arrival camera and walk (FloorIntro) stand aside.

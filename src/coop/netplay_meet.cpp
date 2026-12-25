@@ -40,6 +40,7 @@ struct Meet {
     coop::Where                           place[2];       // (lone) where the arriver and the first were as it began
     std::chrono::steady_clock::time_point at{};           // when it began (the tests' DC_NETPLAY_TEST_MEET_LATE)
     std::chrono::steady_clock::time_point hello_at{};     // (its Hello: a link's opener, said again by its own clock till linked)
+    int                                   floor_scene = -1; // coop-soakf7: (lone) NetplayHello::floor_scene, decided once: both hear one word
 };
 Meet g_meets[coop::kMaxPlayers]; // by the arriver (the first: Link::served_by)
 COOP_LOCAL(g_meets, "this copy's link: the joins it passes on (transport)");
@@ -313,6 +314,10 @@ void MeetHello(coop::PlayerNum to, coop::PlayerNum first, coop::PlayerNum arrive
     hello.has_stand = 0;
     hello.entrance_walk = g_link.peers[PeerOfPlayer(first)].peer_hello.walk_in == 1 && g_link.peers[come].peer_hello.walk_in == 2 ? (std::uint8_t) (arriver.slot() + 1) : 0;
     hello.cut_walk = g_link.peers[come].peer_hello.arrival_cut != 0 ? (std::uint8_t) (arriver.slot() + 1) : 0;
+    if (Meet &meet = g_meets[arriver.slot()]; meet.floor_scene < 0) {
+        meet.floor_scene = g_link.peers[k].peer_hello.floor_scene != 0 || theirs.floor_scene != 0 ? 1 : 0;
+    }
+    hello.floor_scene = (std::uint8_t) g_meets[arriver.slot()].floor_scene;
     NetSocketSendTo(k, &hello, sizeof hello);
 }
 
@@ -379,6 +384,7 @@ void ComingServe(std::chrono::steady_clock::time_point now) {
         hello.link_source = (std::uint8_t) (first.slot() + 1);
         hello.link_stayer = 1;
         hello.fresh = hello.first_link = hello.has_stand = hello.walk_in = hello.arrival_cut = 0;
+        hello.floor_scene = g_link.peers[k].peer_hello.floor_scene; // coop-soakf7: (its own: it leads a group of one)
         NetSocketSendTo(k, &hello, sizeof hello);
         g_coming.hello_at = now;
     }

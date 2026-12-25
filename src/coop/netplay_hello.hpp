@@ -131,6 +131,9 @@ struct NetplayHello {
     std::uint32_t hello_ms;
     std::uint32_t echo_ms;
     std::uint16_t echo_hold_ms;
+    // coop-soakf7: this copy, apart, is in a floor's opening scene joined with the other's (CoopWorldsFloorSceneLatched); and, in the Hello the
+    // host links with, the host's word from both Hellos: the merge is in that scene, so the arriver has no walk down on either copy. No setting.
+    std::uint8_t  floor_scene;
 };
 #pragma pack(pop)
 

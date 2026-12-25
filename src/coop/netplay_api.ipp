@@ -1385,6 +1385,10 @@ std::string NetplayTickPartsWindow(long long ticks) {
     return out.empty() ? "none of 0.05 ms or more" : out;
 }
 
+bool NetplayMergeInFloorScene() {
+    return g_link.floor_scene && !NetplayHostTakesGroupState(); // (the host taking a host-less group's state: over a link kept, its word an earlier merge's)
+}
+
 bool NetplayStayerMerge() {
     return g_link.up && g_link.stayer_merge && (CoopWorldsPairApart() || NetplayNoLockstep()); // (a join from her waiting walk: its catch-up; R1 step 6)
 }

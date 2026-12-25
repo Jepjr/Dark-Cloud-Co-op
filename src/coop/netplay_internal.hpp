@@ -1001,6 +1001,7 @@ struct Link {
                                         // copies play at the lockstep at its spot (coop::EntranceWalkStart), 0 none
     int           entrance_gap = -1;    // coop-entrance2 rule 3: that walker's arrival after the lead (its Hello's walk_gap), -1 none
     coop::MaybePlayer cut_word;         // coop-b4arrive: the arriver whose own arrival the merge cut (the host's link Hello's cut_walk), 0 none
+    bool          floor_scene = false;  // coop-soakf7: this link is a merge in a floor's opening scene (the host's word, NetplayHello::floor_scene)
     bool          arrival_cut = false;  // and this floor join's arrival walk is that one's: played and shown on its own screen
     Slot          local[kRing];
     // coop-six wave 2: one per player (by player number - 1); players 3-6 stay at rest until their seats play.

@@ -393,6 +393,9 @@ std::uint32_t NetplayTestChecksum();
 // the lockstep, on both copies alike: she plays as the partner from her place checkpoint on.
 bool NetplayStayerMerge();
 
+// coop-soakf7: this link's merge is in a floor's opening scene, by the host's word: the floor has started on no copy.
+bool NetplayMergeInFloorScene();
+
 // coop-quitgone: player p (2-6) said they are gone (their Quit Game, the command every copy applies on one tick, or their Leave closing this
 // copy's link) and has not linked again: no drop.
 bool NetplayPlayerQuit(coop::MaybePlayer player);
