@@ -41,6 +41,7 @@ struct Meet {
     std::chrono::steady_clock::time_point at{};           // when it began (the tests' DC_NETPLAY_TEST_MEET_LATE)
     std::chrono::steady_clock::time_point hello_at{};     // (its Hello: a link's opener, said again by its own clock till linked)
     int                                   floor_scene = -1; // coop-soakf7: (lone) NetplayHello::floor_scene, decided once: both hear one word
+    std::uint32_t                         number = 0;       // (lone) this meeting's own, counted as it began (coop-backpieces)
 };
 Meet g_meets[coop::kMaxPlayers]; // by the arriver (the first: Link::served_by)
 COOP_LOCAL(g_meets, "this copy's link: the joins it passes on (transport)");
@@ -272,6 +273,15 @@ bool MeetEndsByBack(coop::PlayerNum sender, std::uint32_t magic, const void *dat
     std::memcpy(&hello, data, sizeof hello);
     if (hello.start_mode != kStarBack) {
         return false;
+    }
+    // Test hook (DC_NETPLAY_TEST_BACK_STOP=MS, coop-backpieces): this copy's game thread stops MS here, once, as a slow frame of its own would: the socket
+    // reader goes by the plan with that meeting in it while the leader's pieces come.
+    if (COOP_LOCAL_FN(test) static int stop = TestEnvInt("DC_NETPLAY_TEST_BACK_STOP", 0); stop > 0) {
+        if (coop::MaybePlayer other; LoneMeetOf(sender, other) != nullptr) {
+            std::fprintf(stderr, "netplay: test: this copy stops %d ms as the word of the way back from %02x is read, its meeting with %02x still on\n", stop, (unsigned) CopyBit(sender),
+                         (unsigned) CopyBit(other));
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::exchange(stop, 0)));
+        }
     }
     MeetOver(sender);
     return true;
@@ -568,6 +578,7 @@ void MeetPlanNow(MeetPlan &plan) {
                 if (plan.lone_other[one.slot()].none()) {
                     plan.lone_other[one.slot()] = other;
                     plan.lone_joined[one.slot()] = meet.joined;
+                    plan.lone_number[one.slot()] = meet.number;
                 }
             }
         } else if (meet.on) {
@@ -579,6 +590,12 @@ void MeetPlanNow(MeetPlan &plan) {
         plan.hello_session[k] = g_link.peers[k].peer_hello.session;
     }
 }
+
+// coop-backpieces: by player, the meeting (Meet::number) in which its copy's word that it serves player 1's way back came by, as the reader read it; and the
+// one whose pieces it said it kept.
+static std::atomic<std::uint32_t> g_reader_back[coop::kMaxPlayers] = {}, g_reader_kept[coop::kMaxPlayers] = {}; // role: by_number (whose copy sent it)
+COOP_LOCAL(g_reader_back, "this copy's link: the joins it passes on (transport)");
+COOP_LOCAL(g_reader_kept, "this copy's link: the joins it passes on (transport)");
 
 // The passing on of one datagram by plan: on the socket reader's thread (the game thread's only for one the plan could not judge), reading the
 // plan and sending, nothing else (one rule for every player's: ViaTake's, MeetPass's and ViaPassBack's decisions, their sends here).
@@ -626,6 +643,7 @@ bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], s
 
         std::memcpy(&hello, data, sizeof hello);
         if (hello.start_mode == kStarBack) {
+            g_reader_back[sender.get().slot()] = plan.lone_number[sender.get().slot()];
             return false;
         }
     }
@@ -645,6 +663,18 @@ bool MeetPassBy(const MeetPlan &plan, const int (&peer_of)[coop::kMaxPlayers], s
         std::memcpy(&said, data + 8, 4);
         if (said != plan.hello_session[from_peer] && said != heard_session) {
             return false; // (an earlier link's)
+        }
+        // coop-backpieces: this player's copy has said that it serves player 1's way back: the pieces it sends from there on are his, though the plan still
+        // has the meeting (till this copy's next Receive). Passed on, the other one took his state for its own, its merge fell apart, and all three stood
+        // for good. This meeting's alone: the other one's next join has a new number. DC_NETPLAY_MUTATE=back_pieces_passed (twin): passed on, as before.
+        if (magic == kChunkMagic && plan.lone_number[s] != 0 && g_reader_back[s].load() == plan.lone_number[s]) {
+            if (g_reader_kept[s].exchange(plan.lone_number[s]) != plan.lone_number[s]) {
+                std::fprintf(stderr, "netplay: star: meeting: pieces of %02x come after its word of the way back, its meeting with %02x still on\n", (unsigned) CopyBit(sender.get()),
+                             (unsigned) CopyBit(plan.lone_other[s]));
+            }
+            if (!NetplayMutated("back_pieces_passed")) {
+                return false;
+            }
         }
         const int k = peer_of[plan.lone_other[s].get().slot()];
 
@@ -878,6 +908,9 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
     g_meets[arriver.slot()] = Meet{};
     g_meets[arriver.slot()].on = true;
     g_meets[arriver.slot()].lone = lone;
+    if (COOP_LOCAL_FN(own) static std::uint32_t count = 0; lone) {
+        g_meets[arriver.slot()].number = ++count;
+    }
     g_meets[arriver.slot()].at = std::chrono::steady_clock::now();
     g_meets[arriver.slot()].copies[0] = ka >= 0 && ka < kNetSocketPeers ? g_link.peers[ka].copy : 0;
     CoopWorldsWhere(arriver, &g_meets[arriver.slot()].place[0]);

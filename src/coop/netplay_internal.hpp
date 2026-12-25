@@ -2110,6 +2110,7 @@ struct MeetPlan {
     bool              up = false;
     coop::MaybePlayer lone_other[coop::kMaxPlayers];          // (by player) the other one of the lone pair's merge it is in, none
     bool              lone_joined[coop::kMaxPlayers] = {};     // (by player) that merge's arriver plays with the first already
+    std::uint32_t     lone_number[coop::kMaxPlayers] = {};     // role: by_number (by player: that merge's meeting's number, coop-backpieces)
     bool              via_on[coop::kMaxPlayers] = {};          // (by arriver) its meeting on, a group's (not lone): its own words behind a Via
     bool              via_over[coop::kMaxPlayers] = {};        // role: by_number (the arriver: it left that meeting, its Hellos stay here)
     coop::MaybePlayer served_by[coop::kMaxPlayers];           // (by arriver) the first, whose copy serves it (Link::served_by)

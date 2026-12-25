@@ -11279,6 +11279,21 @@ bool MeetHeard(coop::PlayerNum p) {
     return row.peer_heard && HeardWithin(row, 3);
 }
 
+// Test hook (DC_WORLDS_TEST_MEET_IN_LATE=N, coop-backpieces): this copy's In waits N of its ticks from the one it could go on, once, as on a slow line:
+// what the others do before their meeting's end is heard comes first. Not set: never held.
+bool MeetInHeldTest() {
+    static const int late = TestEnvInt("DC_WORLDS_TEST_MEET_IN_LATE", 0);
+    COOP_LOCAL_FN(test) static int held = 0;
+
+    if (held >= late) {
+        return false;
+    }
+    if (held++ == 0) {
+        std::fprintf(stderr, "worlds: meeting: test: this copy holds its In %d ticks\n", late);
+    }
+    return true;
+}
+
 void MeetWordsTick() {
     const coop::MaybePlayer own = coop::OwnPlayer();
 
@@ -11336,7 +11351,7 @@ void MeetWordsTick() {
         // join's last blob never came and the group gave the join up (job 24848: third_player_arriving, one_group[two], players_3_and_4[player_2]).
         // DC_WORLDS_MUTATE=meet_in_caught_up (twin): said once caught up, as before.)
         if (MeetIn &in = g_meet_in[p.slot()]; in.held && in.accepted && !g_state.apart && NetplayLinkUp() && !NetplayCatchingUp() && in.zone == here &&
-                                              ((NetplayCopyPlays(own) && NetplayCopyPlays(p)) || Mutated("meet_in_caught_up"))) {
+                                              ((NetplayCopyPlays(own) && NetplayCopyPlays(p)) || Mutated("meet_in_caught_up")) && !MeetInHeldTest()) {
             MeetSend(kMeetIn, p, in.n, in.zone);
             in = MeetIn{};
         }
