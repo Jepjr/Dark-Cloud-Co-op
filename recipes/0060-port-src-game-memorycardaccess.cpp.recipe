@@ -2,48 +2,68 @@
 target port/src/game/memorycardaccess.cpp
 base port/src/game/memorycardaccess.cpp
 from 4d57067c587a93fd249b6eb2bbf654078e09f9eb
-to d8d22e651e15fc9f909769e4075da5857c5e97a8
+to 52a59d86b6b51de02c89d387f95129fe9f3341d4
 @@ -1,0 +2,1
 +#include "debug_start.hpp" // debug start: no saves after one
-@@ -23,0 +25,4
+@@ -23,0 +25,5
++#include "slot_stage.hpp" // coop-savefail-older
 +#include "coop/coop_worlds.hpp" // coop-dungeonp2
 +#include "coop/coop_inventory.hpp" // coop-inventory
 +#include "coop/coop_party.hpp"     // coop-party
 +#include "coop/coop_fullmenu.hpp"  // coop-apartsync
-@@ -94,0 +100,1
+@@ -94,0 +101,1
 +    CoopDebugLoanScrub(save); // Jep (co-op), coop-debugunlock: debug mode's lent members never in the save
-@@ -421,1 +427,3
+@@ -138,0 +146,10
++// coop-savefail-older: every file of a save beside the slot's old ones first, and swapped in once all are written (slot_stage.hpp).
++bool WriteSlot(const fs::path &slot, const void *image, bool replace) {
++    SaveSlotStage   stage(slot);
++    const fs::path &files = stage.Directory();
++    return stage.Ready() && FilesWrite(files / "save.dat", image, kImageSize, true) == FilesResult::kWritten && QuestHostSave(files) &&
++           CoopInventorySave(files) && // coop-inventory: P2's bag beside the save
++           CoopPartySave(files) &&     // coop-party: pad 2's pick beside the save
++           stage.SwapIn(replace);
++}
++
+@@ -421,1 +438,3
 - 3271cf44bf052321
 +    // coop-dungeonp2: each bag in its own place while it is written; coop-saveimage: and the image as the game is now, not as the screen opened
 +    CoopSaveBagsHome bags([this] { BuildImage(reinterpret_cast<char *>(this->save_buffer), this->version); });
 +    if (file_no < 0 || file_no >= 999999999 || DebugStartSavesOff("the save")) { // debug start: "Saving failed."
-@@ -423,0 +432,6
+@@ -423,0 +443,6
 +    // coop-apartsync: the other player's save, stepped on this copy too: written on their PC only; the screen goes on alike.
 +    if (!FullMenuSaveHere()) {
 ~452 bde1aceabe0404ed|        |
 ~356 aa119813d76403f0|        |
 +        return 1;
 +    }
-@@ -456,0 +471,2
-+    CoopInventorySave(SaveSlotDirectory(file_no)); // coop-inventory: P2's bag beside the save
-+    CoopPartySave(SaveSlotDirectory(file_no));     // coop-party: pad 2's pick beside the save
-@@ -469,0 +486,1
+@@ -443,5 +468,1
+- a4791854ac9c6b8c
+- eb1c4cd136cb9cd7
+- 28d86778615f6af4
+- e3b0c44298fc1c14
+- e849b144bdcb8589
++    if (result != FilesResult::kWritten || !WriteSlot(SaveSlotDirectory(file_no), this->save_buffer, !SaveSlotNew)) {
+@@ -455,2 +475,0
+- a1e0a75486448a6c
+- dee5df72e8fc9f5a
+@@ -469,0 +489,1
 +    DebugStartAfterLoad(); // debug start: still no saves
-@@ -470,0 +488,2
+@@ -470,0 +491,2
 +    CoopInventoryLoad(SaveSlotDirectory(file_no)); // coop-inventory
 +    CoopPartyLoad(SaveSlotDirectory(file_no));     // coop-party
-@@ -501,0 +521,2
+@@ -500,0 +523,1
++    SaveSlotStageClear(SaveSlotDirectory(file_no)); // coop-savefail-older
+@@ -501,0 +525,2
 +    CoopInventoryDelete(SaveSlotDirectory(file_no)); // coop-inventory
 +    CoopPartyDelete(SaveSlotDirectory(file_no));     // coop-party
-@@ -558,1 +579,3
+@@ -558,1 +583,3
 - d6f8681221b3d89e
 +    CoopSaveBagsHome bags; // coop-dungeonp2
 +    if (DebugStartSavesOff("the autosave") || // debug start
 +        FilesCreateDirectory(SaveSlotsRoot()) == FilesResult::kFailed ||
-@@ -566,0 +590,37
-+    CoopInventorySave(SaveSlotDirectory(kSaveSlotAutosave)); // coop-inventory
-+    CoopPartySave(SaveSlotDirectory(kSaveSlotAutosave));     // coop-party
-+    return true;
+@@ -563,1 +590,25
+- f73950d6c7f19e7a
++    return WriteSlot(SaveSlotDirectory(kSaveSlotAutosave), g_image, true);
 +}
 +
 +
@@ -57,22 +77,19 @@ to d8d22e651e15fc9f909769e4075da5857c5e97a8
 +        return false;
 +    }
 =562 42a08a28e0f7e714
-+    if (FilesWrite(SaveSlotPath(file_no), g_image, kImageSize, true) != FilesResult::kWritten) {
++    if (!WriteSlot(SaveSlotDirectory(file_no), g_image, true)) {
 +        return false;
 +    }
 +    if (written != nullptr) {
 +        written->assign(g_image, g_image + sizeof(CSaveData));
 +    }
-=456 dee5df72e8fc9f5a
-+    CoopInventorySave(SaveSlotDirectory(file_no)); // coop-inventory
-+    CoopPartySave(SaveSlotDirectory(file_no));     // coop-party
 +    return true;
 +}
 +
 +bool SaveSlotReadNumbered(int file_no) {
 +    if (!ReadImage(file_no, kVersion)) {
-+        return false;
-+    }
+@@ -566,1 +617,5
+- 0a59f2387ee451d5
 =469 04d87bacbd51f91e
 +    DebugStartAfterLoad(); // debug start: still no saves
 =470 274faf5f9c16ea2f

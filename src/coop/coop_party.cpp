@@ -15,7 +15,7 @@
 
 #include <SDL3/SDL.h>
 #include <libvu0.h>
-
+#include "platform/paths.hpp" // coop-savefail-older: PathsDisplay (on a blank line: COOP_STATE names go by line number)
 #include <chrono> // coop-b1mergehide2: DrawBlocksSnapshotApplied's timing (on a blank line: a COOP_LOCAL is keyed by its line in this one translation unit)
 #include <algorithm>
 #include <string>

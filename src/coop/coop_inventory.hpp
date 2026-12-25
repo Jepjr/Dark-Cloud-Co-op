@@ -117,7 +117,7 @@ void          FishTestSeed();                // DC_COOP_TEST_FISHING_POINTS_P2=N
 // (CoopInventorySave, CoopPartySave); a backup already there is never written over. Rename one back to restore it by hand.
 constexpr const char *kSlotBackupSuffix = ".v0.1.1-backup";
 bool CoopSlotOldLayout(const std::filesystem::path &save_directory);
-void CoopSlotKeepOldLayout(const std::filesystem::path &save_directory);
+void CoopSlotKeepOldLayout(const std::filesystem::path &written); // (the folder a save is written into)
 
 // The pack player 2's items come from and go to: its own while the bags are separate, else the party's.
 // R3 S4: player p's (player 1's the party's own pack; players 2-6 their own while the bags are separate).
@@ -406,6 +406,7 @@ extern ITEM_PACK g_key_ring; // coop-worldkeys: the party's key ring (103 slots,
 // with it. A slot without the file loads with an empty bag. memorycardaccess.cpp calls them beside the
 // quests' (quest_host.hpp).
 bool CoopInventorySave(const std::filesystem::path &save_directory);
+bool CoopSaveSlotDirect(); // (slot_stage.cpp's twin)
 void CoopInventoryLoad(const std::filesystem::path &save_directory);
 void CoopInventoryDelete(const std::filesystem::path &save_directory);
 void CoopInventoryNewGame();

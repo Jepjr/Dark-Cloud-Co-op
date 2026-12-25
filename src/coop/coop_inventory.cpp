@@ -46,8 +46,10 @@
 #include "menu_inventory.hpp"
 #include "platform/config.hpp"
 #include "platform/files.hpp"
+#include "platform/paths.hpp" // coop-savefail-older: PathsDisplay
 #include "randomitem.hpp"
 #include "save/save_slots.hpp"
+#include "slot_stage.hpp" // coop-savefail-older
 #include "savedata.hpp"
 #include "snd.hpp"
 #include "sound_effect.h"

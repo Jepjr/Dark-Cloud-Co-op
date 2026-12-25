@@ -1027,13 +1027,12 @@ void OverflowTestTick() {
     return;
 }
 
-void ProfileBagsWrite(const std::filesystem::path &save_directory) {
-    std::error_code error;
+// False: not written (coop-savefail).
+bool ProfileBagsWrite(const std::filesystem::path &save_directory) {
     const fs::path  path = save_directory / kBagsFile;
 
     if (std::all_of(std::begin(g_bag_owner), std::end(g_bag_owner), [](const std::string &o) { return o.empty(); }) && g_kept.empty()) {
-        fs::remove(path, error); // (no lobby named anyone: the slot's bags are the players' as before)
-        return;
+        return dc::save::SaveSlotLeaveOut(save_directory, kBagsFile); // (no lobby named anyone: the slot's bags are the players' as before)
     }
     nlohmann::json root;
 
@@ -1052,10 +1051,11 @@ void ProfileBagsWrite(const std::filesystem::path &save_directory) {
     const std::string text = root.dump(2) + "\n";
 
     if (FilesWrite(path, text.data(), text.size(), true) != FilesResult::kWritten) {
-        std::fprintf(stderr, "coop-inv: could not write %s\n", path.string().c_str());
-        return;
+        std::fprintf(stderr, "coop-inv: could not write %s\n", PathsDisplay(path).c_str());
+        return false;
     }
     std::fprintf(stderr, "coop-inv: profile bags saved (%s, %zu kept)\n", PlayersSaid(g_bag_owner, kMaxPlayers).c_str(), g_kept.size());
+    return true;
 }
 
 // Every slot load while the lobby's players are seated (ProfileBagsStart kept them; Jep, 2026-11-03: a save loaded again after
@@ -1260,6 +1260,12 @@ bool CoopSaveImageAgain(bool bags_home) {
     return bags_home != ThisCopyJoins() && !Mutated("save_image_opened");
 }
 
+// coop-savefail-older: a save's files are written beside the slot's old ones and swapped in once all are there (slot_stage.hpp), so a save that
+// fails leaves the older one whole. DC_COOP_MUTATE=save_slot_direct (twin): each straight over the old one, as before.
+bool CoopSaveSlotDirect() {
+    return Mutated("save_slot_direct");
+}
+
 bool CoopInventorySave(const std::filesystem::path &save_directory) {
     // The host keeps the bag; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
     // DC_COOP_MUTATE=save_p2_only (twin, with CoopPartySave's): player 2's copy alone writes none, as before coop-six5.
@@ -1268,13 +1274,14 @@ bool CoopInventorySave(const std::filesystem::path &save_directory) {
     }
     CoopSlotKeepOldLayout(save_directory); // save6: an older release's files kept once before the first write
 
+    // coop-savefail: false when a bags' file could not be written, and the save screen says "Saving failed." (SaveToMc); it said the save was
+    // completed, with the friends' bags of the save before beside the new game. DC_COOP_MUTATE=save_bags_unsaid (twin): as before.
     if (!BagFileWrite(save_directory)) {
-        return false;
+        return Mutated("save_bags_unsaid");
     }
 
     std::printf("coop-inv: P2 bag saved beside the slot (%d carried, %d gilda)\n", Carried(JoinerBagAt(1).pack), JoinerBagAt(1).gilda); // (the file's prefix)
-    ProfileBagsWrite(save_directory);
-    return true;
+    return ProfileBagsWrite(save_directory) || Mutated("save_bags_unsaid");
 }
 
 void CoopInventoryLoad(const std::filesystem::path &save_directory) {
@@ -1423,10 +1430,14 @@ bool BagFileWrite(const fs::path &save_directory) {
 
     MoreBagsAppend(bytes); // save6
 
-    const fs::path path = save_directory / kFileName;
+    // (test hook DC_COOP_TEST_BAGFILE_FAILS=N: from this copy's Nth write on, into a folder that is not there, so it fails as on a full disk)
+    static const int fails_from = TestEnvInt("DC_COOP_TEST_BAGFILE_FAILS", 0);
+    COOP_LOCAL_FN(test) static int writes = 0;
+    const bool       fails = fails_from > 0 && ++writes >= fails_from;
+    const fs::path   path = (fails ? save_directory / "not-there" : save_directory) / kFileName;
 
     if (FilesWrite(path, bytes.data(), bytes.size(), true) != FilesResult::kWritten) {
-        std::fprintf(stderr, "coop-inv: could not write %s\n", path.string().c_str());
+        std::fprintf(stderr, "coop-inv: could not write %s\n", PathsDisplay(path).c_str());
         return false;
     }
     return true;
@@ -1446,7 +1457,9 @@ bool CoopSlotOldLayout(const std::filesystem::path &save_directory) {
 }
 
 // An older release's co-op files, kept once beside the slot before this release's first write into it.
-void CoopSlotKeepOldLayout(const std::filesystem::path &save_directory) {
+void CoopSlotKeepOldLayout(const std::filesystem::path &written) {
+    const fs::path save_directory = dc::save::SaveSlotOf(written); // coop-savefail-older: the slot's own files, not the new save's
+
     if (!CoopSlotOldLayout(save_directory)) {
         return;
     }

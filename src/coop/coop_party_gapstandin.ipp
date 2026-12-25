@@ -140,7 +140,7 @@ bool CoopPartyFileWrite(const std::filesystem::path &save_directory) {
         bytes[size++] = (unsigned char) (g_more_picks[p] >= 0 ? g_more_picks[p] : 0xFF);
     }
     if (FilesWrite(save_directory / kPartyFile, bytes, size, true) != FilesResult::kWritten) {
-        std::fprintf(stderr, "coop: could not write %s\n", (save_directory / kPartyFile).string().c_str());
+        std::fprintf(stderr, "coop: could not write %s\n", PathsDisplay(save_directory / kPartyFile).c_str());
         return false;
     }
     return true;
