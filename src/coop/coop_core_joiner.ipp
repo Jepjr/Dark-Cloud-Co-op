@@ -1529,7 +1529,10 @@ bool CoopEyePlay() {
 // DC_COOP_MUTATE=eye_partner_only (twin): player 2's copy alone; a copy of players 3-6 read player 1's view, as before.
 bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
     const coop::MaybePlayer own = coop::LinkPlayer();
-    const bool              hers = own.joiner() && !(coop::PastFirstSeat(own) && Mutated("eye_partner_only")) && !CoopWorldsPairApart() && !Mutated("look_left_shared");
+    // coop-residenteye: not while it is the game's player (its group's, player 1 away): its view is the game's then (CoopEyePlay), its body's
+    // record none's. Its R2 there never turned the look on. DC_COOP_MUTATE=resident_look_body (twin): its body's, as before.
+    const bool              game_player = own.has() && own.get().slot() == coop::ResidentPlayer() - 1 && !Mutated("resident_look_body");
+    const bool              hers = own.joiner() && !(coop::PastFirstSeat(own) && Mutated("eye_partner_only")) && !CoopWorldsPairApart() && !Mutated("look_left_shared") && !game_player;
     bool                    body_view = false;
 
     if (hers && dungeon) {
@@ -1542,7 +1545,7 @@ bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
 
     if (on != said) {
         said = on;
-        std::fprintf(stderr, "coop: this copy's look on the left stick %s (player %d's first-person view) at link tick %lld\n", on ? "on" : "off", hers ? own.n() : 1,
+        std::fprintf(stderr, "coop: this copy's look on the left stick %s (player %d's first-person view) at link tick %lld\n", on ? "on" : "off", hers || game_player ? own.or_host().n() : 1,
                      (long long) NetplayLinkTick());
     }
     return on;

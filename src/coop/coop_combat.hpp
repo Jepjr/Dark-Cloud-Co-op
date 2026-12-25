@@ -201,6 +201,7 @@ std::uint16_t CombatTestP1Buttons();
 // Puts all of combat's state (CurCombat(), the floor it last saw, whom each monster goes after) back as a
 // fresh boot has it. CoopResetForSession calls it when a linked session starts over.
 void CombatResetForSession();
+void CombatFloorStart(); // coop-flooracts: a floor starts on this copy: nobody's view, charge, item panel or thrown thing comes onto it
 
 // The partner's "weapon ready" gauge (0 to 100), as the copy whose player is P2 shows it in the
 // bottom-left panel: full when it can swing, filling through a swing and through a charge (full at the
@@ -431,6 +432,7 @@ constexpr int kReviveInvincible = 0xA0; // retail's revive (GAME_TASK_REVIVE_DON
 // thirst and poison (Jep's 2026-10-28 playtest: P2 poisoned to 0 showed near death but was never down) all come here.
 // why names the cause in the log.
 void PartnerFalls(const char *why);
+void BodyActsEnd(); // coop-residenteye: the body in scope hands its role over: its view, charge and item panel are over
 
 // coop-p2hurt: a blow it lived through plays its hurt motion to its end and holds its play meanwhile, as action_on 5/4 hold the
 // player's. root1 step 7b: they are its own BtActStatus's (retail's hit lines set and end them in its step, DunBodyStep).

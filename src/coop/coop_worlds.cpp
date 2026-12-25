@@ -13593,7 +13593,7 @@ static void StayOnFloorNow(int chara, const float *at, bool placed) {
     char  line[200];
     float pos[4] = {at[0], at[1], at[2], 1.0f};
 
-
+    coop::BodyActsEnd(); // coop-residenteye: its body's view, charge and panel end here too (every caller holds its own body's scope)
     if (placed && chara != UserStatus->cur_chara && !Mutated("no_become")) {
         placed = BecomeMember(chara, "staying");
         // rolesslice (the transitions audit's P2): her body is this copy's game's player from here (the stay, her menu's close, the
@@ -22461,6 +22461,7 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
     CharaFrame->SetPosition(toan);
     CharaFrame->SetRotation(0.0f, yaw, 0.0f);
     coop::PresentRolesSwap(coop::BodyPlayerNo()); // coop-chestarrive (#308): her chest or Atla goes on as her player's, her body's
+    coop::BodyActsEnd(); // coop-residenteye: the body in scope is the one whose role changes hands, at every caller
     std::fprintf(stderr, "worlds: %s: her member %d is the partner at (%.0f %.0f %.0f), player 1's %d at (%.0f %.0f %.0f)%s%s\n", why, her, at[0], at[1],
                  at[2], member, toan[0], toan[1], toan[2], note, knocked_out ? "; she was knocked out: she lies down" : "");
     std::fflush(stderr);

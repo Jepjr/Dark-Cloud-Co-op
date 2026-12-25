@@ -2481,6 +2481,7 @@ void NetplayFloorStarted(PeerIx px) {
     g_floor_started = true;
     CoopWorldsFloorStarted(); // coop-worlds: the zone names the floor from here
     coop::ActorStepFloorStart(); // root1 step 2: every player's step state as the floor's start leaves the game's player's
+    coop::CombatFloorStart();    // coop-flooracts: and what each did on the last floor is over
     coop::LogFloorGateKey(); // coop-gatekeyno
 
     // coop-chestsync: the party test hooks before the checkpoint, so the host's state carries them (coop_party.cpp).

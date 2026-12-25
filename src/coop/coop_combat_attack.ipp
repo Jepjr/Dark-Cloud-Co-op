@@ -9,6 +9,29 @@ void RingJobLeftovers(int *loaded, int *shots, int *flashes) {
     }
 }
 
+// coop-flooracts: what a player did on the last floor ends as a floor starts, for every player and every floor, as each one's step state does
+// (ActorStepFloorStart, the same call). CheckFloor below asks one floor key for all and clears the body in scope: the first of players 2-6 to
+// step on a new floor cleared its own and the rest kept theirs, and the same floor started again kept everybody's.
+// DC_COOP_MUTATE=floor_start_acts_kept (twin): CheckFloor alone, as before.
+void CombatFloorStart() {
+    if (Mutated("floor_start_acts_kept")) {
+        return;
+    }
+    for (const PlayerNum player : Joiners()) {
+        Combat &combat = g_combats[player.slot()];
+
+        RingFloorOff(player.slot());
+        combat.charging = false;
+        combat.charged_blow = false;
+        combat.scale = 1.0f;
+        combat.aiming = false;
+        combat.panel = false;
+        for (Throw &thrown : combat.throws) {
+            thrown.life = 0;
+        }
+    }
+}
+
 void CombatResetForSession() {
     // (coop-r3-resets, Jep 11-28: every body player's combat record, players 2-6, as PartyResetForSession's bodies; twin reset_two_only:
     // the first joiner's alone. coop-onepath S2: each by its own slot, no scope of player 2's by number)

@@ -267,6 +267,24 @@ void HitTakenSay(int kind, bool blocked, int hurt_motion, float blow_x, float bl
     }
 }
 
+// coop-residenteye (the wide soak's gate seed 53, the scope lint's "resident's body read in its own scope" on player 2's copy at the hand-over's
+// tick): player 2 looked in first person as player 1 took the gate, and so became the game's player of their group. Its own record, which no
+// step keeps from there, still said it looked: the floor's draw and the look's rule read its body by it, and the view would come up by itself
+// once player 1 was back. What a body does ends as its role changes hands, in its own scope: at every swap of the floor's roles
+// (FloorRolesSwap: a group's hand-over, a story's Toan, a floor merge) and as a copy stays on a floor alone, apart (StayOnFloorNow). The same
+// five a change of member ends (the combat step).
+// DC_COOP_MUTATE=handover_acts_kept (twin): kept, as before.
+void BodyActsEnd() {
+    if (Mutated("handover_acts_kept")) {
+        return;
+    }
+    CurCombat().charging = false;
+    CurCombat().aiming = false;
+    CurCombat().panel = false;
+    CurCombat().scale = 1.0f;
+    CurCombat().charged_blow = false;
+}
+
 void PartnerFalls(const char *why) {
     SetLife(0); // (coop-downrevive: a fall is no life, whoever calls it: a life above 0 while down is a revive)
     CurBody().down = kDownTicks;
