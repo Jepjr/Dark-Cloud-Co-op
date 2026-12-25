@@ -66,7 +66,9 @@ function Get-SteamDll {
         $proto = if ($env:DC_STEAM_DLL_URL) { '=https,file' } else { '=https' }
         & "$env:SystemRoot\System32\curl.exe" -L --fail --silent --show-error --max-time 120 --proto $proto --proto-redir '=https' -o $zip $url
         if ($LASTEXITCODE) { throw "the download failed (curl $LASTEXITCODE)" }
-        & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $work
+        # (from inside the folder, by the zip's bare name: Windows' tar cannot open a path with letters outside the PC's code page)
+        Push-Location -LiteralPath $work
+        try { & "$env:SystemRoot\System32\tar.exe" -xf 'steamworks.zip' } finally { Pop-Location }
         if ($LASTEXITCODE) { throw 'the download was not a zip' }
         # Only Valve's steam_api64.dll of that release: every one in the zip is hashed, one must match.
         $found = $null

@@ -391,11 +391,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     fs::create_directories(save, error);
     CoopOn(save);
 
-    // Steam joins (optional): Valve's steam_api64.dll beside the game, which the player downloads (README.md).
-    fs::path steam = mod / "game" / "steam_api64.dll";
-    if (GetEnvironmentVariableW(L"DC_STEAM_API", nullptr, 0) == 0 && fs::exists(steam)) {
-        SetEnvironmentVariableW(L"DC_STEAM_API", steam.wstring().c_str());
-    }
+    // Steam joins (optional): the game and its helper find Valve's steam_api64.dll beside themselves. Its path is not passed on in
+    // DC_STEAM_API (a test's switch): they read that as UTF-8 and Windows hands it over in the PC's code page, so one accent in the
+    // folder's name made the lobby's look at it throw, and Steam never started.
     // Pads: raw HID, so Steam running alongside never hides an Xbox pad; Steam's virtual pads allowed. Co-op: each player
     // has their own bag; one client hosts or joins as picked on the title; a joiner catches up with the host's play and
     // lands on the host's floor as it is now; UDP 47201 (host) and 47202 (joiner).
