@@ -164,11 +164,25 @@ int NetplayGamePadPlayer() {
 
 // coop-settings: one of the per-player options (Element Quick Select, Swap Keeps Lock-On, QTE Always Win) as the step reads it: the
 // game pad's player's (whose pad DunMoveChara and a duel read) while linked together, every copy alike; this copy's own config alone.
+// coop-fishjoin: while a world is stepped apart on two copies (a catch-up's ticks from its take to the merge) both read the row of the player
+// whose world it is, which the set carries (NetplayOwnOptionsApart). Each read its own config, so a window opened there had player 1's Message
+// Speed on his copy and the joiner's (or none) on the other. DC_WORLDS_MUTATE=stepped_apart_own (twin): each its own, as before.
+static int OptionRowApart() {
+    if (!g_link.up || !CoopWorldsSteppedApart() || CoopWorldsMutated("stepped_apart_own")) {
+        return 0;
+    }
+    if (const int source = NetplayAlikeSource(); source != 0) {
+        return source;
+    }
+    return NetplayJoiningAtMerge() ? g_game_pad_player : 0;
+}
 static bool PlayerOption(std::uint8_t bit) {
-    if (!g_link.up || CoopWorldsPairApart()) {
+    const int row = OptionRowApart();
+
+    if (row == 0 && (!g_link.up || CoopWorldsPairApart())) {
         return (OwnOptionBits() & bit) != 0;
     }
-    const int player = g_game_pad_player;
+    const int player = row != 0 ? row : g_game_pad_player;
 
     return player >= 1 && player <= coop::kMaxPlayers && (g_player_options[player - 1] & bit) != 0;
 }
@@ -215,6 +229,9 @@ bool CoopMessagesFastFor(coop::MaybePlayer player) {
 // coop-wave2: the message speed of the windows every player shares (retail's EdInitMesParam and the floor events' init read it): player
 // 1's row while linked together, every copy alike; own (this copy's own config) apart or alone.
 bool CoopSharedMessagesFast(bool own) {
+    if (const int row = OptionRowApart(); row >= 1 && row <= coop::kMaxPlayers) {
+        return (g_player_options[row - 1] & kOptFastMessages) != 0;
+    }
     if (!g_link.up || CoopWorldsPairApart()) {
         return own;
     }
@@ -1404,9 +1421,9 @@ static std::uint8_t HowNow() {
 }
 // coop-atlamenu, coop-mergeload: a pair's catch-up's ticks that both copies step alike, by the schedule (MembersAlikeFrom): the player whose
 // state they step (the sender's), 0 outside such a window.
-int NetplayAlikeSource() {
+static coop::MaybePlayer AlikePlayer() {
     if (!g_link.up || CopiesAt(g_link.tick) != 0) {
-        return 0;
+        return {};
     }
     const std::uint8_t how = MembersHowAt(g_link.tick);
 
@@ -1415,10 +1432,19 @@ int NetplayAlikeSource() {
             break;
         }
         if ((how & CopyBit(p)) != 0) {
-            return p.n(); // (0 none)
+            return p;
         }
     }
-    return 0;
+    return {};
+}
+int NetplayAlikeSource() {
+    return AlikePlayer().n(); // (0 none)
+}
+// coop-fishjoin2: the same player till the merge has placed: at J and J + 1 it is still the sender's world (a joiner's who stayed too: joined_source).
+coop::MaybePlayer NetplayWorldPlayer() {
+    const coop::MaybePlayer source = AlikePlayer();
+
+    return source.has() ? source : NetplayJoiningAtMerge() ? coop::MaybePlayer(g_link.joined_source) : coop::MaybePlayer();
 }
 // The ticks both copies of a link step alike while their worlds are still apart: a pair's catch-up's window, then the lockstep from J
 // (coop-soakapart: a catch-up that ends in a worlds merge goes into the lockstep at J still apart, the merge placing at J+1).

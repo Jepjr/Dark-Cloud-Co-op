@@ -448,6 +448,7 @@ void CopiesCommit(PeerIx px, std::int64_t tick) {
         std::fprintf(stderr, "netplay: star: tick %lld: player 1 is back in the lockstep: the host-less group (%02x) ends\n", (long long) tick,
                      (unsigned) g_link.hostless);
         g_link.hostless = 0;
+        g_link.joined_source = g_link.source; // coop-fishjoin2
         g_link.source = coop::kHost; // (the host's again, on every copy: the leader's while it served the join, H5)
         // (the host merges at J + 1, as a pair's catch-up ends in a worlds merge: J and J + 1 are not compared, on every copy of the group;
         // DC_NETPLAY_MUTATE=hostless_join_compared (twin): compared)

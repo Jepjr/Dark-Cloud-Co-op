@@ -7979,7 +7979,7 @@ bool CoopTalkWorldHeld() {
     // OUT OF SYNC at 60 before the word; the scene's watch was this copy's own number too, CoopDayTransHolds(0)). Before, a co-op box apart
     // left the clock running under it and the period's change (its scene) came over it. DC_COOP_MUTATE=apart_boxes_clock_runs (twin): no co-op
     // box counts apart, as before.
-    if (!Linked() || CoopWorldsPairApart()) {
+    if (!Linked() || CoopWorldsSteppedApart()) {
         const int  stepped = ApartSteppedPlayer();
         const bool watching = CoopDayTransHoldsPlayer(stepped);
         // (a question apart is its copy's own box, port 0: it counts on the ticks this copy's own player is stepped, not in a merge's alike lockstep,
@@ -8052,7 +8052,7 @@ static bool VillagersStand() {
         return CoopTalkWorldHeld();
     }
 
-    if (!Linked() || CoopWorldsPairApart()) {
+    if (!Linked() || CoopWorldsSteppedApart()) {
         return CoopDayTransHolds(0);
     }
     bool any = false;
@@ -8102,7 +8102,7 @@ static bool AreaPlayerPresent(int k) {
 
 // Whether every player in this area is in a menu (two or more of them) with the area in its walk: the one decision for town and room.
 static bool AreaAllInMenus(bool walks) {
-    if (!Linked() || CoopWorldsPairApart() || !walks) {
+    if (!Linked() || CoopWorldsSteppedApart() || !walks) {
         return false;
     }
     int here = 0;
@@ -8276,7 +8276,7 @@ void CoopTalkIntoSlots() {
     DialogHooksOnce(); // coop-pt1111e
     CoopTownMenuQuestShopTick();
     TestDialogMouse();
-    if (!Linked() || CoopWorldsPairApart() || Mutated("talk_town_mode")) {
+    if (!Linked() || CoopWorldsSteppedApart() || Mutated("talk_town_mode")) {
         return;
     }
     // A carried talk (her merge into her own talk apart, CoopTownSwapDeferred: her skin the game's player in retail's talk mode) goes into her
@@ -8664,7 +8664,7 @@ static bool DialogPick(int choice, int pad_down) {
 static bool DialogWithOwn(void (*fn)(void *), void *ctx) {
     const int own = coop::ActorLocalIndex();
 
-    if (!Linked() || CoopWorldsPairApart() || own < 0 || own >= coop::kMaxPlayers || !g_talks[own].on) {
+    if (!Linked() || CoopWorldsSteppedApart() || own < 0 || own >= coop::kMaxPlayers || !g_talks[own].on) {
         return false; // (the open conversation is this copy's own: apart, or not yet in a slot)
     }
     TalkSwap(own);
@@ -8677,7 +8677,7 @@ static bool DialogOwns() {
     if (g_drawing_slot >= 0) {
         return g_drawing_slot == coop::ActorLocalIndex();
     }
-    return !Linked() || CoopWorldsPairApart() || coop::ActorLocalIndex() == 0;
+    return !Linked() || CoopWorldsSteppedApart() || coop::ActorLocalIndex() == 0;
 }
 
 static void ApplyDialogPick(int player, const NetCommand &command, std::int64_t tick) {
@@ -11439,7 +11439,7 @@ int EdInSceneEvent(); // edit_in.cpp (coop-scenejoin)
 // her own camera and her drawn, as before. (Here, not in CoopWorldsSceneEvent: there it also hid the scene's start line the
 // twin's mode check reads, so it never ran: coop-twinfix.)
 static bool SceneRuns() {
-    return EdInteriorFlag != 0 && g_indoor.mode == 4 && EdInSceneEvent() > 0 && !CoopWorldsPairApart(); // ED_IN_MODE_EVENT
+    return EdInteriorFlag != 0 && g_indoor.mode == 4 && EdInSceneEvent() > 0 && !CoopWorldsSteppedApart(); // ED_IN_MODE_EVENT
 }
 
 static bool SceneHolds() {
@@ -11448,7 +11448,7 @@ static bool SceneHolds() {
 
 // coop-pt1109e: a story scene both copies are watching together, in a room or in town (not her own room event, which he walks on beside).
 bool CoopTownSceneWatchedTogether() {
-    if (!NetplayHasPlayer() || CoopWorldsPairApart() || (Mutated("town_reads_slot1") ? g_room_events[1].on : AnyRoomEventOn())) { // (R3 S11 town: any talker's room event)
+    if (!NetplayHasPlayer() || CoopWorldsSteppedApart() || (Mutated("town_reads_slot1") ? g_room_events[1].on : AnyRoomEventOn())) { // (R3 S11 town: any talker's room event)
         return false;
     }
     // coop-pt1111b (Jep 11-11, item 20: a monster's drop picked up on a floor showed its "acquired" on both screens): the town's
@@ -11464,7 +11464,7 @@ bool CoopTownSceneWatchedTogether() {
 // coop-storywarp: a story scene every player watches together (its screens are everyone's): in a room the story scene (SceneRuns:
 // its arrival); in town the town's event that is no player's own.
 bool CoopTownStorySceneTogether() {
-    if (!NetplayHasPlayer() || CoopWorldsPairApart() || mode != GAME_MODE_EDIT) {
+    if (!NetplayHasPlayer() || CoopWorldsSteppedApart() || mode != GAME_MODE_EDIT) {
         return false;
     }
     return EdInteriorFlag != 0 ? SceneRuns() : ::GameMode == ED_MODE_EVENT && CoopTownOwnTownEvent() == 0;
@@ -11839,7 +11839,7 @@ static bool HisWalkProbes(int event_no) {
 }
 
 bool CoopTownMapEventQueued(int event_no) {
-    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsPairApart() || EditMapInfo == nullptr || !HisWalkProbes(event_no) || Mutated("queued_event_holds")) {
+    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsSteppedApart() || EditMapInfo == nullptr || !HisWalkProbes(event_no) || Mutated("queued_event_holds")) {
         return false;
     }
 
@@ -11863,7 +11863,7 @@ bool CoopTownMapEventQueued(int event_no) {
 // Cross, so edit_in never found the room free and her Cross read nothing. Any event point: her talk is her own whatever the script
 // (a pickup of hers is checked by HerRoomPickupAt). His own Cross this tick keeps it his. DC_COOP_MUTATE=room_queue_holds (twin): holds, as before.
 bool CoopTownRoomEventQueued(int event_no) {
-    if (EdInteriorFlag == 0 || !Linked() || CoopWorldsPairApart() || EdInInfo == nullptr || Mutated("room_queue_holds")) {
+    if (EdInteriorFlag == 0 || !Linked() || CoopWorldsSteppedApart() || EdInInfo == nullptr || Mutated("room_queue_holds")) {
         return false;
     }
 
@@ -11895,7 +11895,7 @@ void CoopTownTownEventStarts(int event_no) {
         other.emplace(coop::PlayerSlot(TownBesidePlayer())); // (coop-onepath S6: the joiner beside the game's player)
     }
     g_own_event_reader = 0;
-    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsPairApart() || EditMapInfo == nullptr || event_no <= 0 || !TownMapEvent(event_no) ||
+    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsSteppedApart() || EditMapInfo == nullptr || event_no <= 0 || !TownMapEvent(event_no) ||
         !CoopWorldsPartnerRoomEvent(EdEventData, event_no)) {
         return;
     }
@@ -11943,7 +11943,7 @@ static void OwnTownEventTick() {
     if (g_own_event_reader == 0) {
         return;
     }
-    if (::GameMode == ED_MODE_EVENT && EdInteriorFlag == 0 && Linked() && !CoopWorldsPairApart()) {
+    if (::GameMode == ED_MODE_EVENT && EdInteriorFlag == 0 && Linked() && !CoopWorldsSteppedApart()) {
         float at[3];
 
 
@@ -12162,15 +12162,40 @@ int CoopTownEventPadPlayer() {
 // in the town's walk, from link tick K, the first villager drawn: Toan is put 9 before it (a little round to one side) facing
 // it, and 30 link ticks into the talk his Cross then starts she is put 9 before it (round to the other side), on both copies
 // alike, so her Cross talks to it beside his talk (Jep's playtest: both at Macho).
-// coop-stage4 r6 test hook (DC_COOP_TEST_TOWN_TALK_APART=N), the town's twin of DC_COOP_TEST_ROOM_TALK: on player 1's copy apart
-// outdoors, at his Nth walk tick, Toan is put before the town's first villager set up (drawn for the test, as DC_COOP_TEST_TOWN_TALK),
-// facing it, so his next Cross talks to it; once that talk is over, turned away (his later Crosses talk to nobody). x-town-stayermenu
-// -Talk -Outdoors: her merge into his outdoor talk.
+// coop-fishjoin test hook (DC_COOP_TEST_TOWN_TALK_APART=1): on player 1's copy apart outdoors, before any link, Toan is put before the town's
+// first villager set up (drawn for the test, as DC_COOP_TEST_TOWN_TALK), facing it, once: his next Cross talks to it.
 static void TownTalkApartForTest() {
-    static const int role = TestEnvPlayer("DC_COOP_TEST_TOWN_TALK_ROLE", 1); // (coop-stage4 4e part 2: =2 her copy, the game's player her skin; onepath S6: the joiner at its seat)
-    COOP_LOCAL_FN(test) static int       steps = 0, phase = 0, villager_no = -1; // phase: 0 waits, 1 placed, 2 talking, 3 turned away
+    static const bool on = TestEnvOn("DC_COOP_TEST_TOWN_TALK_APART");
+    COOP_LOCAL_FN(test) static bool placed = false;
 
-    return;
+    if (!on || placed || !CoopWorldsPairApart() || NetplayLinkUp() || !coop::OwnPlayer().host() || EdInteriorFlag != 0 || ::GameMode != ED_MODE_WALK ||
+        Chara == nullptr || Chara->frame == nullptr) {
+        return;
+    }
+    for (int i = 0; i < 10 && !placed; i++) {
+        CNPCharacter &villager = EdVillager[i];
+
+        if (villager.initialized == 0 || villager.villager_id < 0) {
+            continue;
+        }
+        sceVu0FVECTOR him;
+        sceVu0FVECTOR rot;
+        sceVu0FVECTOR to;
+
+        villager.draw_enabled = true;
+        villager.GetPosition(him);
+        villager.GetRotation(rot);
+        to[0] = him[0] + 9.0f * std::sin(rot[1]);
+        to[1] = him[1];
+        to[2] = him[2] + 9.0f * std::cos(rot[1]);
+        to[3] = 1.0f;
+        Chara->SetPosition(to);
+        Chara->frame->SetPosition(to);
+        Chara->SetRotation(0.0f, std::atan2(him[0] - to[0], him[2] - to[2]), 0.0f);
+        Chara->Step();
+        placed = true;
+        std::fprintf(stderr, "coop: test: town talk spot: Toan before villager %d, apart\n", i);
+    }
 }
 
 // coop-storywarp test line (DC_COOP_DEBUG; x-door-finished -Case door): the first 30 link ticks the town walks after a scene or a room
@@ -12429,7 +12454,7 @@ static bool HisEventBesideHerTalk() {
 // anyone may start (RoomEventAnyones: no story, no scene) is its starter's own, player 1's too, drawn out of sight on every other copy.
 // Story scenes stay the party's. DC_COOP_MUTATE=walker_room_event_shown (twin): player 1's drawn on every copy, as before.
 static bool WalkerOwnRoomEvent() {
-    if (EdInteriorFlag == 0 || g_indoor.mode != 4 || LiveTalker() != 0 || EdInInfo == nullptr || EdEventData == nullptr || !Linked() || CoopWorldsPairApart()) { // ED_IN_MODE_EVENT
+    if (EdInteriorFlag == 0 || g_indoor.mode != 4 || LiveTalker() != 0 || EdInInfo == nullptr || EdEventData == nullptr || !Linked() || CoopWorldsSteppedApart()) { // ED_IN_MODE_EVENT
         return false;
     }
     const int event = EdEventInfo.event_no;

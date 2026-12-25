@@ -239,6 +239,8 @@ bool NetplayStateSetUnpacking();
 bool NetplayReplaying();
 bool NetplayCatchupBeforeTick0(); // swapfix2: a checkpoint's place, its recording's (or replay's) tick 0 not yet
 bool NetplayCatchupTicks();       // swapfix2: this place's ticks are a catch-up recording's or its replay's (tick 0 to J, alike on both)
+int  NetplayRecordedApart(); // coop-fishjoin2: the stepped tick by its recording's word: 1 apart, 0 alone, -1 none
+coop::MaybePlayer NetplayWorldPlayer(); // coop-fishjoin2: the player whose world two copies step alike from a set's take to the merge, else none
 bool NetplayQuestionHolds(bool own); // coop-questionhold: apart, a question holds the player whose ticks this copy steps (own: this copy's is up)
 int  NetplayCatchupStarts();      // swapfix2: how many recordings or replays this copy started (each one's tick 0)
 // R1 step 6: the star_replay_lockstep twin's read (any replay steps a player's own halves by the lockstep, as before coop-seed071); false
@@ -386,6 +388,7 @@ bool NetplaySetByCatchup(); // the set at this tick came by a catch-up: a pair's
 bool NetplaySetByMyJoin();  // the set at this tick came by a join's command that brought this copy's player in (a star join)
 bool NetplayJoinsRunningSet(); // the set at this tick is a running lockstep without this copy's player (a star joiner's replay, its merge)
 int  NetplayAlikeSource();     // a pair's catch-up's window both copies step alike: the player whose state they step, else 0
+void NetplayOwnOptionsApart(); // coop-fishjoin: this copy's own options into its row while its world is apart (a state set taken then has them)
 bool NetplayStepsAlike();      // that window, or the lockstep from a catch-up's J (the worlds still apart till its merge)
 // coop-drawtwice (tests): the lockstep checksum now (its parts on stderr with DC_SNAPSHOT_TRIP_PARTS), for the draw-twice self-test.
 std::uint32_t NetplayTestChecksum();

@@ -1465,6 +1465,7 @@ void CoopStep(bool playing) {
     const bool her_scene = CoopWorldsSceneOwner() == 2 && !EntranceWalkByPartner();
 
     ZoneTestFloorStep(); // coop-forcefloor: the test floor's force, at its start script, apart too
+    WheelInCatchupForTest(); // coop-fishjoin2 (a test's; apart too)
 
     // coop-six6 (C3, the floor rejoin): a star joiner's first replayed tick read "apart" and stepped no partner (player 2 untargetable on the
     // joiner alone, OUT OF SYNC). R1 (Jep 11-27): its worlds merge at the group's state set's apply now (CoopWorldsJoinedGroupApplied), so

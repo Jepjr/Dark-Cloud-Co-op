@@ -433,6 +433,7 @@ void NetplayTick() {
     // compares, the town modes 0e against 01). DC_NETPLAY_MUTATE=star_replay_apart (twin): down through it, as for two players.
     const bool star_replay = g_link.up && RootCatch().c.active && RootCatch().c.star_join && RootCatch().s.applied && !NetplayMutated("star_replay_apart");
 
+    NetplayOwnOptionsApart(); // coop-fishjoin
     CoopWorldsTick(g_link.up && (star_replay || (!RootCatch().c.active && !g_link.awaiting_sync)), g_link.tick);
     CommandsLand(RootPeer()); // coop-cmdqueue
     NetplayTestSwapInCatchup(g_link.tick); // coop-mergeload (a test's: DC_COOP_TEST_P1_SWAP_IN_CATCHUP)

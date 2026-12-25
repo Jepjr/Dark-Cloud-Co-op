@@ -591,6 +591,8 @@ void SoloTick(PeerIx px) {
         RootCatch().so.pads.push_back(g_link.synced[1]);
         RootCatch().so.asked.resize(RootCatch().so.pads.size() / 2 - 1);
         RootCatch().so.asked.push_back(CoopWorldsOwnQuestionUp() ? 1 : 0); // coop-questionhold
+        RootCatch().so.apart.resize(RootCatch().so.pads.size() / 2 - 1, 2);
+        RootCatch().so.apart.push_back(CoopWorldsStandsApart() ? 1 : 0); // coop-fishjoin2
         if (own >= 2 || !RootCatch().so.more.empty()) {
             const std::size_t at = RootCatch().so.pads.size() / 2 - 1;
 
@@ -681,6 +683,7 @@ void EnterLockstep(PeerIx px, std::int64_t join) {
     // (g_catch.join_merge). DC_NETPLAY_MUTATE=join_skip_own (twin): each copy by its own, as before.
     const bool merge = NetplayMutated("join_skip_own") ? CoopWorldsPairApart() : RootCatch().c.join_merge;
     g_link.joined_at = merge || g_link.joined_at == join ? join : -1; // (the host-less group's J kept: H5)
+    g_link.joined_source = g_link.source; // coop-fishjoin2 (before it goes back to the host below)
     // coop-swapmove: a replay this copy took is spent from J (the predicates below read a due replay as one still to come).
     // DC_NETPLAY_MUTATE=replay_spent_kept (twin): never marked, a taker's replay due for good, as before.
     RootCatch().so.spent = RootCatch().so.replay && !NetplayMutated("replay_spent_kept");
@@ -1427,12 +1430,16 @@ bool CatchHostTick(PeerIx px) {
         // (no set can be taken here: alone, its recording goes back to its place's start, and the arriver plays it all)
         if (!RootCatch().so.replay && !RootCatch().c.star_join) {
             MembersAlikeFrom(tick, g_link.source, "the pads from tick 0");
+            NetplayOwnOptionsFromCheckpoint(RootCatch().so.checkpoint); // coop-fishjoin
         }
         CatchBlob(RootCatch(), px, 0, tick, true, -1);
     } else if (served == Served::kRefused && !RootCatch().s.pads_begun) {
         if (CatchOutHeld(RootCatch(), px)) { // (as above)
             RootCatch().s.pads_begun = true;
             RootCatch().c.sent_to = 0;
+            if (!RootCatch().so.replay && !RootCatch().c.star_join) {
+                NetplayOwnOptionsFromCheckpoint(RootCatch().so.checkpoint); // coop-fishjoin
+            }
             CatchBlob(RootCatch(), px, 0, tick, false, -1);
             std::fprintf(stderr, "catchup: the joiner refused the snapshot: the pads from tick 0 instead\n");
         }
@@ -2229,6 +2236,20 @@ bool NetplayQuestionHolds(bool own) {
         return at >= 0 && (std::size_t) at < RootCatch().so.asked.size() && RootCatch().so.asked[(std::size_t) at] != 0;
     }
     return at >= 0 && (std::size_t) at + 1 == RootCatch().so.asked.size() ? RootCatch().so.asked.back() != 0 : own; // (not ticking: its own)
+}
+
+// coop-fishjoin2: whether the tick stepped now was stepped apart by its recorder: 1 apart, 0 alone, -1 no word (no recording or replay of a
+// pair's, or a tick it does not carry). A join with no state set replays the recorder's place from its load, so also the ticks before the friend
+// asked, which he stepped alone: taken as apart there, points he spent alone were paid from both players' on the friend's copy. The recorder goes
+// by the same word, so the two cannot differ within a tick. DC_NETPLAY_MUTATE=lone_ticks_apart (twin): no word, as before.
+int NetplayRecordedApart() {
+    const std::vector<std::uint8_t> &apart = RootCatch().so.apart;
+    const std::int64_t               at = g_link.tick - 1; // (the tick this step's pads are of)
+
+    if (!RootCatch().so.on || at < 0 || (std::size_t) at >= apart.size() || apart[(std::size_t) at] > 1 || NetplayMutated("lone_ticks_apart")) {
+        return -1;
+    }
+    return apart[(std::size_t) at];
 }
 
 int NetplayCatchupStarts() {

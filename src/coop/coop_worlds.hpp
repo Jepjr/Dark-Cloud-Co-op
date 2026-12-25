@@ -334,6 +334,9 @@ bool CoopWorldsHoldStandInStory(int script_no, bool marker);
 bool CoopWorldsApartFrom(coop::PlayerNum player); // that player is in the game and not in my group
 bool CoopWorldsApart();                           // nobody else is in my group: every other player is apart (on neither copy: not stepped, drawn or targeted)
 // Whom this copy's game holds, not who is in my group: its game is its own player's alone (its globals, pads and bodies), no lockstep beside it.
+bool CoopWorldsStandsApart(); // coop-fishjoin2: the same without the recording's word (what the recording writes)
+coop::MaybePlayer CoopWorldsSteppedApartAs(); // coop-fishjoin2: whose world that is, alike on both copies; none when not stepped apart
+bool CoopWorldsSteppedApart(); // coop-fishjoin: whether the tick stepped is of a world apart, alike on every copy that steps it (shared state goes by this)
 bool CoopWorldsPairApart();
 // Ticks since this copy's split by its own clock (60 a second), -1 not apart: the link's tick stops at the split.
 long long CoopWorldsApartTicks();

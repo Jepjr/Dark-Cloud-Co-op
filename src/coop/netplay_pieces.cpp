@@ -188,6 +188,8 @@ const InputPadState &SoloPadAt(const CatchRef &cx, std::int64_t tick, int lane) 
 }
 
 constexpr std::uint32_t kRunAsked = 0x80000000u; // coop-questionhold: a blob's run of pads (below)
+constexpr std::uint32_t kRunApart = 0x40000000u; // coop-fishjoin2: and whether its ticks were stepped apart (Solo::apart)
+constexpr std::uint32_t kRunTicks = ~(kRunAsked | kRunApart); // (the run's length: 30 bits, a day's recording 23, kBlobTicksMost)
 // coop-v04-flagbits: a blob's lanes word, one block with its check: a star join's blob (kBlobStar) with the lanes it carries, or a lone
 // player's last blob (kBlobRests) with the joiner's first input delay.
 constexpr int kBlobDelayShift = 8, kBlobLanesShift = 16;
@@ -324,16 +326,19 @@ void CatchBlob(const CatchRef &cx, PeerIx px, std::int64_t from, std::int64_t to
     // coop-questionhold: a run's top bit is that player's question up on its ticks (a star join's: none, its group's questions are shared state)
     const auto asked = [&cx](std::int64_t tick) { return !cx.star && (std::size_t) tick < cx.so.asked.size() && cx.so.asked[(std::size_t) tick] != 0; };
 
+    // coop-fishjoin2: and the next bit whether its ticks were stepped apart, or by a player alone (a star join's: none, its group is together)
+    const auto apart = [&cx](std::int64_t tick) { return !cx.star && (std::size_t) tick < cx.so.apart.size() && cx.so.apart[(std::size_t) tick] == 1; };
+
     for (int lane = cx.star ? 0 : SourceLane(), last_lane = cx.star ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
         for (std::int64_t tick = from; tick < to;) {
             const InputPadState &pad = lane_pad(tick, lane);
             std::int64_t         run = 1;
 
-            while (tick + run < to && std::memcmp(&lane_pad(tick + run, lane), &pad, sizeof pad) == 0 && asked(tick + run) == asked(tick)) {
+            while (tick + run < to && std::memcmp(&lane_pad(tick + run, lane), &pad, sizeof pad) == 0 && asked(tick + run) == asked(tick) && apart(tick + run) == apart(tick)) {
                 run++;
             }
 
-            put((std::uint32_t) run | (asked(tick) ? kRunAsked : 0u), 4);
+            put((std::uint32_t) run | (asked(tick) ? kRunAsked : 0u) | (apart(tick) ? kRunApart : 0u), 4);
             put(pad.buttons, 2);
             put(pad.left_x, 1);
             put(pad.left_y, 1);
@@ -1105,6 +1110,7 @@ void CatchRefused(const CatchRef &cx) {
 
 constexpr std::uint32_t kBlobPartsMost = 256;                 // (2 MB each)
 constexpr std::int64_t  kBlobTicksMost = 24 * 3600 * 60;      // a recording of a day
+static_assert(kBlobTicksMost <= (std::int64_t) kRunTicks, "a run's length and its two bits share a word");
 
 struct PadRun {
     std::uint32_t ticks;
@@ -1257,7 +1263,7 @@ void CatchTake(const CatchRef &cx) {
     for (int lane = 0; lane < std::max(lanes, 1); lane++) {
         for (std::int64_t ticks = 0; read.ok() && ticks < to - from;) {
             PadRun              run{read.word("run"), Neutral()};
-            const std::uint32_t length = read.within(run.ticks & ~kRunAsked, 1, to - from - ticks, "run");
+            const std::uint32_t length = read.within(run.ticks & kRunTicks, 1, to - from - ticks, "run");
 
             run.pad.buttons = read.take<std::uint16_t>("buttons");
             run.pad.left_x = read.take<std::uint8_t>("stick");
@@ -1359,6 +1365,7 @@ void CatchTake(const CatchRef &cx) {
 
     cx.so.pads.resize((std::size_t) from * 2);
     cx.so.asked.resize((std::size_t) from);
+    cx.so.apart.resize((std::size_t) from, 2); // (2: not carried, a state set's place is past them)
 
     if (lanes > 2) {
         cx.so.more.resize((std::size_t) from * 4, Neutral());
@@ -1372,10 +1379,11 @@ void CatchTake(const CatchRef &cx) {
     int lane = 0, ticks_in = 0;
 
     for (const PadRun &one : runs) {
-        const std::uint32_t run = one.ticks & ~kRunAsked;
+        const std::uint32_t run = one.ticks & kRunTicks;
         const InputPadState pad = one.pad;
 
         cx.so.asked.insert(cx.so.asked.end(), both ? 0 : run, (one.ticks & kRunAsked) != 0 ? 1 : 0); // (coop-questionhold)
+        cx.so.apart.insert(cx.so.apart.end(), both ? 0 : run, (one.ticks & kRunApart) != 0 ? 1 : 0); // (coop-fishjoin2)
 
         for (std::uint32_t i = 0; i < run; i++) {
             if (both) { // (lane 0's runs for the blob's ticks, then lane 1's over them)

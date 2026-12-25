@@ -835,6 +835,14 @@ int ApartOtherMember() {
     return other >= 1 && other <= kMaxPlayers ? Member(other - 1) : -1;
 }
 
+// coop-fishjoin2: the same for a pick made in the stepped world: as an arriver's copy steps the stayer's till the merge, the other there is this
+// copy's own player.
+int SteppedOtherMember() {
+    const coop::MaybePlayer world = CoopWorldsSteppedApartAs();
+
+    return world.has() && world != ApartSelf() && ApartSelf().has() ? Member(ApartSelf().slot_or(0)) : ApartOtherMember();
+}
+
 void ApartClose() {
     if (g_apart.role == 2 && g_apart.shown) {
         LockPlayer(false);
@@ -1577,10 +1585,10 @@ int CharaWheelPick(int chara, int knocked_out) {
     if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || chara == UserStatus->cur_chara) {
         return 0;
     }
-    const bool apart = CoopWorldsApart();
+    const bool apart = CoopWorldsSteppedApart(); // (coop-fishjoin2: alike on both copies as two come together)
 
     // (coop-onepath S5: together, any other player's member by the members' word, MembersOtherHold; it was player 2's body by number)
-    if (apart ? chara != ApartOtherMember() : !MembersOtherHold(chara)) {
+    if (apart ? chara != SteppedOtherMember() : !MembersOtherHold(chara)) {
         return 0;
     }
     if (knocked_out != 0) {
@@ -1609,6 +1617,14 @@ void AskSwap(int asker, int wanted, int spot) {
     // ask is refused at once with a plain note on the asker's screen (apart, this copy is the asker's alone). DC_COOP_MUTATE=
     // same_zone_ignored (twin): the switch is read as off.
     const bool same_zone = SwapSameZone() && !Mutated("same_zone_ignored");
+
+    // coop-fishjoin: a new friend's copy replaying the asker's ticks: the ask is the asker's copy's own (ApartAsk, a word across zones). Taken as
+    // asked together here, it put the question up on this copy alone.
+    // coop-fishjoin2: and so on an arriver's copy that is apart itself.
+    if (CoopWorldsSteppedApart() && (!CoopWorldsApart() || CoopWorldsSteppedApartAs() != ApartSelf())) {
+        std::fprintf(stderr, "coop: player %d's ask for %d in their catch-up is their own copy's (link tick %lld)\n", asker + 1, wanted, (long long) NetplayLinkTick());
+        return;
+    }
 
     if (CoopWorldsApart() && !Mutated("apart_trade_refused") && !same_zone) {
         ApartAsk(wanted);
@@ -1787,6 +1803,22 @@ void AskActionTrace() {
         }
         t.time = time;
         std::memcpy(t.pos, pos, sizeof t.pos);
+    }
+}
+
+// coop-fishjoin2 test hook (DC_COOP_TEST_WHEEL_IN_CATCHUP=K, every copy): the game's wheel picks the other player's member on a floor, K ticks
+// after a catch-up's state set was taken, a tick both copies step: CharaWheelPick, and on 0 the member written, as the wheel's Cross does.
+void WheelInCatchupForTest() {
+    COOP_TEST_SWITCH(int, wheel, TestEnvInt("DC_COOP_TEST_WHEEL_IN_CATCHUP", 0));
+    if (wheel > 0 && UserStatus != nullptr && NetplayCatchupStateTick() >= 0 && NetplayLinkTick() == NetplayCatchupStateTick() + wheel) {
+        const int member = Member(GamePlayerIndex() == 0 ? 1 : 0);
+        const int answer = CharaWheelPick(member, 0);
+
+        if (answer == 0 && member >= 0) {
+            UserStatus->cur_chara = (s8) member;
+        }
+        std::fprintf(stderr, "coop: test: the game's wheel picks member %d in a catch-up, %d ticks after its take, at link tick %lld: %s\n", member, wheel,
+                     (long long) NetplayLinkTick(), answer == 0 ? "taken plainly" : "kept");
     }
 }
 
@@ -2251,10 +2283,12 @@ void TownAlliesApply(coop::MaybePlayer who, int chara) {
         // (coop-seat3r2: a player whose body plays, as TradeHolder; an absent player 2's record named it the holder. trade_pair_two: as before)
         holder = other != p && (Mutated("trade_pair_two") || coop::PlayerBodyPlays(other + 1)) && TownAlliesPlays(other) == chara ? other : -1;
     }
-    if (CoopWorldsApart() ? chara == ApartOtherMember() : holder >= 0) {
-        if (CoopWorldsApart() || (p <= 1 && holder <= 1) || !Mutated("trade_two_only")) { // (coop-six6: players 3-6 too)
+    const bool apart = CoopWorldsSteppedApart(); // (coop-fishjoin2: alike on both copies as two come together)
+
+    if (apart ? chara == SteppedOtherMember() : holder >= 0) {
+        if (apart || (p <= 1 && holder <= 1) || !Mutated("trade_two_only")) { // (coop-six6: players 3-6 too)
             std::fprintf(stderr, "coop-allies: player %d asks for member %d (%s), player %d's, in town: a trade\n", player.n(), chara, kNames[chara],
-                         CoopWorldsApart() ? TradePeer() : holder + 1);
+                         apart ? TradePeer() : holder + 1);
             AskSwap(p, chara);
             return;
         }
@@ -2290,7 +2324,7 @@ int MenuCharaChangeTaken(int wanted) {
     const bool stale = Mutated("page_keeps_stale");
     const int  own = stale ? (UserStatus != nullptr ? (int) UserStatus->cur_chara : -1) : player;
 
-    if (Enabled() && UserStatus != nullptr && CoopWorldsApart() && wanted >= 0 && wanted == ApartOtherMember() && wanted != own &&
+    if (Enabled() && UserStatus != nullptr && CoopWorldsSteppedApart() && wanted >= 0 && wanted == SteppedOtherMember() && wanted != own &&
         !Mutated("apart_trade_refused")) {
         AskSwap(stale ? 0 : ApartSelf().slot_or(0), wanted);
         if (!stale && player >= 0) {

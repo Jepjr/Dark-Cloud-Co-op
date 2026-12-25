@@ -216,7 +216,7 @@ bool OpenTownDoorPickFor(int player) {
 
     Cur() = KeyPick{};
     Cur().town = true;
-    Cur().apart = CoopWorldsPairApart();
+    Cur().apart = CoopWorldsSteppedApart();
 
     for (int i = 0; i < party.num && i < 103; i++) {
         if (SharedItem(party.item[i])) {
@@ -356,7 +356,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
 
     // coop-doorprompt: the town door's picker closes when the town is left or the pair goes apart. coop-doorfix: or comes
     // together (one opened apart is the walker's own on this copy alone).
-    const bool apart_changed = (CoopWorldsPairApart() != Cur().apart);
+    const bool apart_changed = (CoopWorldsSteppedApart() != Cur().apart);
 
     if (Cur().town && (mode != 2 /* GAME_MODE_EDIT */ || apart_changed)) {
         ClosePick();

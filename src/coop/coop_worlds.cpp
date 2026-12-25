@@ -1680,6 +1680,14 @@ bool SceneHere() {
 bool BusyIndoors() {
     const int room_mode = mode == GAME_MODE_EDIT && EdInteriorFlag != 0 ? CoopTownIndoorMode() : -1;
 
+    // coop-fishjoin2: and this copy's player with a room event of their own still open in their parked slot (the mayor's closet, begun beside the
+    // other's door out: coop-roompickup). It stands in the room's walk, so nothing here saw it: the other, walking back in, merged into it. Its
+    // steps point at that player's town body, which each copy has at an address of its own: the arriver's copy dropped the event and the two were
+    // OUT OF SYNC. It is that player's alone, as a town event of their own (DoorEventApart): no merge till it closes, the arriver walks the room
+    // meanwhile. DC_WORLDS_MUTATE=merge_into_own_room_event (twin): merges, as before.
+    if (g_state.apart && room_mode >= 0 && CoopEventSlotsRoomParked(coop::OwnPlayer().slot_or(-1)) && !Mutated("merge_into_own_room_event")) {
+        return true;
+    }
     return room_mode == 4 && Mutated("scene_merge_off"); // ED_IN_MODE_EVENT
 }
 
@@ -16134,6 +16142,40 @@ bool CoopWorldsPairApart() {
     return On() && g_state.apart;
 }
 
+// coop-fishjoin: whether the tick stepped now is of a world apart, the same on every copy that steps it: what the step may go by where it writes
+// shared state. CoopWorldsPairApart is this copy's own standing. In a new friend's join the two differ: from the state set's take to the merge
+// the sender still counts as apart, but the joiner, let in as a new copy (Rejoin), counts as together from before its link, and replays the
+// sender's ticks by the other rule: his fishing points went to other hands, his talk and his sign ran another way, OUT OF SYNC at the next
+// check. Here the joiner goes by the schedule both have (NetplayStepsAlike), till its worlds come up on the tick the sender's merge.
+// DC_WORLDS_MUTATE=stepped_apart_own (twin): each copy by its own standing, as before.
+bool CoopWorldsStandsApart() {
+    if (!On() || g_state.apart || Mutated("stepped_apart_own")) {
+        return On() && g_state.apart;
+    }
+    return NetplayLinkUp() && !g_state.up && (NetplayAlikeSource() != 0 || NetplayJoiningAtMerge());
+}
+
+// coop-fishjoin2: a recording's or a replay's tick goes by the recorder's word of it (a join with no state set replays also what player 1 stepped
+// alone, before his friend asked).
+bool CoopWorldsSteppedApart() {
+    if (const int said = On() && !Mutated("stepped_apart_own") ? NetplayRecordedApart() : -1; said >= 0) {
+        return said != 0;
+    }
+    return CoopWorldsStandsApart();
+}
+
+// coop-fishjoin2: the player whose world it is. This copy's own player is the answer only where it steps its own: two players who meet after a time
+// apart both count as apart, and the one who arrives steps the other's world till the merge. What asked for its own player there (which
+// member is the other's) took the wrong one on that copy alone. DC_WORLDS_MUTATE=apart_as_own (twin): own, as before.
+coop::MaybePlayer CoopWorldsSteppedApartAs() {
+    if (!CoopWorldsSteppedApart()) {
+        return {};
+    }
+    const coop::MaybePlayer world = Mutated("apart_as_own") ? coop::MaybePlayer() : NetplayWorldPlayer();
+
+    return world.has() ? world : coop::OwnPlayer();
+}
+
 bool CoopWorldsApartFrom(coop::PlayerNum player) {
     if (!On() || g_state.apart) {
         return On() && coop::OwnPlayer() != coop::MaybePlayer(player);
@@ -19420,7 +19462,7 @@ void CoopWorldsVoteHeldStep() {
 bool CoopWorldsQuestionHolds(int port) {
     // coop-questionhold: apart, port 0's player is another copy's while its ticks are replayed: that player's question, never this copy's own.
     // DC_WORLDS_MUTATE=question_hold_own (twin): this copy's own whoever's world it steps, as before.
-    if (On() && g_state.apart && port == 0) {
+    if (CoopWorldsSteppedApart() && port == 0) {
         return Mutated("question_hold_own") ? CoopWorldsOwnQuestionUp() : NetplayQuestionHolds(CoopWorldsOwnQuestionUp());
     }
     if (coop::PromptHolds(port)) { // coop-townwheel: the swap question holds both players as a gate's does

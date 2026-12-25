@@ -2342,6 +2342,15 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
             cx.s.tick = g_link.tick;
             if (!cx.so.replay && !cx.c.star_join) { // (R1 11-27: from the take's own tick, the taker's replay's first)
                 MembersAlikeFrom(cx.s.tick, g_link.source, "the state set's take");
+                // coop-taketick: the step that follows is of the pads recorded before the take, and both copies step it: this one now, the taker as its first
+                // after the apply. Its word (NetplayRecordedApart) was written while this player still counted as alone, so this copy stepped it alone and
+                // the taker, who gets no word of it, apart. It is said again as the take has made it. DC_NETPLAY_MUTATE=take_tick_alone (twin): not.
+                if (!cx.so.apart.empty() && (std::int64_t) cx.so.apart.size() == cx.s.tick && (cx.so.apart.back() != 0) != CoopWorldsStandsApart()) {
+                    std::fprintf(stderr, "catchup: the state set's take changes how its tick is stepped: apart %d, it was said as %d\n", CoopWorldsStandsApart() ? 1 : 0, (int) cx.so.apart.back());
+                    if (!NetplayMutated("take_tick_alone")) {
+                        cx.so.apart.back() = CoopWorldsStandsApart() ? 1 : 0;
+                    }
+                }
             }
             cx.s.deltas = (std::uint32_t) cx.so.deltas.size(); // coop-soakapart2: the recorded changes the set holds
             CoopPerfSayTick("the state set's take", SnapshotLastTake().check_ms); // jointake: the take's whole tick (the take, sim, draw)

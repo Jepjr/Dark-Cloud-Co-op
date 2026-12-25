@@ -560,7 +560,7 @@ bool InputInWindow(coop::PlayerNum player) {
         return false;
     }
     if (PlayerInMenu(player) || PlayerPresenting(player) || UsePromptOpen(player) || KeyPickOpenFor(player) || PromptQuestionOf(player) ||
-        (!CoopWorldsPairApart() && CoopWorldsQuestionHolds(player.slot()))) {
+        (!CoopWorldsSteppedApart() && CoopWorldsQuestionHolds(player.slot()))) {
         return true;
     }
     if (mode != GAME_MODE_EDIT) {
@@ -617,7 +617,7 @@ WEAPON_HAVE *EquippedOf(int chara) {
 // window rule (InputInWindow) and a pick's TownAlliesApply differed between copies: OUT OF SYNC. Only with the link down is a
 // copy its own player's world alone. DC_COOP_MUTATE=slotown (twin): the copy's own player (and its own options) while linked too.
 coop::MaybePlayer TownApartSelf() {
-    if (!Enabled() || mode != GAME_MODE_EDIT || !CoopWorldsPairApart() || Mutated("apartrings")) {
+    if (!Enabled() || mode != GAME_MODE_EDIT || !CoopWorldsSteppedApart() || Mutated("apartrings")) {
         return {};
     }
     return NetplayLinkUp() && !Mutated("slotown") ? coop::MaybePlayer{coop::kHost} : coop::OwnPlayer(); // (coop-foldself: its own player apart)
@@ -1032,6 +1032,26 @@ void TestWeaponElements() {
         if (std::atoi(at) < 3) {
             TestWeaponElementsOf(at);
         }
+    }
+}
+
+// coop-fishjoin test hooks, from the rings' step in a town. DC_COOP_TEST_WEAPON_ELEMS_APART=1: DC_COOP_TEST_WEAPON_ELEMS' stones on this copy's
+// first ring tick apart with no link (its press clock runs only linked). DC_COOP_TEST_ASK_IN_CATCHUP=K:P:M, every copy: player P asks for member
+// M, as his ring's pick does (AskSwap), K ticks after a catch-up's state set was taken, a tick both copies step.
+void TestRingsInCatchup() {
+    static const bool apart = TestEnvOn("DC_COOP_TEST_WEAPON_ELEMS_APART");
+    COOP_LOCAL_FN(test) static bool stones = false;
+
+    if (const char *spec = TestEnv("DC_COOP_TEST_WEAPON_ELEMS"); apart && !stones && spec != nullptr && !NetplayLinkUp() && mode == GAME_MODE_EDIT && TownRingPlace()) {
+        stones = true;
+        TestWeaponElementsOf(spec);
+    }
+    COOP_TEST_SWITCH(const char *, ask, TestEnv("DC_COOP_TEST_ASK_IN_CATCHUP"));
+
+    if (int k = -1, p = 0, m = 0; ask != nullptr && std::sscanf(ask, "%d:%d:%d", &k, &p, &m) == 3 && NetplayCatchupStateTick() >= 0 &&
+                                  NetplayLinkTick() == NetplayCatchupStateTick() + k && p >= 1 && p <= kMaxPlayers) {
+        std::fprintf(stderr, "coop-wheel: test: player %d asks for member %d in a catch-up, %d ticks after its take, at link tick %lld\n", p, m, k, (long long) NetplayLinkTick());
+        AskSwap(p - 1, m);
     }
 }
 
@@ -1537,6 +1557,7 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
         NetplayAgreedPad(SlotPlayer(coop::kHost), one);
     }
     TestWeaponElements(); // coop-p2controls (coop-townrings: from here, in town too)
+    TestRingsInCatchup(); // coop-fishjoin: test hooks
     StepElementRing(coop::kHost, one);
     // coop-six6 (wave 6 item 2): every joiner's own element ring, each in its body's scope on its own agreed pad, on a floor and in town
     // (TownRingPlace's walk; coop-six6 leftovers, DC_COOP_MUTATE=ringseats_floor_only, twin: floors alone). coop-onepath S5 (Jep 12-02,

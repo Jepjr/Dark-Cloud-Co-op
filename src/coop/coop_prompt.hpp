@@ -70,6 +70,7 @@ void TownAlliesApply(coop::MaybePlayer player, int chara);
 
 // coop-worlds: the player becomes chara at once, as the party menus' change does it.
 bool PromptChangePlayer(int chara, MemberWhy why = MemberWhy::kChange);
+void WheelInCatchupForTest(); // coop-fishjoin2: a test's pick (DC_COOP_TEST_WHEEL_IN_CATCHUP), from the floor's step, two who meet still apart too
 
 // coop-atlaswap (tests, DC_COOP_DUNTEST_SWAP): the swap a yes to her Characters pick makes (Trade): the player takes the
 // partner's member and the partner the player's, which loads on the next tick. False when the player could not change.

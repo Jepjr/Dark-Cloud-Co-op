@@ -1058,6 +1058,7 @@ struct Link {
     std::int64_t               resync_tick = -1;
     std::int64_t               resynced_at = -1;
     std::int64_t               joined_at = -1; // coop-pilotfix: a catch-up's first lockstep tick J (its sum is not compared)
+    coop::PlayerNum            joined_source = coop::kHost; // coop-fishjoin2: and whose world it was till the merge (source is the host's again from J)
     std::chrono::steady_clock::time_point resynced_clock{}; // coop-mergetime: when the last resync's state was held
     std::vector<unsigned char> resync_state;
     // coop-joinstuck: a state past one blob's pieces goes in parts of kResyncPartBytes, one after the other (Resync): the host's
@@ -1384,6 +1385,8 @@ struct Solo {
     std::vector<InputPadState> more;
     // coop-questionhold: a tick each, whether the recording copy's own player had a question up on it (NetplayQuestionHolds)
     std::vector<std::uint8_t>  asked;
+    // coop-fishjoin2: a tick each, whether the recording copy stepped it apart (1) or alone (0); 2 not carried (NetplayRecordedApart)
+    std::vector<std::uint8_t>  apart;
     std::vector<std::int64_t>  sum_ticks;
     std::vector<std::uint32_t> sums;
     std::size_t                next_sum = 0; // replay: the recorded checksum to compare next
@@ -2906,6 +2909,7 @@ extern dc::platform::Config g_shared;
 } // namespace netplay_internal
 void NetplayProfileNameTick(PeerIx px, std::int64_t tick);
 void NetplayOwnOptionsTick(PeerIx px, std::int64_t tick);
+void NetplayOwnOptionsFromCheckpoint(const std::vector<unsigned char> &state); // coop-fishjoin: a join with no state set: this copy's row as its checkpoint has it
 void NetplaySharedSettingsLinked();
 void NetplaySharedSettingsEnded();
 void NetplayAdoptSession(bool on);

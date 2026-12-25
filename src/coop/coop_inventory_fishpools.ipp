@@ -391,7 +391,7 @@ int FishPresent() {
         }
     }
     // (coop-fishpools2: apart the link is down, but both players are still in the game, each in their own world)
-    return NetplayPartnerLinked() || (CoopWorldsPairApart() && !Mutated("fishpools_apart_off")) ? 0b11 : 0b01;
+    return NetplayPartnerLinked() || (CoopWorldsSteppedApart() && !Mutated("fishpools_apart_off")) ? 0b11 : 0b01;
 }
 
 bool Nothing(const FishRecord &r) {
@@ -422,7 +422,7 @@ std::int64_t TotalPoints() {
 // coop-fishpools2: apart, each copy plays its own world: what its game changes is its own player's (no activity of another player
 // runs there), and its view (each player's) is its own player's. DC_COOP_MUTATE=fishpools_apart_off (twin): as together (player 1's).
 bool ApartHere() {
-    return CoopWorldsPairApart() && !Mutated("fishpools_apart_off");
+    return CoopWorldsSteppedApart() && !Mutated("fishpools_apart_off"); // (coop-fishjoin: alike in a new friend's join)
 }
 
 // coop-arrivegather (her catch-up into his held Matataki arrival, OUT OF SYNC at 180, the pools' owner alone apart: 0 on his copy, 1 on
@@ -619,6 +619,25 @@ void FishPoolsTestHooks() {
     COOP_TEST_SWITCH(const char *, catches, TestEnv("DC_COOP_TEST_FISH_LOGCATCH"));
     COOP_TEST_SWITCH(const char *, seats, TestEnv("DC_COOP_TEST_FISH_SEATS"));
 
+    // (coop-fishjoin: DC_COOP_TEST_FISH_IN_CATCHUP=K:P:POINTS, every copy: as DC_COOP_TEST_FISH_GAIN, K ticks after a catch-up's state set was
+    // taken, a tick both copies step while the sender still counts as apart; POINTS < 0 a spend)
+    COOP_TEST_SWITCH(const char *, in_catchup, TestEnv("DC_COOP_TEST_FISH_IN_CATCHUP"));
+    if (int k = -1, p = 0, n = 0; in_catchup != nullptr && std::sscanf(in_catchup, "%d:%d:%d", &k, &p, &n) == 3 && NetplayCatchupStateTick() >= 0 &&
+                                  NetplayLinkTick() == NetplayCatchupStateTick() + k && p >= 1 && p <= kMaxPlayers && SaveData != nullptr) {
+        FishRecordSwap(p - 1);
+        SaveData->AddFishingPoint(n);
+        FishRecordSwap(p - 1);
+        std::fprintf(stderr, "coop-fishpools: test: player %d's %d points in a catch-up, %d ticks after its take, at link tick %lld\n", p, n, k, (long long) NetplayLinkTick());
+    }
+    // (coop-fishjoin2: DC_COOP_TEST_FISH_RECORDED=T:P:POINTS, every copy: the same on tick T of a catch-up's recording and of its replay)
+    COOP_TEST_SWITCH(const char *, recorded, TestEnv("DC_COOP_TEST_FISH_RECORDED"));
+    if (int t = -1, p = 0, n = 0; recorded != nullptr && std::sscanf(recorded, "%d:%d:%d", &t, &p, &n) == 3 && NetplayCatchupTicks() && NetplayLinkTick() == t &&
+                                  p >= 1 && p <= kMaxPlayers && SaveData != nullptr) {
+        FishRecordSwap(p - 1);
+        SaveData->AddFishingPoint(n);
+        FishRecordSwap(p - 1);
+        std::fprintf(stderr, "coop-fishpools: test: player %d's %d points on tick %d of a recording or its replay\n", p, n, t);
+    }
     if (g_test_seed_tick < 0) {
         return;
     }

@@ -916,6 +916,44 @@ void NetplayProfileNameTick(PeerIx px, std::int64_t tick) {
     g_own_name_sent = tick;
 }
 
+// coop-fishjoin: a copy's own row is sent only while linked and together, so a game's first join carried none of player 1's. Its world apart,
+// this copy is the only one that has its table: its row is its config, and the state set takes it along. Not in a catch-up's ticks from the
+// take on: there two copies step alike.
+void NetplayOwnOptionsApart() {
+    if (const coop::MaybePlayer own = coop::OwnPlayer(); own.has() && CoopWorldsPairApart() && !NetplayStepsAlike() && !CoopWorldsMutated("stepped_apart_own")) {
+        g_player_options[own.get().slot()] = OwnOptionBits();
+    }
+}
+
+// coop-fishjoin: a join with no state set: the joiner replays from this copy's checkpoint, so its table is the checkpoint's. This copy's own row
+// goes back to that one; NetplayOwnOptionsTick then sends it once the two are together, as for any row that differs (left as written above, this
+// copy saw nothing to send, and the joiner kept the checkpoint's: OUT OF SYNC at the first compare).
+void NetplayOwnOptionsFromCheckpoint(const std::vector<unsigned char> &state) {
+    const coop::MaybePlayer own = coop::OwnPlayer();
+    ResyncHeader            header;
+
+    if (own.none() || state.size() < sizeof header) {
+        return;
+    }
+    std::memcpy(&header, state.data(), sizeof header);
+
+    std::size_t at = header.carried_at; // (CarriedTake's parts: a name of 16, a size of 4, the bytes)
+
+    while (at != 0 && at + 20 <= state.size()) {
+        std::uint32_t size = 0;
+
+        std::memcpy(&size, state.data() + at + 16, sizeof size);
+        if (at + 20 + size > state.size()) {
+            return;
+        }
+        if (std::strncmp((const char *) state.data() + at, "own options", 16) == 0 && size == sizeof g_player_options) {
+            g_player_options[own.get().slot()] = state[at + 20 + own.get().slot()];
+            return;
+        }
+        at += 20 + size;
+    }
+}
+
 // coop-settings: each tick of the link, this copy's own row goes out when the table's differs from its config (a link's first
 // ticks, after a take, after a change in its Options), again after 120 ticks if it has not landed by then.
 void NetplayOwnOptionsTick(PeerIx px, std::int64_t tick) {

@@ -217,7 +217,7 @@ void CoopScriptMenuOpens(int kind) {
     g_menu.on = true;
     g_menu.kind = kind;
     g_menu.owner = CoopTownEventPadPlayer();
-    g_menu.apart = CoopWorldsPairApart();
+    g_menu.apart = CoopWorldsSteppedApart();
     // (linked: together, or a catch-up's ticks both copies step alike; a room's scene too, where the town's menu test wants her pose)
     g_menu.local = (CoopWorldsLinkedTogether() || CoopTownMenuLinked()) && FullMenuLocalOn() && NetplayHasPlayer() && !Mutated("scriptmenu_lockstep");
     g_menu.opened = NetplayLinkTick();

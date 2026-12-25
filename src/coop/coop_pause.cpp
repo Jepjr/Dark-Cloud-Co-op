@@ -687,7 +687,7 @@ bool PauseZoneHeld() {
     // parted. Now each player is in the lockstep by the copy set's schedule at this tick (NetplayInCopySet): its J, the same tick on every copy.
     // DC_COOP_MUTATE=join_here_own_lockstep (twin): this copy's own lockstep, as before.
     const bool own_lockstep = Mutated("join_here_own_lockstep");
-    const bool linked       = NetplayLinkUp() && !CoopWorldsPairApart() && (!own_lockstep || (NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() >= NetplayTestLockstepFrom()));
+    const bool linked       = NetplayLinkUp() && !CoopWorldsSteppedApart() && (!own_lockstep || (NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() >= NetplayTestLockstepFrom()));
     // coop-localfix (Jep, 2026-10-26: "both players being in the triangle menu didnt pause the game in the dungeon"): every player of
     // the zone in a menu holds it too, as one player's menu does in the game alone; a pause was needed before. DC_COOP_MUTATE=menus_run
     // (twin): menus alone never hold it, as before.
