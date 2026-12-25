@@ -384,7 +384,7 @@ int FishPresent() {
         int bits = 0;
 
         for (const coop::PlayerNum p : coop::Players()) {
-            bits |= NetplayCopyPlays(p) ? 1 << p.slot() : 0;
+            bits |= NetplayCopySteps(p) ? 1 << p.slot() : 0;
         }
         if (bits != 0) {
             return bits;

@@ -6421,7 +6421,7 @@ int CoopTownEventMotion(CCharacter *character, int motion, bool *over) {
 // are player 2's (edit_in's rooms: players 3-6 have none till wave 4).
 bool CoopTownTalkerPlays(int player) {
     // (coop-foldwalk: every walker whose town body plays here, TownBodyPlays; one in the lockstep's seats while its copy plays too)
-    return TownBodyPlays(player) && (!NetplaySeatPlays(coop::PlayerFromWire(player)) || (!Mutated("talk_partner_only") && NetplayCopyPlays(coop::PlayerFromWire(player))));
+    return TownBodyPlays(player) && (!NetplaySeatPlays(coop::PlayerFromWire(player)) || (!Mutated("talk_partner_only") && NetplayCopySteps(coop::PlayerFromWire(player))));
 }
 
 int CoopTownTalkers() {

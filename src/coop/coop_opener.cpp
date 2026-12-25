@@ -848,7 +848,7 @@ static bool StartAtla(int player, int active) {
 
 // coop-six6 (wave 6, B4; p2-like-p1: players 2+ run P1's routines): whose presentation is run as P1's, the world half on every copy and
 // retail's Init and Loop as the engine on the opener's own copy. Player 1 (the resident) and player 2 (the partner body) as before;
-// players 3-6 when they have a copy of their own in the lockstep (a star copy, NetplayCopyPlays: its engine runs there, its end comes
+// players 3-6 when they have a copy of their own in the lockstep (a star copy, NetplayCopySteps: its engine runs there, its end comes
 // by its own command): their chests, posed in their own body slot (the caller's BodyScope: Interact runs in the body's). A test seat
 // (DC_COOP_TEST_SEATS, played by copy 1 or 2) has no copy to run an engine on: its old path (OpenBox). Atlas too, the partner's Atla
 // pose per body slot (coop_interact g_atla_poses). DC_COOP_MUTATE=atla_p2_only (twin): players 3-6's Atlas on the old path (TakeAtla).
@@ -857,7 +857,7 @@ static bool PresentRunsFor(int player, int active) {
     if (const coop::MaybePlayer who = coop::PlayerFromWire(player); who == coop::kHost || who == coop::FirstJoinerSeat()) { // (pair rule: players 1 and 2 always have a copy (the pair's, or this one unlinked); 3-6 their star copy
         return true;
     }
-    return player >= 3 && player <= kMaxPlayers && NetplayCopyPlays(coop::PlayerFromWire(player)) && !Mutated("present_p2_only") &&
+    return player >= 3 && player <= kMaxPlayers && NetplayCopySteps(coop::PlayerFromWire(player)) && !Mutated("present_p2_only") &&
            (NowDngMap->events[active].kind != DNG_EVENT_ATRA || !Mutated("atla_p2_only")); // (coop-six6: Atlas too; twin atla_p2_only)
 }
 

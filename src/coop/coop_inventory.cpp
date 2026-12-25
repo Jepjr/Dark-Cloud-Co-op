@@ -1098,7 +1098,7 @@ int SendReceiver(int sender) {
 bool Elsewhere(int player) {
     const coop::MaybePlayer own = Mutated("give_link_player") ? coop::LinkPlayer() : coop::OwnPlayer();
 
-    return (NetplayLinkUp() || CoopWorldsPairApart()) && own != coop::PlayerFromWire(player) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
+    return (NetplayLinkUp() || CoopWorldsPairApart()) && own != coop::PlayerFromWire(player) && !NetplayCopySteps(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
            !Mutated("give_elsewhere_mirror");
 }
 

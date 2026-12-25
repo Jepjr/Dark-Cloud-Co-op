@@ -746,7 +746,7 @@ static void OpenOneLocal(int player);
 // when player 3 came first: its down kept player 2's menu shut), and players 3-6 were asked as seats alone, so a pair partner 3-6 had no
 // menu. (Its twins menu_scope_pair and menu_partner_slot, the old two paths, went with coop-onepath S5.)
 static bool OpensOwnMenu(int player) {
-    return NetplayJoinerPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player)); // (coop-onepath S1)
+    return NetplayJoinerPlays(coop::PlayerFromWire(player)) && NetplayCopySteps(coop::PlayerFromWire(player)); // (coop-onepath S1)
 }
 
 static void OpenOthersLocal() {

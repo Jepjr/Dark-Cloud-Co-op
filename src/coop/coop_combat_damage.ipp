@@ -716,7 +716,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
                 // DC_COOP_MUTATE=send_partner_only (twin): its item used instead, as before.
                 if ((buttons & kInputSelect) != 0 && OwnBags() && !Mutated("send_partner_only")) {
                     SendItem(me, CurCombat().item);
-                } else if (NetplayCopyPlays(me) && !Mutated("keypick_p2_only") && OpenKeyPickFor(coop::PlayerToWire(me), nullptr)) { // (the picker's int entry)
+                } else if (NetplayCopySteps(me) && !Mutated("keypick_p2_only") && OpenKeyPickFor(coop::PlayerToWire(me), nullptr)) { // (the picker's int entry)
                     CurCombat().square_spent = true;
                 } else if ((buttons & kInputSelect) != 0) {
                     CurCombat().square_spent = false; // (the send's twin: its item used, as before)

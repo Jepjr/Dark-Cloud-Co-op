@@ -2220,7 +2220,7 @@ void CoopGeoramaBuildersTick() {
     PlacePartTestTick();
     HoverTestTick();
     // coop-onepath S5 (Jep 12-02, one path for every joiner): every joiner's editor by one rule: one in play here with a copy of its own
-    // (NetplayJoinerPlays, NetplayCopyPlays), this copy's own player (apart its Georama goes on as the game's, CoopGeoramaOwnToGame), one
+    // (NetplayJoinerPlays, NetplayCopySteps), this copy's own player (apart its Georama goes on as the game's, CoopGeoramaOwnToGame), one
     // whose Georama is open (a split closes it here), and the couch's second pad's (one copy, no link: BesidePlayer). It was the pair
     // partner's whenever linked or not (B seat runs G3: at its own number) and the seats' beside it; its twins georama_pair_two and
     // georama_partner_only went with it.
@@ -2236,7 +2236,7 @@ void CoopGeoramaBuildersTick() {
     static const bool out_stepped = Mutated("georama_out_stepped");
 
     for (coop::PlayerNum p : coop::Joiners()) {
-        const bool plays = NetplayJoinerPlays(p) && NetplayCopyPlays(p);
+        const bool plays = NetplayJoinerPlays(p) && NetplayCopySteps(p);
         const bool couch = coop::LinkPlayer().none() && p == coop::BesidePlayer();
         const bool held = NetplayLinkUp() && !NetplayJoinerPlays(p) && !out_stepped;
 

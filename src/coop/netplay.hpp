@@ -184,6 +184,10 @@ bool NetplaySeatPlays(coop::MaybePlayer player);
 // coop-askstay: player's copy plays in this copy's group at this tick, in the replay of the host taking its host-less group's state too
 // (NetplayCopyPlays reads the host's own lone set there).
 bool NetplayGroupPlays(coop::MaybePlayer player);
+// coop-replaymenu: player has a copy of its own (no test seat) that plays in the game's step at this tick: what the step asks before it opens
+// a player's menu, talk, Georama, chest or key picker. The group's set (NetplayGroupPlays), so the host replaying its group's ticks answers as
+// the group's copies did.
+bool NetplayCopySteps(coop::MaybePlayer player);
 // coop-onepath S1: player (2-6) plays in this game here: its body stepped and drawn, its rings, voice, menus and revives, one rule for every
 // joiner whichever link it came by (NetplaySeatPlays, and the pair partner while it is not gone). Game code asks this, never the pair partner.
 bool NetplayJoinerPlays(coop::MaybePlayer player);
@@ -198,6 +202,7 @@ bool NetplayCopyMakesPad(coop::MaybePlayer player);
 // coop-six5 F0b: player p's steer row (its own copy's camera yaw as its stick was read), as the copies agreed on it; kInputNoSteer: none.
 std::int32_t NetplayPlayerSteer(int player);
 // coop-six5 (M5): player p (3-6) has a copy of its own in the lockstep (a star copy), not a test seat played by copy 1 or 2.
+// This copy's own set: on the host taking its host-less group's state it is the host alone, so what every copy steps alike asks NetplayCopySteps.
 bool         NetplayCopyPlays(coop::MaybePlayer player);
 // pt4-sendlist: player is in this game wherever it plays (this lockstep, or apart in a group of its own), alike on every copy; not gone.
 bool         NetplayPlayerInGame(coop::MaybePlayer player);

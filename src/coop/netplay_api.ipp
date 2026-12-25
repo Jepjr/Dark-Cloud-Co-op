@@ -953,6 +953,15 @@ bool NetplayGroupPlays(coop::MaybePlayer player) {
     return g_link.up && player.has() && (GroupCopiesNow() & CopyBit(player.get())) != 0;
 }
 
+// coop-replaymenu (the wide soak's house seed 78, OUT OF SYNC at tick 1260, random apart by 24 draws): player 1 came back out to players 2 and 3
+// and replayed their ticks 1210-1232; player 3's Triangle at 1230 opened its menu on both of theirs and not on his. The town menus' tick asked
+// NetplayCopyPlays, his own set, in which none of the group plays till J: player 3's menu, pause and pad edge were not stepped in his replay.
+// Every such question of the step reads the group's set, from the state's apply, where the worlds merge; till then he plays apart, alone.
+// DC_NETPLAY_MUTATE=step_own_set (twin): this copy's own set, as before.
+bool NetplayCopySteps(coop::MaybePlayer player) {
+    return CoopWorldsPairApart() || NetplayMutated("step_own_set") ? NetplayCopyPlays(player) : NetplayGroupPlays(player);
+}
+
 // coop-six wave 4 (the host-less group): its leader (its lowest player), 0 none.
 // R3 S9b (Jep): the player the game's globals of this copy's group play while player 1 is not in it: the group's lowest player, by the schedule
 // at this tick (the same on every copy of the group, a joiner's replay of the group's ticks too); 0 while player 1 is in it, unlinked.

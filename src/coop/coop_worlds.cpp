@@ -17054,12 +17054,12 @@ struct ItemPick {
 
 ItemPick g_item_pick;
 
-// A player linked with this copy on its floor now: its copy in this lockstep (NetplayCopyPlays), players 1-6 alike.
+// A player linked with this copy on its floor now: its copy in this lockstep (NetplayCopySteps), players 1-6 alike.
 // class1fix: player 1 and the pair partner were counted always: a pair partner who quit (out of the copies, gone) was still asked by a later
 // player's item scene, which waited on nobody. DC_WORLDS_MUTATE=item_linked_gone (twin): a player gone still counted, as before.
 bool ItemSceneLinked(int player) {
     const bool gone = player >= 1 && player <= coop::kMaxPlayers && (NetplayGone() & PlayerBit(player)) != 0 && Mutated("item_linked_gone");
-    return player >= 1 && player <= coop::kMaxPlayers && (gone || NetplayCopyPlays(coop::PlayerFromWire(player))) && g_state.up && !g_state.apart;
+    return player >= 1 && player <= coop::kMaxPlayers && (gone || NetplayCopySteps(coop::PlayerFromWire(player))) && g_state.up && !g_state.apart;
 }
 
 // coop-readyscreen: the keys of the one ready check (coop_ready), stepped from the agreed pads on every linked copy alike, for a

@@ -1490,7 +1490,7 @@ static void RetailMenuLeavesLockstep() {
     bool      here = false;
 
     for (const coop::PlayerNum who : coop::Players()) {
-        copies += NetplayCopyPlays(who) ? 1 : 0;
+        copies += NetplayCopySteps(who) ? 1 : 0;
         // localtaint: the engine is each copy's own, on its player's copy alone; what every copy writes (the bits, the counts, the town's mode) does not read it
         here = here || (who.slot() == PlayerSlot(player) && coop::LinkPlayer() == who);
     }
@@ -1993,7 +1993,7 @@ void CoopTownMenusTick() {
 
     PlayerTownTick(pair);
     for (int player = kMenuPlayer; player <= kMaxPlayers && LocalOn() && !Mutated("townmenu_partner_only"); player++) {
-        if (player != pair && NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player))) {
+        if (player != pair && NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopySteps(coop::PlayerFromWire(player))) {
             PlayerTownTick(player);
         }
     }
