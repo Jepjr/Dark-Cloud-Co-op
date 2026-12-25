@@ -170,5 +170,5 @@ int  CoopPartyFileRead(const std::filesystem::path &save_directory, int picks[6]
 int  CoopPartyMorePick(int p);              // player p+1's kept pick (p 2 up; -1 none): nobody plays them yet
 void CoopPartyMorePickSet(int p, int pick); // (the self-test's)
 void CoopPartyNewGame();
-// coop-lobby: the lobby's locked members (member numbers, -1 none) made the game's; a new game's held until its party is made.
-void CoopPartyLobbyPicks(int host, int guest, bool new_game);
+// coop-lobby: the lobby's locked members (picks[p]: player p+1's member number, -1 none) made the game's; a new game's held until its party is made.
+void CoopPartyLobbyPicks(const int (&picks)[6], bool new_game);

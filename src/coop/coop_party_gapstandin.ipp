@@ -237,10 +237,8 @@ void CoopPartyDelete(const std::filesystem::path &save_directory) {
 
 namespace {
 // coop-lobby: the lobby's picks for a new game, applied once the new game's party is made (CoopPartyNewGame); -1 none.
-int g_lobby_host = -1;
-COOP_LOCAL(g_lobby_host, "this copy's lobby's picks, applied once its new game's party is made");
-int g_lobby_guest = -1;
-COOP_LOCAL(g_lobby_guest, "this copy's lobby's picks, applied once its new game's party is made");
+int g_lobby_picks[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // role: by_number
+COOP_LOCAL(g_lobby_picks, "this copy's lobby's picks, applied once its new game's party is made");
 } // namespace
 
 void CoopPartyNewGame() {
@@ -248,22 +246,26 @@ void CoopPartyNewGame() {
     if (SaveData != nullptr) {
         coop::MemberSeed(SaveData->GetDngStatus()->cur_chara); // (a new game's player, Toan, until the lobby's pick below)
     }
-    if (g_lobby_host >= 0 || g_lobby_guest >= 0) {
-        const int host = g_lobby_host, guest = g_lobby_guest;
+    if (std::any_of(std::begin(g_lobby_picks), std::end(g_lobby_picks), [](int pick) { return pick >= 0; })) {
+        int picks[coop::kMaxPlayers];
 
-        g_lobby_host = g_lobby_guest = -1;
-        CoopPartyLobbyPicks(host, guest, false);
+        std::copy(std::begin(g_lobby_picks), std::end(g_lobby_picks), picks);
+        std::fill(std::begin(g_lobby_picks), std::end(g_lobby_picks), -1);
+        CoopPartyLobbyPicks(picks, false);
     }
 }
 
 // coop-lobby (plan 4.4): the lobby's locked members become the game's at its start, on the host (the joiner takes them with the
 // host's state): player 2's member is pad 2's pick (as if chosen, so no swap question at the start), player 1's the save's
 // player member when it has joined the party (a stand-in member is pad 2's only). A new game's wait for its party.
-void CoopPartyLobbyPicks(int host, int guest, bool new_game) {
+// coop-panepick: and players 3-6's as player 2's (picks[p]: player p+1's, -1 none). They are in the members before the first tick, so
+// a copy that starts with this one has them with its state, and one that joins later finds its own kept for it.
+void CoopPartyLobbyPicks(const int (&picks)[6], bool new_game) {
+    const int host = picks[0], guest = picks[1];
+
     if (new_game) {
-        g_lobby_host = host;
-        g_lobby_guest = guest;
-        std::fprintf(stderr, "lobby: picks held for the new game (player 1 %d, player 2 %d)\n", host, guest);
+        std::copy(std::begin(picks), std::end(picks), g_lobby_picks);
+        std::fprintf(stderr, "lobby: picks held for the new game (player 1 %d, player 2 %d, 3-6 %d %d %d %d)\n", host, guest, picks[2], picks[3], picks[4], picks[5]);
         return;
     }
     CDngStatusData *status = SaveData != nullptr ? SaveData->GetDngStatus() : nullptr;
@@ -276,8 +278,18 @@ void CoopPartyLobbyPicks(int host, int guest, bool new_game) {
     if (status != nullptr) {
         coop::MemberSeed(status->cur_chara);
     }
-    if (guest >= 0 && guest < 6 && (status == nullptr || guest != status->cur_chara)) {
-        coop::SetPick(1, guest, coop::MemberWhy::kLoad);
+    for (const coop::PlayerNum player : coop::Joiners()) {
+        const int pick = picks[player.slot()];
+
+        if (pick < 0 || pick >= 6 || (status != nullptr && pick == status->cur_chara)) {
+            continue;
+        }
+        for (const coop::PlayerNum other : coop::Joiners()) { // (an empty seat's old pick, the save's for player 2, never holds a character somebody locked)
+            if (picks[other.slot()] < 0 && coop::Member(other.slot()) == pick) {
+                coop::SetPick(other.slot(), -1, coop::MemberWhy::kLoad);
+            }
+        }
+        coop::SetPick(player.slot(), pick, coop::MemberWhy::kLoad);
     }
     std::fprintf(stderr, "lobby: picks applied: player 1 plays %d (asked %d), player 2's pick %d (asked %d)\n", status != nullptr ? status->cur_chara : -1, host,
                  coop::g_own[coop::PlayerSlot(2)].choice, guest);

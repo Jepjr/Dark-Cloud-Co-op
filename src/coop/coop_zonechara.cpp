@@ -602,7 +602,7 @@ bool RunOp(const std::string &op) {
         std::fprintf(stderr, "coop-test: zone op lobby: player 1's lobby pick %d at link tick %lld\n", chara, (long long) NetplayLinkTick());
         const int body = UserStatus->cur_chara;
 
-        CoopPartyLobbyPicks(chara, -1, false);
+        CoopPartyLobbyPicks({chara, -1, -1, -1, -1, -1}, false);
         UserStatus->cur_chara = (s8) body;
         return true;
     }

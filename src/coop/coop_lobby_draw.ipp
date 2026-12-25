@@ -1554,12 +1554,19 @@ Result Step() {
                         }
                     }
                     WriteProfiles();
-                    int guest = -1;
+                    // coop-panepick: every seat's pick, by its seat. Player 2's alone was given: a split pane or a window of player 3-6
+                    // links with the game's own first tick, with no late join to bring its pick, and got the first free character.
+                    // DC_LOBBY_MUTATE=start_picks_two (twin): the first other seat's, as player 2's, as before.
+                    int       picks[kSeats];
+                    const int two = Mutated("start_picks_two") ? 1 : kSeats;
 
-                    for (int s = 1; s < kSeats && guest < 0; s++) {
-                        guest = g.seats[s].present ? g.seats[s].pick : -1;
+                    for (int s = 0; s < kSeats; s++) {
+                        picks[s] = g.seats[s].present && s < two ? g.seats[s].pick : -1;
                     }
-                    CoopPartyLobbyPicks(g.seats[0].pick, guest, g.new_game);
+                    for (int s = two; s < kSeats && picks[1] < 0; s++) {
+                        picks[1] = g.seats[s].present ? g.seats[s].pick : -1;
+                    }
+                    CoopPartyLobbyPicks(picks, g.new_game);
                     // Each player's bag is their profile's (Jep, 2026-11-01 23:57Z).
                     std::string guest_name;
 
