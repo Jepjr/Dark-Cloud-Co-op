@@ -14,6 +14,7 @@
 
 #include "app/gameloop.hpp"       // coop-pt6c-dunfade: GameFastLoad
 #include "coop/netplay_test.hpp" // coop-p2config: NetplayMutated
+#include "platform/files.hpp"
 #include "platform/paths.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
@@ -93,7 +94,9 @@ std::filesystem::path PrepareFolder(int player) {
             }
         }
     }
-    std::ofstream(config) << root.dump(2);
+    if (const std::string text = root.dump(2); FilesWrite(config, text.data(), text.size(), true) != FilesResult::kWritten) { // coop-wholefiles
+        std::fprintf(stderr, "netplay-local: could not write %s\n", PathsDisplay(config).c_str());
+    }
     std::fprintf(stderr, "netplay-local: player %d's config %s (%d of player 1's game and display options changed)\n", player,
                  fresh ?"made from player 1's" : "takes player 1's game and display options", copied);
     return folder;

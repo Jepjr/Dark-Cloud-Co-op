@@ -61,6 +61,7 @@
 #include "text/glyph_draw.hpp" // coop-lobbyglyphs
 #include "text/textwipe.hpp"
 #include "platform/config.hpp"
+#include "platform/files.hpp" // coop-wholefiles
 #include "platform/glyphs.hpp" // coop-lobbyglyphs: the hint box's button art
 #include "platform/input.hpp"
 #include "platform/paths.hpp"

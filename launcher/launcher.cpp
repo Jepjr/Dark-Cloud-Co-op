@@ -300,12 +300,42 @@ bool LogWanted(const fs::path &save) {
     return value == std::string::npos || text.compare(value, 5, "false") != 0;
 }
 
+// coop-wholefiles: a settings file, written beside the old one and moved over it, as the game does with its own: a crash or a full disk leaves the
+// old one whole, not cut short with every setting gone. False: not written, the old one stays. (twin config_direct: straight over it)
+bool WriteWhole(const fs::path &file, const std::string &text) {
+    if (Mutated(L"config_direct")) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+        return true;
+    }
+    fs::path part = file;
+    part += L"." + std::to_wstring(GetCurrentProcessId()) + L".new";
+    HANDLE out = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    DWORD done = 0;
+    bool  whole = WriteFile(out, text.data(), (DWORD) text.size(), &done, nullptr) && done == text.size() && FlushFileBuffers(out);
+    whole = CloseHandle(out) && whole;
+    for (int n = 0; whole && n < 10; n++) { // (a game that reads it as it starts holds it for a moment)
+        if (MoveFileExW(part.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
+        const DWORD is = GetFileAttributesW(file.c_str());
+        if (is != INVALID_FILE_ATTRIBUTES && (is & FILE_ATTRIBUTE_READONLY) != 0) {
+            break;
+        }
+        Sleep(50);
+    }
+    DeleteFileW(part.c_str());
+    return false;
+}
+
 // config.json with co-op on: a new one also starts windowed; an existing one keeps every other setting. The game writes
 // the file itself (nlohmann's dump), so "coop" is a plain key under "game".
 void CoopOn(const fs::path &save) {
     fs::path config = save / "config.json";
     if (!fs::exists(config)) {
-        std::ofstream(config, std::ios::binary) << "{\"game\": {\"coop\": true}, \"video\": {\"fullscreen\": false}}";
+        WriteWhole(config, "{\"game\": {\"coop\": true}, \"video\": {\"fullscreen\": false}}");
         return;
     }
     std::ifstream     in(config, std::ios::binary);
@@ -326,7 +356,7 @@ void CoopOn(const fs::path &save) {
         text.insert(at + 1, "\"game\": {\"coop\": true},");
     }
     if (text != was) {
-        std::ofstream(config, std::ios::binary | std::ios::trunc) << text;
+        WriteWhole(config, text);
     }
 }
 

@@ -2,16 +2,18 @@
 target port/src/platform/config.cpp
 base port/src/platform/config.cpp
 from fbd5a5d2deac52be74e863cbc3f25544260ee075
-to a32701804951311f4b9d0fcf884fe3479b5003d4
+to d35055f700c015eccf1346397f1d7e8a38fc0619
 @@ -10,0 +11,2
 +#include <cstdlib>
 +#include <cstring>
-@@ -26,0 +29,4
+@@ -19,0 +22,1
++#include "platform/files.hpp" // coop-wholefiles
+@@ -26,0 +30,4
 +// coop: g_config without the session's settings (ConfigSetSession): what config.json holds.
 +Config                        g_base;
 +ConfigSessionApply            g_session_apply = nullptr;
 +ConfigSessionRestore          g_session_restore = nullptr;
-@@ -306,0 +313,7
+@@ -306,0 +314,7
 +// coopoptions (Jep 11-17): co-op keys retired, each always as its default now. An older config.json that has one still loads:
 +// the key is taken and dropped (said once in the log), and the next save leaves it out.
 +constexpr std::string_view kRetired[] = {"game.netplay_delay",   "game.netplay_controller_only", "game.netplay_keyboard",
@@ -19,16 +21,16 @@ to a32701804951311f4b9d0fcf884fe3479b5003d4
 +                                         "game.coop_menus",      "game.coop_menu_panel", "game.coop_story_gather",
 +                                         "game.coop_gate_picker", "game.coop_whereis"}; // (coop-six5 U6: the where-is list is the party rows)
 +
-@@ -307,0 +321,4
+@@ -307,0 +322,4
 +    if (std::find(std::begin(kRetired), std::end(kRetired), name) != std::end(kRetired)) {
 +        std::println(stderr, "config.json: {} = {} is retired (co-op always plays as its default now); left out", name, value.dump());
 +        return true;
 +    }
-@@ -430,0 +448,3
+@@ -430,0 +449,3
 +    if (name == "game.chara_quick_select") { // coop-dpadwheel
 +        return ReadBool(value, config.chara_quick_select);
 +    }
-@@ -433,0 +454,153
+@@ -433,0 +455,153
 +    if (name == "game.coop") {
 +        return ReadBool(value, config.coop);
 +    }
@@ -182,9 +184,30 @@ to a32701804951311f4b9d0fcf884fe3479b5003d4
 +        (name == "video.window_left" ? config.window_left : config.window_top) = value.get<int>();
 +        return true;
 +    }
-@@ -737,0 +911,1
+@@ -652,18 +826,2
+- 48d4b9e895f5e273
+- 1a8872b9d2cb3736
+- bd9933d86a0de847
+- 0d3d2f5a8b2fc178
+- dd7ac3d8c5a1b252
+- 6178f8b9e66ed67e
+- 3626a3ff890230d2
+- 64868543f081ebb0
+- a0f5094eae817823
+- b63dfc51f517571a
+- 2a44168318e224e1
+- 28d86778615f6af4
+- d75300d0bf9ed4b2
+- d1c6ff1465697ee7
+- ec75f35251bc6bf4
+- a38ef1c0ecaaa280
+- 28d86778615f6af4
+- 66555c0d370e7be7
++    // coop-wholefiles: flushed before it is moved over the old one, and under a name of its own: a power cut left the settings empty.
++    return FilesWrite(path, text.data(), text.size(), true) == FilesResult::kWritten;
+@@ -737,0 +896,1
 +    root["game"]["chara_quick_select"] = config.chara_quick_select; // coop-dpadwheel
-@@ -738,0 +913,77
+@@ -738,0 +898,77
 +    root["game"]["coop"] = config.coop;
 +    root["game"]["window_title"] = config.window_title;
 +    root["game"]["netplay"] = config.netplay;
@@ -262,15 +285,15 @@ to a32701804951311f4b9d0fcf884fe3479b5003d4
 +    root["input"]["controller"] = config.controller;
 +    root["video"]["window_left"] = config.window_left;
 +    root["video"]["window_top"] = config.window_top;
-@@ -809,1 +1060,1
+@@ -809,1 +1045,1
 - 9ba46fbde9c84e2c
 +    g_saved = WriteReplacing(path, ConfigSerialize(g_session_apply != nullptr ? g_base : g_config));
-@@ -819,1 +1070,1
+@@ -819,1 +1055,1
 - 36ef88f509c359dc
 +        g_config = g_base = Config{};
-@@ -828,0 +1080,1
+@@ -828,0 +1065,1
 +    g_base = g_config;
-@@ -863,0 +1116,14
+@@ -863,0 +1101,14
 +    // A session's keys keep their saved values in config.json; the running settings keep the session's.
 +    // coop-pt1111p: a change of the session's keys alone leaves what config.json holds as it was, so the file is not written
 +    // again (its bytes stay the player's: a joiner taking the host's settings for the run).
@@ -285,13 +308,13 @@ to a32701804951311f4b9d0fcf884fe3479b5003d4
 +    } else {
 +        g_base = after;
 +    }
-@@ -865,1 +1131,4
+@@ -865,1 +1116,4
 - a4593bbca8bec3bc
 +    // (DC_NETPLAY_MUTATE=adopt_rewrites, x-net-settings-keep~rewrites: written all the same, as before coop-pt1111p)
 +    if (!file_same || (std::getenv("DC_NETPLAY_MUTATE") != nullptr && std::strstr(std::getenv("DC_NETPLAY_MUTATE"), "adopt_rewrites") != nullptr)) {
 +        ConfigSave();
 +    }
-@@ -876,0 +1146,22
+@@ -876,0 +1131,22
 +void ConfigSetSession(ConfigSessionApply apply, ConfigSessionRestore restore) {
 +    if (g_session_apply == nullptr) {
 +        g_base = g_config;

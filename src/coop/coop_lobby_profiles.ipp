@@ -10,6 +10,8 @@ std::vector<Profile> g_profiles;
 COOP_LOCAL(g_profiles, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 bool                 g_profiles_read = false;
 COOP_LOCAL(g_profiles_read, "this copy's lobby screen and its join picks (before the link: each copy's own)");
+bool                 g_profiles_held = false; // coop-wholefiles: the list is there and could not be opened, so it is not written over
+COOP_LOCAL(g_profiles_held, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 std::filesystem::path ProfilesPath() {
     return PathsSaveRoot() / "netplay-profiles.json";
@@ -22,7 +24,8 @@ void ReadProfiles() {
     g_profiles_read = true;
     std::ifstream in(ProfilesPath());
 
-    if (!in) {
+    if (std::error_code error; !in) {
+        g_profiles_held = std::filesystem::exists(ProfilesPath(), error) || error;
         return;
     }
     try {
@@ -41,12 +44,22 @@ void ReadProfiles() {
             }
         }
     } catch (const std::exception &e) {
-        std::fprintf(stderr, "lobby: profiles not read (%s)\n", e.what());
+        // (what it holds stays beside it: the next write puts the names read so far in its place)
+        std::error_code error;
+        in.close();
+        std::filesystem::copy_file(ProfilesPath(), PathsSaveRoot() / "netplay-profiles.bad.json", std::filesystem::copy_options::overwrite_existing, error);
+        std::fprintf(stderr, "lobby: profiles not read (%s), %s\n", e.what(), error ? "no copy kept" : "kept as netplay-profiles.bad.json");
     }
     std::fprintf(stderr, "lobby: %zu profiles\n", g_profiles.size());
 }
 
+bool Mutated(const char *what);
+
 void WriteProfiles() {
+    if (g_profiles_held) {
+        std::fprintf(stderr, "lobby: the profiles could not be read, so they are not written over\n");
+        return;
+    }
     nlohmann::json root;
 
     root["profiles"] = nlohmann::json::array();
@@ -63,9 +76,15 @@ void WriteProfiles() {
         }
         root["profiles"].push_back(item);
     }
-    std::ofstream out(ProfilesPath(), std::ios::trunc);
+    const std::string text = root.dump(2) + "\n";
 
-    out << root.dump(2) << "\n";
+    // coop-wholefiles: written beside it and moved over it, so a crash or a full disk leaves the list as it was: straight over it, it left
+    // the list cut short, read as none at the next start. DC_LOBBY_MUTATE=profiles_direct (twin): as before.
+    if (Mutated("profiles_direct")) {
+        std::ofstream(ProfilesPath(), std::ios::trunc) << text;
+    } else if (FilesWrite(ProfilesPath(), text.data(), text.size(), true) != FilesResult::kWritten) {
+        std::fprintf(stderr, "lobby: could not write %s\n", PathsDisplay(ProfilesPath()).c_str());
+    }
 }
 
 // Profile names match whatever their letters' case (the lobby types capitals: JEP is Jep's profile, never a second one).
