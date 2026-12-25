@@ -16968,6 +16968,9 @@ void CoopWorldsResetForJob() {
     }
 }
 
+namespace {
+void ReadyCarryForget(); // (below, by g_ready_carried_held)
+}
 void CoopWorldsSessionEnded() {
     CoopStorageSessionEnded();
     const bool announced = g_state.announced; // (said once a run)
@@ -16976,6 +16979,17 @@ void CoopWorldsSessionEnded() {
     g_state.announced = announced;
     g_vote = Vote{};
     slotsync::g_star_going.clear();
+    // coop-leftover: what a join given up left waiting to be written (a lobby's start serves its players with no load, which alone emptied it: the
+    // old game's change went into the new one), and a story start gathering, waiting or carried over a resync (it started in the next game's town).
+    // DC_WORLDS_MUTATE=session_waits_kept (twin): kept, as before.
+    if (!Mutated("session_waits_kept")) {
+        for (slotsync::Joiner &joiner : slotsync::g_joiners) {
+            joiner = slotsync::Joiner{};
+        }
+        coop::ready::Close("the session ended");
+        doorgate::partscene::g = doorgate::partscene::State{};
+        ReadyCarryForget();
+    }
     std::fprintf(stderr, "worlds: the session ended (Quit Game): the pair's state reset\n");
 }
 
@@ -17095,6 +17109,10 @@ ReadyCarried g_ready_carried{};
 COOP_CARRIED(g_ready_carried, "ready", "the ready check as the resync put it, till its story start asks again");
 bool         g_ready_carried_held = false;
 COOP_CARRIED(g_ready_carried_held, "ready", "whether g_ready_carried holds one");
+
+void ReadyCarryForget() { // coop-leftover (CoopWorldsSessionEnded)
+    g_ready_carried_held = false;
+}
 
 void ReadyCarryRestore(int event_no, int starter) {
     if (!g_ready_carried_held || g_ready_carried.event != event_no || g_ready_carried.starter != starter || NetplayMutated("ready_reasked_fresh")) {

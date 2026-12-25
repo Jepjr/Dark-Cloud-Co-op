@@ -222,6 +222,19 @@ bool SetPick(int player, int chara, MemberWhy why) {
     return true;
 }
 
+// coop-leftover: players 2-6's characters end with the session. The reset cleared player 2's pick alone, a leaver's own Quit Game theirs alone, so
+// where player 1 quit first (or a friend's line dropped before he quit) the next game of the same running copy still had player 3 as Goro: nobody
+// could pick him ("player 3 holds it"), and a new player 3 loaded in as him whatever they had locked. Player 1's is the save's (MemberSeed at its
+// load). DC_COOP_MUTATE=session_members_kept (twin): kept, as before.
+void MembersSessionEnded() {
+    if (Mutated("session_members_kept")) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        SetPick(p.slot(), -1, MemberWhy::kLoad);
+    }
+}
+
 void SetPartnerBody(int chara) {
     CurOwn().choice = chara;
 }

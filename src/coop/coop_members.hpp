@@ -58,6 +58,8 @@ void MemberSeed(int chara);
 // A player's pick for their own body: their member (SetMember), then the body's wish (player 2's partner: CurOwn().choice,
 // loaded by PickPartner). chara -1: no pick (a load, a new game, a session reset). False when SetMember refuses.
 bool SetPick(int player, int chara, MemberWhy why);
+// coop-leftover: the session is over (Quit Game, the ending): no friend plays a character any more.
+void MembersSessionEnded();
 
 // The player whose member this copy's game player (cur_chara, the body it steps and draws) is, by mode: together player 1's on
 // every copy; apart this copy's own on a floor; -1 on player 2's copy apart off a floor (a town, a building: the game's Toan
