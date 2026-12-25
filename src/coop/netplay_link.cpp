@@ -357,6 +357,7 @@ static AloneLeave g_alone;
 COOP_LOCAL(g_alone, "this copy's link: the alone leave under way (its steps read it, set around the transition)");
 
 void LeaveAlone(const AloneLeave &a, bool quit, std::uint8_t players, const char *site) {
+    CountedOut(players); // coop-missedstop
     g_alone = a;
     coop::TransitionLeave(quit ? coop::LeaveWhy::Quit : coop::LeaveWhy::Drop, coop::Side::Alone, players, site, coop::LeavePart::Link);
     g_alone = AloneLeave{};

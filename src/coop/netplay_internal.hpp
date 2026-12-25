@@ -2091,6 +2091,11 @@ coop::MaybePlayer LowestOf(std::uint8_t members);
 bool HostlessMemberOut(const CatchRef &cx, PeerIx px, coop::PlayerNum p, const char *whose);       // R1: p out of the host-less group on this copy; false: this copy left alone
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers]; // (below)
 void HostlessWatch(PeerIx px);         // (ditto)
+void ApartWatch();                    // coop-missedstop: the host: each player alone elsewhere
+void CountedOut(std::uint8_t players); // coop-missedstop: these are out of the game, found so and told (bit player - 1): ApartWatch leaves them
+void CountedOutForget();
+bool LeavesAnew(coop::PlayerNum p); // coop-gonetold: the leave played now is their old game's, their new one known
+bool ApartGoing(PeerIx px);           // coop-missedstop: the host: this peer's player asks from a new game, the old one not yet out
 void HostlessGroupEnd();      // (onepath S7d, coop-pairstar3)
 void HostlessOneEnd(coop::PlayerNum player); // (coop-zonegroups)
 namespace netplay_internal {

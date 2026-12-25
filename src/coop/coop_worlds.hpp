@@ -669,6 +669,7 @@ void CoopWorldsSessionEnded();
 // ending (the session over; each copy to its own ending save screen, as the linked Leave's kLeaveEnding).
 void CoopWorldsSayLeft(int ended, int how, int wait_ms);
 void CoopWorldsPeerGone();
+void CoopWorldsProbe(coop::PlayerNum player); // coop-missedstop: the host asks that player's copy, apart, whether it is there (it answers at once)
 void CoopWorldsKeepaliveApart();
 void CoopWorldsJobLeftovers(char *out, std::size_t size);
 

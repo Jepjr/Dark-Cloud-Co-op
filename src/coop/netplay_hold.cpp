@@ -39,6 +39,7 @@ void SessionForget(PeerIx px) {
     g_went_down = g_last_close_apart = false;
     g_apart_mover = g_merge_mover = coop::MaybePlayer{};
     g_quit_out = 0;
+    CountedOutForget();
     g_link_floor_seed_set = false;
     g_prelink_pieces.clear();
     g_prelink_session = 0;
@@ -374,7 +375,8 @@ bool LinkedCheckIn(PeerIx px, LinkCheck &c, std::int64_t tick, long long quiet, 
         c.next = now;
         std::fprintf(stderr, "netplay: player %d not heard for %lld ms in the wait for its tick %lld: checking in\n", other, quiet, (long long) tick);
     }
-    if (LinkPeer(px).peer_hello.session != 0 && LinkPeer(px).peer_hello.session != LinkPeer(px).last_peer_session) {
+    // (coop-missedstop: not one ApartWatch asks after, on player 1's copy without this link's probes: its side of the link is closed, and it plays)
+    if (LinkPeer(px).peer_hello.session != 0 && LinkPeer(px).peer_hello.session != LinkPeer(px).last_peer_session && (probes || !g_link.player.host())) {
         std::fprintf(stderr, "netplay: player %d's Hellos say a new session (%08x, the link's %08x): its side of the link closed: gone\n", other,
                      (unsigned) LinkPeer(px).peer_hello.session, (unsigned) LinkPeer(px).last_peer_session);
         return true;
@@ -983,6 +985,231 @@ void HostlessWatch(PeerIx px) {
         CloseGroupOver(RootCatch(), px, "the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
     } else if (had && g_link.hostless == 0) {
         std::fprintf(stderr, "netplay: star: the last group without player 1 is over: his own lockstep plays on [link tick %lld]\n", (long long) g_link.tick);
+    }
+}
+
+// coop-missedstop: a player alone elsewhere whose game stops, or who quits there. His check-ins went by who shares something with him: his own lockstep
+// (StarWaitStep), a group without him (HostlessWatch), or, his link down, the last player he was linked with (QuietWatchTick). A player apart and alone was in
+// none: in the game for good, the seat taken, nobody told. Each tick on player 1's copy, every such player: its quit heard (NetplayQuitElsewhere), or its copy
+// silent, by the one check-in every other wait runs, its probes the worlds' own (its link with him is closed). Gone, it leaves as a member of a group
+// without him does (HostlessWatch): with company in his lockstep by the out command, on one tick on every copy of it; alone, on his copy.
+// DC_NETPLAY_MUTATE=apart_unwatched (twin): not looked at, as before.
+static std::uint8_t g_quit_elsewhere[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_quit_elsewhere, "this copy's link: the host: a player apart said it leaves the game (1 its Quit Game, 2 its game closed), not yet taken out");
+
+// The players this copy took out of the game, by whichever wait found them (every such way ends in LeaveAlone or in an out command that says gone), till they
+// play in a lockstep or a group again. Their peer can keep its name, and star_left their bit (a link closed, a group's member gone): ApartWatch would find them
+// gone a second time, and say so. DC_NETPLAY_MUTATE=gone_found_again (twin): not kept.
+static std::uint8_t g_counted_out = 0;
+COOP_LOCAL(g_counted_out, "this copy's link: the players it took out of the game (bit player - 1), till they are linked again");
+
+void CountedOut(std::uint8_t players) {
+    g_counted_out |= NetplayMutated("gone_found_again") ? 0 : players;
+}
+
+bool NetplayQuitElsewhere(PeerIx px, bool quit_game) {
+    const coop::MaybePlayer player = LinkPeer(px).player;
+
+    if (!g_link.player.host() || !g_link.up || !player.joiner() || (g_link.star_left & CopyBit(player.get())) == 0 ||
+        RosterHostless().has(player) || RosterNowOrNext().has(player.get()) || NetplayMutated("apart_unwatched")) {
+        return false;
+    }
+    g_quit_elsewhere[player.get().slot()] = quit_game ? 1 : 2;
+    return true;
+}
+
+// coop-missedstop, the other half: a friend whose game stopped while they were alone elsewhere, and who comes straight back. Their new game is heard at the same
+// peer, so the old one is never found gone, and StarJoinWant turns down every join of one marked apart who is not back in his place: they waited at their title
+// for good, not a word said. So: which copy of the game (its stamp, coop-newcopy) each player last played with here, and the stamps of those before it. A Hello
+// with a stamp of neither is a game started since, and the old one is over; a late packet of an old one has a stamp already known.
+// DC_NETPLAY_MUTATE=new_game_waits (twin): not asked, as before.
+static std::uint32_t g_copy_played[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_copy_played, "this copy's link: the host: the copy of the game each player last played with (its stamp)");
+static std::vector<std::uint32_t> g_copies_past;
+COOP_LOCAL(g_copies_past, "this copy's link: the host: the stamps of the copies whose game is over");
+
+static bool g_was_in[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_was_in, "this copy's link: the host: each player played in a lockstep or a group at the last look (CopyPlays)");
+
+// Player p's copy as it comes into a lockstep or a group (in), and its first known one; never as it only speaks: a new one speaks before it plays.
+static void CopyPlays(int k, coop::PlayerNum p, bool in) {
+    const std::uint32_t copy = k >= 0 && g_link.peers[k].copy_of == p ? g_link.peers[k].copy : 0;
+    std::uint32_t      &played = g_copy_played[p.slot()];
+
+    if (copy != 0 && copy != played && ((in && !g_was_in[p.slot()]) || played == 0)) {
+        if (played != 0) {
+            g_copies_past.push_back(played);
+        }
+        played = copy;
+    }
+    g_was_in[p.slot()] = in && (g_was_in[p.slot()] || copy != 0);
+}
+
+// Whether the last Hello at peer k is of a new game of player p, in the seat that is still theirs. (Another person's is not: the lobby answers them.)
+static bool StartedAnew(int k, coop::PlayerNum p) {
+    const NetplayHello &hello = g_link.peers[k].peer_hello; // (its own stamp: the peer's is noted later when this Hello is the first from a new address)
+    const std::uint32_t played = g_copy_played[p.slot()];
+    const int           seat = p.slot() + 1; // (the lobby's numbers)
+
+    return played != 0 && (int) hello.player == p.slot() + 1 && hello.copy != 0 && hello.copy != played &&
+           std::find(g_copies_past.begin(), g_copies_past.end(), hello.copy) == g_copies_past.end() &&
+           (!coop::lobby::SeatHeld(seat) || coop::lobby::SeatHas(seat, coop::lobby::Friend{hello.player_id, {}})) && !NetplayMutated("new_game_waits");
+}
+
+// Taken out by a command not yet played (bit player - 1): they keep their mark as apart till it is, so a join of their new game begins after it. Begun
+// before, the state it takes would be from before they left, and the leave in its replay is its own player's, which it does not step.
+static std::uint8_t g_out_on_its_way = 0;
+COOP_LOCAL(g_out_on_its_way, "this copy's link: the host: the players apart whose out command is not yet played (bit player - 1)");
+static std::int64_t g_out_played_by[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_out_played_by, "this copy's link: the host: the link tick by which each such command is played");
+
+// (coop-gonetold: of those, whose new game is known already: ApartGone's anew)
+static std::uint8_t g_out_anew = 0;
+COOP_LOCAL(g_out_anew, "this copy's link: the host: the players whose out command is of their old game, the new one heard (bit player - 1)");
+
+// Whether player p's leave, played now, is their old game's, their new one known here: its places are taken at once, not 5 s after the leave (JustLeft).
+// DC_NETPLAY_MUTATE=anew_as_left (twin): as any leave, as before: their place was unknown, and a meeting of theirs was called off as it came.
+bool LeavesAnew(coop::PlayerNum p) {
+    return (g_out_anew & CopyBit(p)) != 0 && !NetplayMutated("anew_as_left");
+}
+
+// (The command goes on a frame of this copy's, its input delay ahead: the queue gives it up in the very tick it was given, so the tick is noted there too.)
+static void OutGoes(coop::PlayerNum p) {
+    g_out_on_its_way |= CopyBit(p);
+    g_out_played_by[p.slot()] = g_link.tick + g_link.delay + 2;
+}
+
+static void OutOnItsWay(coop::PlayerNum p) {
+    if ((g_out_on_its_way & CopyBit(p)) == 0) {
+        return;
+    }
+    if (g_link.up && MembersOutQueued(p)) {
+        OutGoes(p);
+        return;
+    }
+    if (!g_link.up || g_link.tick > g_out_played_by[p.slot()]) {
+        g_out_on_its_way &= (std::uint8_t) ~CopyBit(p);
+        g_out_anew &= (std::uint8_t) ~CopyBit(p);
+        g_link.star_left &= (std::uint8_t) ~CopyBit(p);
+    }
+}
+
+// Whether the player at peer px, still marked as apart, asks from a new game whose old one is not yet out: no load for it till then (JoinLoadHostAnswers).
+bool ApartGoing(PeerIx px) {
+    const coop::MaybePlayer player = LinkPeer(px).player;
+
+    return g_link.up && g_link.player.host() && player.joiner() && (g_link.star_left & CopyBit(player.get())) != 0 && !NetplayMutated("apart_unwatched") &&
+           ((g_out_on_its_way & CopyBit(player.get())) != 0 || StartedAnew(px.k(), player.get()));
+}
+
+// Player p, apart and alone at peer k, is out of the game (quit: g_quit_elsewhere's; anew: their new game is at that peer, and has their seat).
+static void ApartGone(int k, coop::PlayerNum p, const char *why, int quit, bool anew) {
+    const PeerIx px = PeerIx::Of(k);
+    const bool   keep = quit != 1; // (a Quit Game's seat is free outright, else kept for its player to take back: NetplayPeerGoneApart's rule)
+
+    std::fprintf(stderr, "netplay: star: player %d, alone elsewhere, is gone from the game (%s) [link tick %lld]\n", p.slot() + 1, why, (long long) g_link.tick);
+    if (g_link.up && RosterAt(g_link.tick).count() > 1) {
+        MembersCommandQueue(MembersOutCommand(p, false, true, quit != 0));
+        OutGoes(p);
+        g_out_anew |= anew ? CopyBit(p) : 0;
+        if (!anew) {
+            coop::lobby::SeatFreed(p.slot() + 1, keep, why); // (the lobby's numbers)
+        }
+    } else {
+        const CatchRef root = RootCatch(); // (kept across LeaveAlone)
+        AloneLeave     a;
+
+        a.cx = &root;
+        a.px = px;
+        a.why = a.release_how = why;
+        a.opener = a.forget = true;
+        a.seat = !anew;
+        a.seat_keep = keep;
+        LeaveAlone(a, quit != 0, CopyBit(p), "ApartWatch");
+        MembersGoneTake((std::uint8_t) (MembersGone() | CopyBit(p)));
+        g_link.star_left &= (std::uint8_t) ~CopyBit(p);
+    }
+    if (k == 0) { // (the link's own peer goes to one who plays on it, as at a drop beside him: StarDrop)
+        const Roster on = RosterAt(g_link.tick).count() > 1 ? RosterAt(g_link.tick) : RosterHostless();
+
+        for (int to = 1; to < kNetSocketPeers; to++) {
+            if (g_link.peers[to].player.has() && on.has(g_link.peers[to].player)) {
+                PeersTradePlaces(0, to);
+                std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own\n", g_link.peers[0].player.get().slot() + 1);
+                k = to;
+                break;
+            }
+        }
+    }
+    if (k > 0 && !anew) {
+        NetSocketForgetPeer(k, quit != 0);
+        g_link.peers[k] = Peer{};
+        g_sjs[k].want = false; // (a join it asked for goes with it)
+    }
+}
+
+void CountedOutForget() {
+    g_counted_out = g_out_on_its_way = g_out_anew = 0;
+    std::fill(std::begin(g_copy_played), std::end(g_copy_played), 0u);
+    std::fill(std::begin(g_was_in), std::end(g_was_in), false);
+    g_copies_past.clear();
+}
+
+void ApartWatch() {
+    COOP_LOCAL_FN(own) static LinkCheck checks[coop::kMaxPlayers]; // (by player: peers trade places)
+    const auto       now = std::chrono::steady_clock::now();
+
+    if (!g_link.player.host() || NetplayMutated("apart_unwatched")) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int   k = PeerOfPlayer(p);
+        LinkCheck  &check = checks[p.slot()];
+
+        const bool  in = RosterHostless().has(p) || (g_link.up && RosterNowOrNext().has(p));
+
+        CopyPlays(k, p, in);
+        if (in) {
+            g_counted_out &= (std::uint8_t) ~CopyBit(p); // (back)
+        }
+        OutOnItsWay(p);
+        // (his link down, everybody is apart: the last player linked with is QuietWatchTick's, and a quit comes by NetplayPeerQuitApart)
+        const bool  apart = k >= 0 && ((g_counted_out | g_out_on_its_way) & CopyBit(p)) == 0 &&
+                           (g_link.up ? (g_link.star_left & CopyBit(p)) != 0 : k > 0 && CoopWorldsApart() && (NetplayApartFromHost() & CopyBit(p)) != 0);
+
+        // (not one of a group he relays, nor one on its way into a lockstep: its join's own waits ask after it)
+        if (!apart || RosterHostless().has(p) || (g_link.up && RosterNowOrNext().has(p)) || (NetplayMeeting() & CopyBit(p)) != 0 || ComingTo(p) ||
+            g_sjs[k].on || (k == 0 && RootCatch().c.active) || (g_joinload.sending && g_joinload.to_peer == k)) {
+            check = LinkCheck{};
+            if (!apart) {
+                g_quit_elsewhere[p.slot()] = 0;
+            }
+            continue;
+        }
+        if (const int quit = std::exchange(g_quit_elsewhere[p.slot()], (std::uint8_t) 0); quit != 0) {
+            check = LinkCheck{};
+            ApartGone(k, p, quit == 1 ? "quit their game" : "closed their game", quit, false);
+            continue;
+        }
+        if (g_link.up && StartedAnew(k, p)) {
+            check = LinkCheck{};
+            ApartGone(k, p, "their game was started anew", 0, true);
+            continue;
+        }
+        const Peer &peer = g_link.peers[k];
+        const auto  heard = std::max(peer.any_at, peer.peer_busy_at); // (anything at all from its copy: a word of its place, its keepalive's in a load)
+
+        if (heard == std::chrono::steady_clock::time_point{}) {
+            continue;
+        }
+        const int asked = check.rounds * kCheckProbes + check.probes;
+
+        if (LinkedCheckIn(PeerIx::Of(k), check, g_link.tick, HeardQuietMs(heard, now), kCheckInAfterMs, false)) {
+            check = LinkCheck{};
+            ApartGone(k, p, "it answered none of the check-in's probes", 0, false);
+        } else if (check.rounds * kCheckProbes + check.probes > asked) {
+            CoopWorldsProbe(p);
+        }
     }
 }
 

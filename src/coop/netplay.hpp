@@ -524,6 +524,8 @@ bool NetplayPeerClosed();
 void NetplayPeerQuitApart(PeerIx px, coop::MaybePlayer player, int ended, const char *why);
 void NetplayPeerGoneApart(PeerIx px, coop::MaybePlayer player, const char *why);
 void NetplayPeerLeftWord(PeerIx px, coop::MaybePlayer player, int ended);
+// coop-missedstop: the host linked, px's player, alone elsewhere, said it leaves (quit_game: its Quit Game, else its game closed): taken out of the game. False: not one.
+bool NetplayQuitElsewhere(PeerIx px, bool quit_game);
 
 // coop-quittitle (Jep's rule, 2026-11-10): Quit Game from the in-game menu. Whether this copy is in a netplay session (a link
 // started: hosting, joining, linked, apart or dropped), where the quit goes as a command (kCmdQuit, netplay_cmd.hpp) instead

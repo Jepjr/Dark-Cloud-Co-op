@@ -129,6 +129,7 @@ void MembersBegin(std::uint8_t copies) {
     g_members.now = copies;
     g_members.since = 0;
     g_members.how = 0;
+    g_members.gone &= (std::uint8_t) ~copies; // coop-missedstop: one gone (ApartGone) who is back on a new link of two is in the game
     SumsCountIn(copies, 0);
     SumsCatchForget(); // (the copies the last link named to catch up, by its ticks; a meeting's leader too)
     TestSixFromStart();
@@ -308,6 +309,9 @@ void MembersCommandsForget() {
     g_member_commands.clear();
 }
 void MembersCommandQueue(const NetCommand &command) {
+    if ((command.c & kOutGone) != 0) { // coop-missedstop
+        CountedOut((std::uint8_t) (command.b & kMembersCopies));
+    }
     g_member_commands.push_back(command);
 }
 bool MembersCommandQueued() {
@@ -430,7 +434,7 @@ static void LeaveForget(const coop::Transition &t) {
         if ((t.players & CopyBit(p)) != 0) {
             coop::PlayerForget(p);
             if (t.why == (std::uint8_t) coop::LeaveWhy::Quit || t.why == (std::uint8_t) coop::LeaveWhy::Drop) { // (coop-staleperson: any other plays on apart)
-                CoopWorldsPlaceForget(p, true);
+                CoopWorldsPlaceForget(p, !LeavesAnew(p));
             }
         }
     }
@@ -658,9 +662,13 @@ void MembersCommandApply(const CatchRef &cx, PeerIx px, coop::PlayerNum player, 
         if ((out & CopyBit(p)) != 0 && p != g_link.player && !catch_up) { // (coop-v04 catchupone: a catch-up's player is not gone: its opening stays)
             const bool apart = (command.c & kOutApart) != 0 && !own.has() && !NetplayMutated("apart_out_host_only");
 
+            // (coop-missedstop: who left by their own word from another place, not in this lockstep: no Quit Game of theirs is played here, and their
+            // character stayed taken)
+            const bool left_elsewhere = !own.has() && (command.c & (kOutGone | kOutLeft)) == (kOutGone | kOutLeft) && !RosterAt(tick).has(p);
+
             g_members_cx = &cx;
             g_members_out_c = own.has() ? 0 : command.c;
-            coop::TransitionLeave(apart ? coop::LeaveWhy::Silent : NetplayPlayerQuit(p) ? coop::LeaveWhy::Quit : coop::LeaveWhy::Drop, coop::Side::Stays, CopyBit(p),
+            coop::TransitionLeave(apart ? coop::LeaveWhy::Silent : NetplayPlayerQuit(p) || left_elsewhere ? coop::LeaveWhy::Quit : coop::LeaveWhy::Drop, coop::Side::Stays, CopyBit(p),
                                   "MembersCommandApply"); // (its steps: the opener's end, a silent apart's baseline, the forget, a quit's member, a gone player's notice)
             g_members_cx = nullptr;
             g_members_out_c = 0;

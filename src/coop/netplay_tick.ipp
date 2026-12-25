@@ -444,6 +444,7 @@ void NetplayTick() {
         Listen(RootPeer());
     }
     SilentApartTick(); // coop-hostsilent
+    ApartWatch(); // coop-missedstop
     StallNoticeTick(); // coop-hostsilent (R5)
 
     TickPart("HoldBudgetForJoin");

@@ -569,16 +569,18 @@ Message MessageRead(const void *data, std::size_t size) {
 }
 
 // coop-staleperson: when each player was last known to leave the game. Their last presence can come after their leave: taken, it put their place back, and
-// nothing emptied it again. For kLeftDeaf from there none of theirs is taken; one who is back is heard again twice a second, and a new copy in the seat
+// nothing emptied it again. For kLeftDeafMs from there none of theirs is taken; one who is back is heard again twice a second, and a new copy in the seat
 // at once (CoopWorldsNewCopy). DC_WORLDS_MUTATE=late_place_taken (twin): taken, as before.
-constexpr auto                        kLeftDeaf = std::chrono::seconds(5);
+// (tests, DC_WORLDS_TEST_LEFT_DEAF_MS: that much longer or shorter)
+constexpr int                         kLeftDeafMs = 5000;
 std::chrono::steady_clock::time_point g_left_at[coop::kMaxPlayers] = {}; // role: by_number
 COOP_LOCAL(g_left_at, "when each player left the game, as this copy knows it (wall clock)");
 
 bool JustLeft(int player) {
-    const auto at = g_left_at[player - 1];
+    static const int deaf_ms = TestEnvInt("DC_WORLDS_TEST_LEFT_DEAF_MS", kLeftDeafMs);
+    const auto       at = g_left_at[player - 1];
 
-    return at != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - at < kLeftDeaf && !Mutated("late_place_taken");
+    return at != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - at < std::chrono::milliseconds(deaf_ms) && !Mutated("late_place_taken");
 }
 
 void WhereSeenPut(int player, const Zone &zone, int activity, std::chrono::steady_clock::time_point at) {
@@ -7856,6 +7858,9 @@ bool CoopWorldsStarReceive(PeerIx px, int player, std::uint32_t magic, const voi
         if (StarRowTake(player, message)) {
             return true;
         }
+        if (message.kind == kQuit && NetplayQuitElsewhere(px, message.seq != 2)) { // coop-missedstop
+            return true;
+        }
     }
     if (magic != kMagic || size != (int) sizeof(Progress) || !On() || MyRole() != LinkRole::Host || Mutated("star_progress_off")) {
         return false;
@@ -9310,6 +9315,15 @@ static void QuietWatchTick(std::chrono::steady_clock::time_point now) {
     SendWord(kProbe, 1);
 }
 
+void CoopWorldsProbe(coop::PlayerNum player) {
+    Message message{};
+
+    message.magic = kMagic;
+    message.player = WireSelf();
+    message.kind = kProbe;
+    NetplaySendToPlayer(player, &message, sizeof message);
+}
+
 // coop-hostquit: coop_worlds.hpp.
 void CoopWorldsPeerGone() {
     g_state.dropped = true;
@@ -10688,6 +10702,9 @@ bool CoopWorldsReceive(PeerIx px, std::uint32_t magic, const void *data, int siz
         }
         if (message.kind == kProbe) {
             SendWord(kProbeAck, message.seq);
+        }
+        if (message.kind == kQuit && NetplayQuitElsewhere(px, message.seq != 2)) { // coop-missedstop (its split's Leave is an old one)
+            return true;
         }
         const char *why = message.seq == 2 ? "closed their game" : "quit their game";
 

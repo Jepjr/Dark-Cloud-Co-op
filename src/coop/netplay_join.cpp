@@ -280,6 +280,9 @@ bool JoinLoadHostAnswers(const CatchRef &cx, PeerIx px, const NetplayHello &mine
     if (peer.start_mode != kJoinAsks) {
         return false;
     }
+    if (ApartGoing(px)) {
+        return false; // (coop-missedstop: a load taken now has the old game's player in it, and ApartWatch leaves one it is sent to alone; its Hellos go on)
+    }
     if (g_joinload.sending && g_joinload.to_session == peer.session) {
         return true;
     }
@@ -1334,7 +1337,7 @@ bool StarJoinWant(const CatchRef &cx, PeerIx px, int from) {
     }
     // (a player a split took out of the group (4e) joins again only as one coming back (in the group's zone, ready): its Hellos apart were
     // taken as a new join at once, the catch-up begun while it played inside a building, never taken there, the join hung for good.
-    // DC_NETPLAY_MUTATE=star_left_joins (twin): as before)
+    // DC_NETPLAY_MUTATE=star_left_joins (twin): as before. A new game of that player's: ApartWatch takes the old one out first, coop-missedstop)
     if ((g_link.star_left & CopyBit(coop::PlayerFromWire(p))) != 0 && !back && !NetplayMutated("star_left_joins")) {
         return false;
     }
