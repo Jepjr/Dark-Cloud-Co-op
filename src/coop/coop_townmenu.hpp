@@ -119,6 +119,7 @@ bool CoopTownMenuTakeRoomOut(coop::PlayerNum player); // coop-v04-townout: playe
 // that resync closes her menu, with a notice on her copy.
 bool CoopMenuLoadAllowed();
 void CoopMenuLoaded();
+bool CoopMenuLoads(); // coop-loadgap: a menu's save screen is up (a load now is player 1's own, not a test's at a tick)
 void CoopTownMenuClosedByLoad();
 // After the load's resync reset every module: her menu, Georama and pause as they are now (logged; the tests read it).
 void CoopTownAfterLoad();

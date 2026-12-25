@@ -3165,6 +3165,10 @@ bool CoopMenuLoadAllowed() {
     return false;
 }
 
+bool CoopMenuLoads() {
+    return SaveScreenUp();
+}
+
 void CoopMenuLoaded() {
     CoopMenuHandsForget(); // coop-forcedclose: a thing kept from before this load is not the loaded game's (apart and alone too)
     // Apart (her copy in its own world, no lockstep): she hears it; the merge takes both copies to his.

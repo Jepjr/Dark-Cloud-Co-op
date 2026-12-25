@@ -681,6 +681,7 @@ int NetplayFloorStoryFlag(int map, int floor);
 // coop-floorgate: this copy (apart) leaves wherever it is for dungeon map's floor (0 up), straight onto it from the entrance.
 void NetplayGoToFloor(int map, int floor);
 void NetplayGoToTown(int map); // coop-gateflow: back to a town from a floor menu (as a resync leaves)
+void NetplayMenuLoadRead(); // coop-loadgap: the save is read, the menu not done yet: that resync is set, and no check before it counts
 // coop-saveload: player 1 loaded a save from his menu: the host's next resync takes both copies to it.
 void NetplayMenuLoadResync();
 // coop-loadpull: player 1 loaded a save apart: his recording from before it is dropped.

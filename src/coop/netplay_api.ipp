@@ -19,6 +19,21 @@ void NetplayTiming(const char *what) {
     }
 }
 
+// coop-loadgap: the save is read some 17 ticks before the menu is done with it (NetplayMenuLoadResync), and with it player 1's copy alone has the loaded
+// bags, key ring, fishing records and item ids: a check in between (they come every 60 ticks) read OUT OF SYNC, and the friend beside him was put out to
+// catch up. The load's resync is set from the read on, so no check before it counts (CompareChecksum), and the menu's end draws it near. (Should the
+// menu not end by then: they take his state all the same, and again at its end.) DC_NETPLAY_MUTATE=load_read_compared (twin): as before.
+void NetplayMenuLoadRead() {
+    if (!g_link.up || !Leads() || coop::Mutated("saveload_noresync")) {
+        return;
+    }
+    std::fprintf(stderr, "netplay: player 1's save is read at tick %lld, linked\n", (long long) g_link.tick);
+    if (g_link.resync_tick < 0 && !NetplayMutated("load_read_compared")) {
+        ResyncCause("player 1 loaded a save from his menu", "NetplayMenuLoadRead");
+        g_link.resync_tick = g_link.tick + g_link.delay + 120;
+    }
+}
+
 void NetplayMenuLoadResync() {
     if (!g_link.up || !Leads() || coop::Mutated("saveload_noresync")) {
         return;

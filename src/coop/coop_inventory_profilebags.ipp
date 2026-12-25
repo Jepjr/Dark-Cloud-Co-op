@@ -1458,6 +1458,9 @@ bool CoopInventorySave(const std::filesystem::path &save_directory) {
 void CoopInventoryLoad(const std::filesystem::path &save_directory) {
     coop::AtlaRepairAfterLoad(SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-atlaparts (#265)
     coop::AtlaContentRepairAfterLoad(SaveData, SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-r265 (#265 reopened)
+    if (CoopMenuLoads()) {
+        NetplayMenuLoadRead(); // coop-loadgap: from here on this copy's bags are the loaded game's
+    }
     InventoryNewGame();
     if (!NetplayLinkUp() || !ThisCopyJoins()) {
         coop::ItemsForget(); // coop-waitkept
