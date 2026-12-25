@@ -540,6 +540,14 @@ void CtlForNoCopy(void *data, int got) {
     }
 }
 
+bool CtlBusy(const void *data, int got, Busy &word) {
+    if (CtlInner(data, got) == 0 || got < (int) (sizeof(CtlHead) + sizeof word)) {
+        return false;
+    }
+    std::memcpy(&word, (const unsigned char *) data + sizeof(CtlHead), sizeof word);
+    return true;
+}
+
 bool CtlNumber(const void *data, int got, std::uint32_t &epoch, std::uint32_t &seq) {
     CtlHead head;
 

@@ -2152,7 +2152,7 @@ bool WhereAllTake(const void *data, int size) {
 
 // coop-zonegroups: the host apart from several groups: the one whose leader is heard in his place is the one he merges with next.
 void PairLeadPick() {
-    const std::uint8_t groups = NetplayHostRelaysOnly() ? NetplayZoneGroups() : 0;
+    const std::uint8_t groups = NetplayHostRelaysOnly() ? NetplayGroupsPlaying() : 0; // (coop-groupleave: not one still on its way into a group)
 
     if ((groups & (groups - 1)) == 0) {
         return;

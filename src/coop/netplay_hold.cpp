@@ -712,9 +712,17 @@ coop::MaybePlayer HostlessFirst() {
     return LowestOf(playing != 0 ? playing : g_link.hostless);
 }
 
+// coop-groupleave: the host: who plays in a group he relays, one still on its way into a group not (NetplayMeeting): it stands nowhere for that group.
+// DC_NETPLAY_MUTATE=joiner_leads_group (twin): it too, as before: player 2 out of the house again, its join to players 3 and 4 still held, was
+// their leader by its number, so the group had "arrived" where player 1 stood, and both were taken out of the house they played in.
+std::uint8_t NetplayGroupsPlaying() {
+    return (std::uint8_t) (NetplayZoneGroups() & ~(NetplayMutated("joiner_leads_group") ? 0 : NetplayMeeting()));
+}
+
 // The host: the group his pair layer talks with (NetplayPairLead), else the first one's.
 std::uint8_t HostlessPairGroup() {
-    const std::uint8_t group = HostlessGroupOf(g_link.pair_lead);
+    const bool         plays = g_link.pair_lead.has() && ((NetplayGroupsPlaying() & CopyBit(g_link.pair_lead)) != 0 || NetplayGroupsPlaying() == 0);
+    const std::uint8_t group = plays ? HostlessGroupOf(g_link.pair_lead) : 0;
 
     return group != 0 ? group : HostlessGroupOf(HostlessFirst());
 }
@@ -883,8 +891,8 @@ void HostlessWatch(PeerIx px) {
         // company the out command says it left (kOutLeft). (Both here and at the close, player 1 named it twice: its merge, job
         // 00639323350992435707-44872.)
         if ((gone || left) && !NetplayMutated("group_over_as_drop")) {
-            if (RosterAt(g_link.tick).count() <= 1 && !gone) {
-                // (a leaver: named once, by its link's close)
+            if (RosterAt(g_link.tick).count() <= 1 && !gone && (NetplayMeeting() & CopyBit(p)) == 0) {
+                // (a leaver: named once, by its link's close. One still joining a group, coop-groupleave: the group plays on, no close follows)
             } else if (RosterAt(g_link.tick).count() <= 1) { // (his lockstep: himself alone)
                 const CatchRef root = RootCatch(); // (kept across LeaveAlone)
                 AloneLeave     a;
@@ -910,6 +918,9 @@ void HostlessWatch(PeerIx px) {
         const std::uint8_t group = HostlessGroupOf(p); // (coop-zonegroups: the rest of its own group hear it)
 
         g_link.hostless &= (std::uint8_t) ~CopyBit(p);
+        if (left) { // (coop-groupleave: it left the game: its next Hello is a new join, not one coming back from apart)
+            g_link.star_left &= (std::uint8_t) ~CopyBit(p);
+        }
         CoopWorldsGroupLeft(p);
         // coop-sixregroup: a member whose own split took it out is a player apart from the host, as one out of the host's own lockstep is
         // (NetplayGoApart, star_left_forgotten): unmarked, the host's next link stopped its presence to it and it never came back

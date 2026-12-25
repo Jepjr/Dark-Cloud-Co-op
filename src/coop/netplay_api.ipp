@@ -985,8 +985,10 @@ int NetplayGroupResident() {
 // coop-zonegroups: the host relays several groups: the one his worlds layer merges with (NetplayPairLead: the one in his place), else the lowest.
 // coop-v04-roster: typed (a player, nobody for none); the int below is the old callers' till item 10 types them.
 coop::MaybePlayer NetplayHostlessLead() {
-    if (const std::uint8_t group = g_link.player.host() ? HostlessGroupOf(g_link.pair_lead) : 0; group != 0) {
-        return LowestOf(group);
+    if (const std::uint8_t group = g_link.player.host() ? HostlessPairGroup() : 0; group != 0) {
+        const std::uint8_t playing = (std::uint8_t) (group & NetplayGroupsPlaying());
+
+        return LowestOf(playing != 0 ? playing : group);
     }
     return HostlessFirst();
 }
