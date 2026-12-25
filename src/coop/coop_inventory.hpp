@@ -370,6 +370,9 @@ bool InventoryRead(const unsigned char *data, std::size_t size);
 // bags are empty, the owners are named. Logs "coop-inv: profile bags: ...". Separate bags only (OwnBags).
 // candreds2: players by player index (players[0] is player 1's profile), not a fixed pair.
 void ProfileBagsStart(const std::vector<std::string> &players, bool new_game);
+// coop-waitingsave: the profile whose bag player's (1 up) is; "" nobody has named it.
+std::string ProfileBagOwner(int player);
+int         ProfileBagPlayer(const std::string &owner); // the player (1 up) whose bag is that profile's, the first one; 0 nobody's
 // From then on every slot load gives the seated players their profiles' bags again (the loaded slot's owners may be others);
 // a new lobby forgets the seats.
 void ProfileBagsSeatsClear();

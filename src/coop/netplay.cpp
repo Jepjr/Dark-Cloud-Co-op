@@ -1,5 +1,6 @@
 // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_items.hpp" // coop-seatwaits: ItemsForget
 #include "coop/coop_members.hpp" // ShownMember
 #include "coop/coop_state.hpp"
 #include "coop/detmath.hpp"

@@ -79,6 +79,9 @@ bool         Read(const CUserStatus *party, int list, int i, std::uint32_t *out)
 void         Look(const CUserStatus *party);
 bool         Changed(std::uint64_t uid); // a purse change put in this world already                                       // the lists against what they last held
 void         TakeLists(const unsigned char *data, std::size_t size);
+bool         IsGone(std::uint64_t uid); // of the last things gone from this world
+void         LetGo(std::uint64_t uid); // coop-waitingsave: gone from this world, in no list of it (player 1's copy, before all take its state)
+std::uint64_t GiftId(std::uint32_t gift); // the id of a gift's thing in this world
 // Whether a is the later of two states of one thing (two players changed it apart: one of them, the same everywhere).
 inline bool Later(int rev, const std::vector<std::uint32_t> &a, int than_rev, const std::vector<std::uint32_t> &b) {
     return rev != than_rev ? rev > than_rev : a > b;

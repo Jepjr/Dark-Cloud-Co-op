@@ -258,6 +258,99 @@ ProfileBag JsonBag(const nlohmann::json &in) {
 
 void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &players);
 
+std::string ProfileBagOwner(int player) {
+    return player >= 1 && player <= kMaxPlayers ? g_bag_owner[player - 1] : std::string();
+}
+
+int ProfileBagPlayer(const std::string &owner) {
+    const auto at = std::find(std::begin(g_bag_owner), std::end(g_bag_owner), owner);
+
+    return !owner.empty() && at != std::end(g_bag_owner) ? (int) (at - std::begin(g_bag_owner)) + 1 : 0;
+}
+
+// coop-waitingsave: what no list has room for (ItemsWaiting), in the slot's coop-bags.json as "waiting": [{"kind", "of", "owner", "id", "rev", "record"}].
+// kind by name, of: the character (1-6), the town (0-5), the bag's seat; record: the thing as the save's own lists hold it, in 32-bit words. An
+// entry this build cannot read (a later release's) is kept as it is and written back. v0.4 never looks at the key: it keeps the rest of the file.
+namespace {
+std::vector<nlohmann::json> g_waiting_unread;
+COOP_LOCAL(g_waiting_unread, "this copy's slot file's waiting entries it cannot read (coop-bags.json: its own save)");
+
+struct WaitingKind {
+    const char *name;
+    int         first, last, of; // (its lists, coop_items_held.hpp; of: the first one's number)
+};
+constexpr WaitingKind kWaitingKinds[] = {{"attachment", 0, 0, 0},
+                                         {"weapon", 1, 6, 1},
+                                         {"building", items::kTowns, items::kTowns + 5, 0},
+                                         {"bag", items::kBags, items::kBags + 5, 1},
+                                         {"key", items::kRingList, items::kRingList, 0}};
+
+nlohmann::json WaitingJson() {
+    nlohmann::json out = nlohmann::json::array();
+
+    for (const ItemWaiting &thing : ItemsWaiting()) {
+        for (const WaitingKind &kind : kWaitingKinds) {
+            if (thing.list < kind.first || thing.list > kind.last) {
+                continue;
+            }
+            char           id[24];
+            std::snprintf(id, sizeof id, "%016llx", (unsigned long long) thing.id);
+            nlohmann::json one = {{"kind", kind.name}, {"of", thing.list - kind.first + kind.of}, {"id", id}, {"rev", thing.rev}, {"record", thing.record}};
+
+            if (items::IsBag(thing.list)) {
+                one["owner"] = thing.owner;
+            }
+            out.push_back(std::move(one));
+        }
+    }
+    for (const nlohmann::json &one : g_waiting_unread) {
+        out.push_back(one);
+    }
+    return out;
+}
+
+void WaitingRead(const nlohmann::json &root) {
+    std::vector<ItemWaiting> things;
+    const auto               all = root.find("waiting");
+
+    if (all == root.end()) {
+        return;
+    }
+    if (!all->is_array()) {
+        g_waiting_unread.push_back(*all);
+        return;
+    }
+    for (const nlohmann::json &one : *all) {
+        ItemWaiting thing;
+
+        thing.list = -1;
+        try {
+            const std::string name = one.at("kind").get<std::string>();
+            const int         of = one.at("of").get<int>();
+
+            for (const WaitingKind &kind : kWaitingKinds) {
+                if (name == kind.name && of >= kind.of && of - kind.of <= kind.last - kind.first) {
+                    thing.list = kind.first + of - kind.of;
+                }
+            }
+            thing.rev = one.value("rev", 0);
+            thing.id = std::stoull(one.value("id", std::string("0")), nullptr, 16);
+            thing.owner = one.value("owner", std::string());
+            thing.record = one.at("record").get<std::vector<std::uint32_t>>();
+        } catch (const std::exception &) {
+            thing.list = -1;
+        }
+        if (thing.list >= 0 && ItemsWaitingFits(thing)) {
+            things.push_back(std::move(thing));
+        } else {
+            g_waiting_unread.push_back(one);
+        }
+    }
+    std::fprintf(stderr, "coop-inv: %zu things that wait for room loaded, %zu more not read and kept as they are\n", things.size(), g_waiting_unread.size());
+    ItemsWaitingTake(std::move(things));
+}
+} // namespace
+
 // B seat runs, G3 (Jep 12-01): every joiner who plays in the lockstep has its bag made on every copy on one tick, before any local scope
 // runs (a town tick, every copy). A bag is made on its first use (BagOf), and a joiner seated with no join's bag first used its bag inside
 // its own town menu, on its own copy alone: the write guard's red (the checksum reads an unmade bag as the empty one it becomes, so it never
@@ -497,7 +590,8 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
     // started alone, a save from before the profile bags) stays in its seat while nobody takes that seat, and is kept apart
     // under a name no player can type ("?P2": the lobby's names are A-Z and 0-9) when its seat's new player has a bag of
     // their own. Before, both were dropped.
-    bool       stays[kMaxPlayers] = {};
+    bool        stays[kMaxPlayers] = {};
+    std::string filed[kMaxPlayers]; // (coop-waitingsave: the name the seat's last bag was kept under)
 
     for (int p = 0; p < count; p++) {
         if (!seated[p]) {
@@ -516,6 +610,7 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
                 key = "?P" + std::to_string(p + 1) + "#" + std::to_string(n);
             }
             g_kept[key] = held[p];
+            filed[p] = key;
             std::fprintf(stderr, "coop-inv: profile bags: P%d's nameless bag kept apart as %s (%d carried, %d gilda; %s has a bag of their own)\n", p + 1, key.c_str(),
                          Carried(held[p].pack), held[p].gilda, owner.c_str());
         }
@@ -541,7 +636,11 @@ void ProfileBagsGive(CUserStatus &status_ref, const std::vector<std::string> &pl
         GiveBag(p, *status, bag);
         std::fprintf(stderr, "coop-inv: profile bags: P%d is %s, bag %s (%d carried, %d gilda; was %s's)\n", p + 1, names[p].empty() ? "?" : names[p].c_str(), how,
                     Carried(bag.pack), bag.gilda, g_bag_owner[p].empty() ? "nobody's yet" : g_bag_owner[p].c_str());
+        filed[p] = !g_bag_owner[p].empty() ? g_bag_owner[p] : filed[p];
         g_bag_owner[p] = names[p];
+        if (!ThisCopyJoins()) {
+            ItemsSeatPasses(p + 1, names[p], filed[p], true);
+        }
     }
 }
 
@@ -858,6 +957,7 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
     const bool        same = (!g_bag_owner[p].empty() && g_bag_owner[p] == name);
     const std::string was = g_bag_owner[p];
     ProfileBag        held;
+    std::string       filed = was;
 
     if (host && !same && HeldBag(p, status, held)) {
         if (!was.empty()) {
@@ -870,6 +970,7 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
                 key = seat + "#" + std::to_string(n);
             }
             g_kept[key] = held;
+            filed = key;
             std::fprintf(stderr, "coop-inv: profile bags: the joiner's seat's nameless bag kept apart as %s (%d carried, %d gilda)\n", key.c_str(),
                          Carried(held.pack), held.gilda);
         }
@@ -883,6 +984,9 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
     // star_bag_unsent (twin, the host's) sends none, as before: its seat's bag stays as it was)
     GiveBag(p, status, bag);
     g_bag_owner[p] = name;
+    if (was != name) {
+        ItemsSeatPasses(player, name, filed, host && !ThisCopyJoins()); // coop-seatwaits, coop-waitingsave
+    }
     std::fprintf(stderr, "coop-inv: profile bags: the joiner is %s, bag %s (%d carried, %d gilda; was %s's)\n", name.empty() ? "nobody" : name.c_str(),
                  "given",
                  Carried(bag.pack), bag.gilda, was.empty() ? "nobody" : was.c_str());
@@ -1030,8 +1134,10 @@ void OverflowTestTick() {
 // False: not written (coop-savefail).
 bool ProfileBagsWrite(const std::filesystem::path &save_directory) {
     const fs::path  path = save_directory / kBagsFile;
+    // (DC_COOP_MUTATE=waiting_unsaved (twin): not in the file, as before)
+    const nlohmann::json waiting = Mutated("waiting_unsaved") ? nlohmann::json::array() : WaitingJson();
 
-    if (std::all_of(std::begin(g_bag_owner), std::end(g_bag_owner), [](const std::string &o) { return o.empty(); }) && g_kept.empty()) {
+    if (std::all_of(std::begin(g_bag_owner), std::end(g_bag_owner), [](const std::string &o) { return o.empty(); }) && g_kept.empty() && waiting.empty()) {
         return dc::save::SaveSlotLeaveOut(save_directory, kBagsFile); // (no lobby named anyone: the slot's bags are the players' as before)
     }
     nlohmann::json root;
@@ -1047,6 +1153,10 @@ bool ProfileBagsWrite(const std::filesystem::path &save_directory) {
     root["kept"] = nlohmann::json::object();
     for (const auto &[name, bag] : g_kept) {
         root["kept"][name] = BagJson(bag);
+    }
+    if (!waiting.empty()) {
+        root["waiting"] = waiting;
+        std::fprintf(stderr, "coop-inv: %zu things that wait for room go into the save\n", waiting.size());
     }
     const std::string text = root.dump(2) + "\n";
 
@@ -1208,6 +1318,7 @@ void ProfileBagsSeatsClear() {
 void ProfileBagsRead(const std::filesystem::path &save_directory) {
     OwnersClear();
     g_kept.clear();
+    g_waiting_unread.clear();
     g_owners_for_new_game = false;
     std::ifstream in(save_directory / kBagsFile);
 
@@ -1216,6 +1327,10 @@ void ProfileBagsRead(const std::filesystem::path &save_directory) {
     }
     try {
         const nlohmann::json root = nlohmann::json::parse(in);
+
+        if (!ThisCopyJoins()) {
+            WaitingRead(root); // (first: a fault in the bags' part below loses nothing that waits)
+        }
         const nlohmann::json owners = root.value("owners", nlohmann::json::object());
 
         const int seats = kMaxPlayers;
@@ -1288,9 +1403,10 @@ void CoopInventoryLoad(const std::filesystem::path &save_directory) {
     coop::AtlaRepairAfterLoad(SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-atlaparts (#265)
     coop::AtlaContentRepairAfterLoad(SaveData, SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-r265 (#265 reopened)
     InventoryNewGame();
-    if (!NetplayLinkUp()) {
+    if (!NetplayLinkUp() || !ThisCopyJoins()) {
         coop::ItemsForget(); // coop-waitkept
     }
+    CoopWorldsLoadRead(); // (before the file's waiting things are read: they are the new world's)
     FishPoolsReset(); // coop-fishpools: the slot's file gives the records (none: the save's are player 1's, FishPoolsBegin)
     ProfileBagsRead(save_directory);
 
@@ -1488,6 +1604,8 @@ void CoopInventoryNewGame() {
     if (!NetplayLinkUp()) {
         coop::ItemsForget(); // coop-waitkept: nothing of the last game goes into this one
     }
+    coop::ItemsWaitingTake({}); // (linked too: the last save's)
+    g_waiting_unread.clear();
     coop::FishPoolsReset(); // coop-fishpools
     // (the owners the lobby named for this new game stay; any other new game forgets the last slot's)
     if (!g_owners_for_new_game) {

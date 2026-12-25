@@ -703,6 +703,7 @@ static void EndSessionHere(PeerIx px, bool ending) {
     RootCatch().so = Solo{};
     g_command_queue.clear();
     g_commands_left.clear();
+    coop::ItemsForget(); // coop-seatwaits: nor what waited for room in this session's game
     g_went_down = false;
     if (!NetSessionTo(NetSession::Title, ending ? "the ending" : "Quit Game")) {
         std::fprintf(stderr, "netplay: quit: the session table refused the title (now %s)\n", NetSessionName(NetSessionNow()));

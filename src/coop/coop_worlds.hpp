@@ -9,6 +9,7 @@
 
 #include "platform/input.hpp" // coop-016: InputPadState (CoopWorldsStayPad)
 #include <string>
+#include <vector>
 
 // coop-worlds: separate worlds for linked copies (game.netplay 1 or 2). One shared game, two copies:
 // while both players are on the same map (the same town, or the same dungeon floor) the copies run in
@@ -465,6 +466,17 @@ bool CoopWorldsAsks(int player); // coop-bots: a ready check's, vote's, go-along
 bool CoopWorldsSceneEvent(const void *program, int event_no);
 // coop-saveload: player 1 loaded a save from his menu while apart: her copy hears it (a notice); the merge takes his.
 void CoopWorldsLoaded(int file_no);
+// coop-waitingsave: the save itself is read (some 17 frames before CoopWorldsLoaded): apart, player 1's items are another world's from here.
+void CoopWorldsLoadRead();
+// coop-waitingsave: the items sent to a player in another world that this copy still carries, not answered yet: out of the sender's bag, in nobody's.
+struct GiftOnWay {
+    int           player = 0; // (whose bag it is for, 1 up)
+    std::string   owner;      // (their profile: not the seat's next player)
+    int           item = 0, uses = 0;
+    std::uint32_t gift = 0; // (its number, ItemsGift)
+};
+std::vector<GiftOnWay> CoopWorldsGiftsOnWay();
+void                   CoopWorldsGiftsForget(); // another game starts here: none of them goes on
 // coop-loadpull: player 1 loaded a save apart and the copies are not merged since: the merge goes by his state, wherever she is.
 bool CoopWorldsLoadPull();
 

@@ -7,6 +7,7 @@
 #include "coop/coop_items.hpp" // coop-bagload2: ItemsBagGiven
 #include "coop/coop_interact.hpp" // coop-oilvisit: UraVisitEnds
 #include "coop/coop_items.hpp" // coop-netleft: ItemRecordFits
+#include "coop/coop_items_held.hpp" // coop-waitingsave: which list is what
 #include "coop/coop_actor.hpp" // coop-eventslots: kMaxPlayers
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_worlds.hpp" // coop-dungeonp2
@@ -1415,13 +1416,24 @@ const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, boo
     ITEM_PACK   *to = status != nullptr && OwnBags() && receiver >= 1 && receiver <= kMaxPlayers ? PlayerPack(status, receiver) : nullptr;
     const bool   here = to != nullptr && !Elsewhere(receiver);
     const Gift   put = here ? ItemsGift(receiver, gift, item, [&] { return Put(*to, item, uses); }) : Gift::Full;
+    // coop-waitingsave: no room. Its giver in this world too: into their bag on this tick (a word back went to players elsewhere alone, so to nobody);
+    // no room there either, or it is back already: it waits for its giver's bag, as any other thing without room, also over a save (ItemsWaiting).
+    // DC_COOP_MUTATE=gift_full_lost (twin): lost, as before.
+    const bool   no_room = here && put == Gift::Full, full = no_room && !Mutated("gift_full_lost");
+    ITEM_PACK   *from = full && !back && sender >= 1 && sender <= kMaxPlayers && sender != receiver && !Elsewhere(sender) ? PlayerPack(status, sender) : nullptr;
+    const bool   returned = from != nullptr && ItemsGift(sender, gift, item, [&] { return Put(*from, item, uses); }) != Gift::Full;
+    const bool   sent = no_room && !returned && !back && from == nullptr && CoopWorldsGiveSend(sender, item, uses, receiver, true);
+    // (a word back that cannot be sent now: it waits for its giver here, known to this copy, and they hear of it as of any other thing)
+    const bool   waits = full && !returned && !sent && ItemsGiftWaits(back ? receiver : sender, gift, item, uses);
     const char  *how = to == nullptr        ? "no bag for it here"
                        : !here              ? "not this world's player: its own world puts it"
                        : put == Gift::Had   ? "already given: nothing put"
                        : put == Gift::Put   ? (back ? "back in the sender's bag" : "put in its bag")
+                       : returned             ? "its bag is full: back in the sender's bag"
+                       : sent                 ? "its bag is full: sent back"
+                       : waits                ? (back || from != nullptr ? "no room in either bag: it waits for the sender's" : "its bag is full and the sender's world cannot be reached: it waits for the sender's")
                        : back                 ? "lost: the sender's bag is full too"
-                       : CoopWorldsGiveSend(sender, item, uses, receiver, true) ? "its bag is full: sent back"
-                                                                                : "lost: its bag is full and the sender's world cannot be reached";
+                                              : "lost: its bag is full and the sender's world cannot be reached";
 
     std::printf("coop-inv: player %d's item %d (uses %d) from another world for player %d on this copy: %s; P%d holds %d\n", sender, item, uses, receiver,
                 how, receiver, to != nullptr ? Held(*to, item) : -1);

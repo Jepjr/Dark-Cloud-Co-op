@@ -61,6 +61,7 @@
 #include "menu_draw.hpp" // coop-floorgate: MENU_SOUND_*
 #include "menu_save.hpp" // coop-apartsync: GetAddAttachItem, as _SITEM_GET
 #include "snd.hpp"       // coop-floorgate: SndSePlay
+#include "save/save_slots.hpp" // coop-waitingsave: TestGive's save
 #include "savedata.hpp"
 #include "stockitem.hpp"
 #include "sysmes.hpp" // coop-notices: ItemGetMes (the apart item test)
@@ -10160,13 +10161,13 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         }
     }
     // DC_WORLDS_TEST_LINKED_SLOT=T:REGION:INDEX:VALUE: likewise, a slot's first two bytes to VALUE on every linked copy at link tick T (as taking or
-    // putting an item would; REGION by number, as slotsync's kRegionNames lists them)
+    // putting an item would; REGION by number, as slotsync's kRegionNames lists them); ,T2:R2:I2:V2...: the next after it
     if (static const char *const linked_slot = TestEnv("DC_WORLDS_TEST_LINKED_SLOT"); linked_slot != nullptr && up && !g_state.apart) {
-        COOP_LOCAL_FN(test) static bool done = false;
+        COOP_LOCAL_FN(test) static const char *next = linked_slot;
         long long   at = 0;
         int         region = -1, index = -1, value = 0;
 
-        if (!done && std::sscanf(linked_slot, "%lld:%d:%d:%d", &at, &region, &index, &value) == 4 && tick >= at) {
+        if (next != nullptr && std::sscanf(next, "%lld:%d:%d:%d", &at, &region, &index, &value) == 4 && tick >= at) {
             // (coop-itemloss: INDEX -ITEM: the slot that item is in, once there is one)
             for (int i = 0; index < 0 && region >= 0 && region < slotsync::kRegions && i < slotsync::kRegionCount[region]; i++) {
                 std::uint8_t bytes[slotsync::kMaxBytes] = {};
@@ -10176,7 +10177,8 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
                 std::memcpy(&item, bytes, 2);
                 index = item == -index ? i : index;
             }
-            done = index >= 0;
+            next = index >= 0 ? std::strchr(next, ',') : next;
+            next += next != nullptr && *next == ',' ? 1 : 0;
             slotsync::TestSetSlot(region, index, value, "linked");
         }
     }
@@ -10978,6 +10980,28 @@ void CoopWorldsNewCopy(coop::PlayerNum player) {
     g_meet_out[s] = MeetOut{};
     g_meet_in[s] = MeetIn{};
     g_meet_link_lost[s] = false;
+}
+
+// coop-waitingsave: a gift is for one player and lies in that player's queue, whoever else's it goes through (GiftTo).
+std::vector<GiftOnWay> CoopWorldsGiftsOnWay() {
+    std::vector<GiftOnWay> gifts;
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        for (const OutProgress &o : g_state.out[p.slot()]) {
+            const std::uint32_t gift = (std::uint32_t) o.progress.d >> kGiveNumberShift;
+
+            if (GiftTo(o.progress, p) && std::none_of(gifts.begin(), gifts.end(), [gift](const GiftOnWay &g) { return g.gift == gift; })) {
+                gifts.push_back({p.slot() + 1, o.whose.name, o.progress.b, o.progress.c, gift});
+            }
+        }
+    }
+    return gifts;
+}
+
+void CoopWorldsGiftsForget() {
+    for (std::vector<OutProgress> &queue : g_state.out) {
+        OutErase(queue, [](const OutProgress &o) { return o.progress.what == kWhatGive; });
+    }
 }
 
 // coop-newcopy: a joining player's load is made: all this copy had to tell the last copy in that seat is in it. What was queued for that one and not answered
@@ -14344,14 +14368,29 @@ void PickRefuseApart(int to);
 
 // DC_WORLDS_TEST_GIVE=K:P:ITEM:Q: K ticks after player P, linked with this copy before, went elsewhere, ITEM into this copy's player's bag (this copy linked
 // with others: they have it already, DC_COOP_BAGGIVE's); from 60 ticks on, once player P's copy was not heard for Q ticks (0: at once), sent to P as the bag screen's Select does. :W after it, till P's next load is made: 1 P's answers to this copy are not heard, 2 what
-// waits for P is not sent
+// waits for P is not sent. :S after that (:W 0 for none): S ticks after it is sent, player 1's co-op files saved in the autosave's slot and loaded again, as his menu does
 void TestGive() {
     static const char *const     spec = TestEnv("DC_WORLDS_TEST_GIVE");
     COOP_LOCAL_FN(test) static int step = 0, ticks = 0;
     COOP_LOCAL_FN(test) static bool with = false; // (linked with P before: a first join's own ticks apart are no split; what is put in a bag then is not in P's load)
-    int                          k = 0, to = 0, item = 0, quiet = 0, way = 0;
+    int                          k = 0, to = 0, item = 0, quiet = 0, way = 0, saved = 0;
 
-    if (spec == nullptr || step > 1 || std::sscanf(spec, "%d:%d:%d:%d:%d", &k, &to, &item, &quiet, &way) < 4) {
+    if (spec == nullptr || step > 2 || std::sscanf(spec, "%d:%d:%d:%d:%d:%d", &k, &to, &item, &quiet, &way, &saved) < 4) {
+        return;
+    }
+    if (step == 2) {
+        COOP_LOCAL_FN(test) static int since = 0;
+
+        if (saved > 0 && ++since == saved) {
+            const std::filesystem::path dir = dc::save::SaveSlotDirectory(dc::save::kSaveSlotAutosave);
+            std::error_code             made;
+
+            std::filesystem::create_directories(dir, made);
+            const bool written = CoopInventorySave(dir);
+
+            CoopInventoryLoad(dir);
+            std::fprintf(stderr, "worlds: test: this copy (%s, player %d) saves its co-op files (%d) and loads them again\n", g_state.apart ? "apart" : "linked", Self(), (int) written);
+        }
         return;
     }
     const bool here = !g_state.apart && doorgate::InThisGroup(to);
@@ -15872,6 +15911,14 @@ static void TestPickOnPeer() {
     InputSetOverride(0, &pad);
 }
 
+// coop-waitingsave: the new world is made as the save is read, not as the menu is done with it: in between, what had waited in the file was taken up in
+// the old world and forgotten with it, and a word of the old world went into the loaded game. DC_WORLDS_MUTATE=load_world_late (twin): as before.
+void CoopWorldsLoadRead() {
+    if (On() && MyRole() == LinkRole::Host && g_state.apart && !NetplayLinkUp() && !Mutated("load_world_late")) {
+        coop::ItemsLoaded();
+    }
+}
+
 // coop-saveload: player 1's load from his menu while apart, to her copy over the progress channel (sent until acknowledged).
 void CoopWorldsLoaded(int file_no) {
     if (MyRole() == LinkRole::Host && g_state.apart) {
@@ -15880,7 +15927,7 @@ void CoopWorldsLoaded(int file_no) {
     if (MyRole() != LinkRole::Host) {
         return;
     }
-    if (!NetplayLinkUp()) {
+    if (!NetplayLinkUp() && Mutated("load_world_late")) {
         coop::ItemsLoaded();
     }
     QueueProgress(kWhatLoaded, file_no, 0, 0, 0);

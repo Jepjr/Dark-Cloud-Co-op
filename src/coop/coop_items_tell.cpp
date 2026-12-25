@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iterator>
 #include <random>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -16,11 +17,17 @@
 #include "coop/coop.hpp"
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_core.hpp" // Mutated
+#include "coop/coop_inventory.hpp" // coop-waitingsave: ProfileBagOwner
 #include "coop/coop_state.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/netplay_socket.hpp"
+#include "main.hpp" // coop-waitingsave: GAME_MODE_EDIT
+
+namespace dc::game {
+extern s32 mode;
+}
 
 using namespace coop;
 using namespace coop::items;
@@ -39,10 +46,13 @@ struct Known {
     bool                       listed = false;  // a purse's change: seen in its world's list once
     std::uint8_t               said = 0;        // a purse's change: the players who said themselves that it is in their sum, in a world of their own (bit player - 1)
     std::int64_t               told = 0;        // a purse's change: the tick this copy last told a player of it (0: never)
+    std::string                owner;            // coop-waitingsave: a bag's thing: the profile whose bag it was for as this copy first knew of it
     std::vector<std::uint32_t> record;
 };
 std::unordered_map<std::uint64_t, Known> g_known;
 COOP_LOCAL(g_known, "what this copy has heard of; into the group by its commands alone");
+std::vector<ItemWaiting> g_saved;
+COOP_LOCAL(g_saved, "player 1's copy: what waits in no list and for nobody who plays (a loaded save's, a profile's not playing); into the group by commands alone");
 std::uint32_t g_known_world = 0;
 COOP_LOCAL(g_known_world, "the world g_known is of");
 std::int64_t g_tick = 1000;
@@ -119,6 +129,62 @@ bool ChangesGoOn() {
     seen.assign(std::begin(lists.changes), std::end(lists.changes));
     seen_n = lists.changes_n;
     return on;
+}
+
+// coop-waitingsave: the profile whose bag a list is now ("": no bag, or a bag nobody has named). (A joiner's bag is in its seat before anything of
+// theirs is heard: coop-bagload2.)
+std::string OwnerNow(int list) {
+    return IsBag(list) ? ProfileBagOwner(BagPlayer(list)) : std::string();
+}
+
+// The things this copy knows that are in no list of this world and not gone: no room yet, or on their way in.
+std::vector<std::uint64_t> InNoList() {
+    std::unordered_set<std::uint64_t> has(std::begin(Lists().gone), std::end(Lists().gone));
+    std::vector<std::uint64_t>        out;
+
+    for (const Place &p : Lists().place) {
+        has.insert(p.uid);
+    }
+    for (const auto &[uid, k] : g_known) {
+        if (g_known_world == Lists().world && !k.gone && !k.together && k.list < kLists && k.list != kEquipped && has.count(uid) == 0) {
+            out.push_back(uid);
+        }
+    }
+    return out;
+}
+
+// What the save held and what was set aside for a profile not playing: known as any other thing from the moment its list is there (a bag's: its
+// profile plays and has their bag), so Compare puts it in once there is room. Its id is new: a load makes a world whose ids are all new.
+// DC_COOP_MUTATE=waiting_by_seat (twin): a bag's thing to whoever has the seat it was for.
+void TakeSaved() {
+    if (ThisCopyJoins() || (dc::game::mode != GAME_MODE_EDIT && dc::game::mode != GAME_MODE_DUNGEON)) {
+        return;
+    }
+    for (auto it = g_saved.begin(); it != g_saved.end();) {
+        int list = it->list;
+
+        if (IsBag(list) && !Mutated("waiting_by_seat")) {
+            const int seat = ProfileBagOwner(BagPlayer(list)).empty() ? BagPlayer(list) : 0;
+            const int player = it->owner.empty() ? seat : ProfileBagPlayer(it->owner);
+
+            list = player != 0 ? kBags + player - 1 : -1;
+        }
+        if (list < 0) {
+            ++it;
+            continue;
+        }
+        const std::uint64_t uid = (std::uint64_t) std::random_device{}() << 32 | std::random_device{}() | 1;
+        Known              &k = g_known[uid];
+
+        k = Known{};
+        k.list = list;
+        k.rev = it->rev;
+        k.owner = it->owner;
+        k.record = std::move(it->record);
+        std::fprintf(stderr, "items: %016llx (list %d, item %d) waited in the save or for its player: it goes in once there is room\n", (unsigned long long) uid, list,
+                     (int) (std::int16_t) (k.record[0] & 0xFFFF));
+        it = g_saved.erase(it);
+    }
 }
 
 // The player whose state this copy takes: its catch-up's source; at a resync its group's leader.
@@ -208,6 +274,9 @@ void Compare(CUserStatus *party, bool apart, bool put, bool alone = false) {
         g_known.clear();
         g_known_world = Lists().world;
     }
+    if (put && !g_saved.empty()) {
+        TakeSaved();
+    }
     KnownPurses(group);
     for (int list = 0; list < kLists; list++) {
         for (int i = 0; i < kPlaces[list]; i++) {
@@ -224,6 +293,7 @@ void Compare(CUserStatus *party, bool apart, bool put, bool alone = false) {
 
             if (fresh || (!k.gone && Later(p.rev, now, k.rev, k.record))) {
                 k.together = !apart;
+                k.owner = fresh ? OwnerNow(list) : k.owner;
                 k.list = list;
                 k.rev = p.rev;
                 k.record = std::move(now);
@@ -425,9 +495,12 @@ void ItemsTick(bool apart, bool in_game) {
 
     Look(party);
     g_tick++;
+    if (!g_saved.empty() && ThisCopyJoins() && NetplayLinkUp()) {
+        g_saved.clear(); // (in another player's game: what a save of this copy's own held is not in it)
+    }
     if (!in_game) { // (nobody else in the game, or its state not here yet)
         // (coop-waitkept: what waited for room as the last of them left is this world's still: it goes in once there is room. It was forgotten here)
-        if (g_tick % 30 == 0 && !g_known.empty()) {
+        if (g_tick % 30 == 0 && (!g_known.empty() || !g_saved.empty())) {
             Compare(party, true, true, true);
         }
         return;
@@ -435,7 +508,10 @@ void ItemsTick(bool apart, bool in_game) {
     // Test hook (DC_COOP_TEST_ITEMS_DUE_AT_LINK=1): the half second's compare also falls on every tick of a link that waits for its state (by
     // itself it does about once in thirty links: test_p3join's given-up join, red now and then).
     static const bool at_link = TestEnvOn("DC_COOP_TEST_ITEMS_DUE_AT_LINK");
-    const bool        due = g_tick % 30 == 0 || (at_link && NetplayAwaitsState());
+    // (DC_COOP_TEST_ITEMS_DUE_AT_LOAD=1: and on every tick that a loaded save's things are held aside: by itself about every second load made apart
+    // has one between the save's reading and the menu's end)
+    static const bool at_load = TestEnvOn("DC_COOP_TEST_ITEMS_DUE_AT_LOAD");
+    const bool        due = g_tick % 30 == 0 || (at_link && NetplayAwaitsState()) || (at_load && !g_saved.empty());
 
     if (due || chain != Lists().chain || gone != Lists().gone_n) {
         // (coop-purse41: nor while this copy replays another's play to join it: what it lacks there may come yet, and its commands go out from J on)
@@ -469,7 +545,132 @@ void ItemsTellPending(bool apart) {
 }
 
 void ItemsForget() {
-    g_known.clear();
+    g_saved.clear();
+    // (coop-waitingsave: a load that makes no new world, linked or alone: every copy takes player 1's state next, or as it comes back, and with it that
+    // these are gone: another copy that knows of one would put it into the loaded game. Compare marks them so here, and they are told to those apart)
+    for (const std::uint64_t uid : InNoList()) {
+        LetGo(uid);
+    }
+    // (and a gift still on its way: what was sent in the last game is in its sender's bag again in this one, or in what its save has waiting. The word went on
+    // to its friend all the same: two of it. DC_COOP_MUTATE=gift_over_load (twin): as before)
+    if (!ThisCopyJoins() && !Mutated("gift_over_load")) {
+        for (const GiftOnWay &gift : CoopWorldsGiftsOnWay()) {
+            LetGo(GiftId(gift.gift));
+        }
+        CoopWorldsGiftsForget();
+    }
+    if (!NetplayLinkUp()) {
+        g_known.clear();
+    }
+}
+
+bool ItemsWaitingFits(const ItemWaiting &thing) {
+    return thing.list >= 0 && thing.list < kLists && thing.list != kEquipped && thing.rev >= 0 && thing.rev <= 0xFFFF &&
+           (int) thing.record.size() == ListWords(thing.list) && (IsTown(thing.list) || (std::int16_t) (thing.record[0] & 0xFFFF) > 0) && RecordFits(thing.list, thing.record.data(), thing.record.size());
+}
+
+std::vector<ItemWaiting> ItemsWaiting() {
+    std::vector<ItemWaiting> out = g_saved;
+
+    for (const std::uint64_t uid : InNoList()) {
+        const Known &k = g_known[uid];
+
+        out.push_back({k.list, k.rev, !IsBag(k.list) ? std::string() : !k.owner.empty() ? k.owner : ProfileBagOwner(BagPlayer(k.list)), k.record, uid});
+    }
+    // (a gift its friend's copy has not answered for: in no bag of this world. Answered or not, one this copy has heard of as theirs is known by that id
+    // already, and not written twice; one they have and he has not heard of is gone from the loaded game by its id. DC_COOP_MUTATE=gift_unsaved (twin): not
+    // in the save, as before)
+    for (const GiftOnWay &gift : CoopWorldsGiftsOnWay()) {
+        const std::uint64_t uid = GiftId(gift.gift);
+        const bool          known = IsGone(uid) || (g_known_world == Lists().world && g_known.count(uid) != 0) ||
+                           std::any_of(std::begin(Lists().place), std::end(Lists().place), [uid](const Place &p) { return p.uid == uid; });
+
+        if (!known && ItemsOwnKind(ItemKind::Bags) && !Mutated("gift_unsaved")) {
+            out.push_back({kBags + gift.player - 1, 0, !gift.owner.empty() ? gift.owner : ProfileBagOwner(gift.player),
+                           {(std::uint32_t) (std::uint16_t) gift.item | (std::uint32_t) (std::uint16_t) gift.uses << 16}, uid});
+        }
+    }
+    return out;
+}
+
+void ItemsWaitingTake(std::vector<ItemWaiting> things) {
+    g_saved = std::move(things);
+    // (each under a new id: the one it was saved with may be gone in this world, the thing having gone in and been used since, and would never go in again.
+    // The old one is gone from here: a friend's copy may know the thing by it still, also where this one does not, its game started anew. One that is in a
+    // list has gone in since the save: the lists' next look finds it gone, or the loaded thing in its place has its id.)
+    for (const ItemWaiting &thing : g_saved) {
+        if (std::none_of(std::begin(Lists().place), std::end(Lists().place), [&thing](const Place &p) { return p.uid == thing.id; })) {
+            LetGo(thing.id);
+        }
+    }
+}
+
+bool ItemsGiftWaits(int player, std::uint32_t gift, int item, int uses) {
+    if (gift == 0 || player < 1 || player > kMaxPlayers || !ItemsOwnKind(ItemKind::Bags)) {
+        return false;
+    }
+    if (g_known_world != Lists().world) {
+        g_known.clear();
+        g_known_world = Lists().world;
+    }
+    const auto [it, fresh] = g_known.try_emplace(GiftId(gift));
+
+    if (fresh) {
+        it->second.list = kBags + player - 1;
+        it->second.owner = OwnerNow(it->second.list);
+        it->second.record = {(std::uint32_t) (std::uint16_t) item | (std::uint32_t) (std::uint16_t) uses << 16};
+    }
+    return true;
+}
+
+// coop-seatwaits: what this copy knows of and this world has not got yet (no room in that bag) goes by the seat's number: with the seat another person's, it went
+// into their bag. The seat's is gone from here on: not put in, a player elsewhere who still tells of it is not believed, and a put on its way as the bag passed is
+// taken out again. coop-waitingsave: player 1's copy (keep) holds the thing for its own person, by their name, over a save too. A purse's change counts as in the
+// old owner's sum. What lay in the bag is not touched: it is kept with it. DC_COOP_MUTATE=seat_waits_kept (twin): as before
+void ItemsSeatPasses(int player, const std::string &now, const std::string &filed, bool keep) {
+    // (a joiner's own copy, which may not know whose bag it had: what waits there is theirs. Player 1's knows every seat's)
+    if (Mutated("seat_waits_kept") || (!keep && LinkedAs().or_host().slot() + 1 == player)) {
+        return;
+    }
+    int things = 0, purses = 0;
+
+    // (a nameless bag's thing from a save: the bag is somebody's now, or filed under a name: so is the thing)
+    for (ItemWaiting &thing : g_saved) {
+        if (IsBag(thing.list) && BagPlayer(thing.list) == player && thing.owner.empty() && !Mutated("waiting_by_seat")) {
+            thing.owner = !filed.empty() ? filed : now;
+        }
+    }
+    for (const std::uint64_t uid : InNoList()) {
+        Known            &k = g_known[uid];
+        const std::string owner = !k.owner.empty() ? k.owner : filed;
+
+        // (no name at all: a bag nobody had named gets its first one, and is that person's)
+        if (!IsBag(k.list) || BagPlayer(k.list) != player || owner.empty() || owner == now || Mutated("waiting_by_seat")) {
+            continue;
+        }
+        k.gone = true;
+        k.has = 0;
+        k.put = -1;
+        things++;
+        if (keep) {
+            g_saved.push_back({k.list, k.rev, owner, k.record, uid});
+            QueuePut(uid, k); // (gone for every copy, also one that has put it in on this tick)
+            std::fprintf(stderr, "items: %016llx waited for %s's bag: it goes on waiting for them, not for %s, who has player %d's seat now\n", (unsigned long long) uid,
+                         owner.c_str(), now.empty() ? "nobody" : now.c_str(), player);
+        }
+    }
+    for (auto &[uid, k] : g_known) {
+        if (k.list == kPurses && !k.record.empty() && (int) k.record[0] == player && !k.had && !Changed(uid)) {
+            k.had = true;
+            k.listed = false;
+            k.has = (std::uint8_t) ((1u << kMaxPlayers) - 1); // (KnownPurses: in the sum, whoever's state is taken: so for one no list has)
+            k.put = -1;
+            purses++;
+        }
+    }
+    if (things + purses > 0) {
+        std::fprintf(stderr, "items: player %d's bag passes to another: %d things wait for their own person now, %d purse changes that waited are dropped\n", player, things, purses);
+    }
 }
 
 void ItemsApart() {
@@ -510,6 +711,7 @@ std::vector<unsigned char> ItemsBytes(int loads) {
 void ItemsTake(const unsigned char *data, std::size_t size) {
     TakeLists(data, size);
     g_known.clear();
+    g_saved.clear(); // (another player's game: what a save of this copy's own held is not in it)
     g_own_world = true;
 }
 
@@ -556,6 +758,7 @@ bool ItemsReceive(int from, const void *data, int size) {
         if (fresh || (!k.gone && (msg.gone != 0 || Later(msg.rev, record, k.rev, k.record)))) {
             std::fprintf(stderr, "items: player %d tells of %016llx (list %d, item %d%s)\n", from, (unsigned long long) msg.uid, msg.list,
                          msg.words > 0 ? (int) (std::int16_t) msg.record[0] : -1, msg.gone != 0 ? ", gone" : "");
+            k.owner = fresh ? OwnerNow(msg.list) : k.owner;
             k.list = msg.list;
             k.rev = msg.rev;
             k.gone = msg.gone != 0;

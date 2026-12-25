@@ -231,12 +231,23 @@ static std::uint64_t Mix(std::uint64_t x) { // (splitmix64)
     return (x ^ x >> 31) | 1;
 }
 
-static bool IsGone(std::uint64_t uid) {
+bool IsGone(std::uint64_t uid) {
     return std::find(std::begin(g_held.gone), std::end(g_held.gone), uid) != std::end(g_held.gone);
 }
 
 static void Gone(std::uint64_t uid) {
     g_held.gone[g_held.gone_n++ % kGone] = uid;
+}
+
+// (DC_COOP_MUTATE=waiting_old_id (twin): not said: a copy that knows the thing by its old id puts it in beside the one from the save)
+void LetGo(std::uint64_t uid) {
+    if (uid != 0 && !IsGone(uid) && !Mutated("waiting_old_id")) {
+        Gone(uid);
+    }
+}
+
+std::uint64_t GiftId(std::uint32_t gift) {
+    return Mix((std::uint64_t) g_held.world << 32 | gift);
 }
 
 // One list against what it last held: what moved is the same thing, what changed where it lay too (a weapon worn, or built up into another); the
@@ -639,7 +650,7 @@ Gift ItemsGift(int player, std::uint32_t gift, int item, const std::function<boo
     const CUserStatus  *party = items::Party();
     const int           list = items::kBags + player - 1;
     const bool          named = gift != 0 && party != nullptr && items::ListOwn(list) && !Mutated("gift_no_id");
-    const std::uint64_t uid = items::Mix((std::uint64_t) items::g_held.world << 32 | gift);
+    const std::uint64_t uid = items::GiftId(gift);
     items::Place       *place = items::g_held.place;
 
     if (named && (items::IsGone(uid) || std::any_of(place, place + items::First(items::kLists), [uid](const items::Place &p) { return p.uid == uid; }))) {
