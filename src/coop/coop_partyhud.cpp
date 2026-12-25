@@ -293,7 +293,7 @@ int Rows(Row *rows, int max) {
         // coop-seat3r2: a number nobody plays (player 2 with the joiner at seat 3, or gone from a group of three) has no row; the rows ran
         // over every number up to the highest and drew "Player 2", place "?". (A test row, a notice's player, the couch pair's partner keep
         // theirs.) DC_COOP_MUTATE=hud_gap_rows (twin): every number's row, as before.
-        if (!test.set && notice_player != who && !(local_pair && who == coop::BesidePlayer()) && !NetplayPlayerInGame(who) && !NetplaySeatPlays(who)) {
+        if (!test.set && notice_player != who && !(local_pair && who == coop::BesidePlayer()) && !NetplayPlayerListed(who) && !NetplaySeatPlays(who)) {
             continue;
         }
         Row  &row = rows[count++];

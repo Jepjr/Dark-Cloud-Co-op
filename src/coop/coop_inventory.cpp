@@ -1122,7 +1122,7 @@ int SessionPlayers(int out[kMaxPlayers]) {
     for (const coop::PlayerNum who : coop::Players()) {
         // coop-six: every test seat in the session; coop-six5 (M5): and every joiner with a copy of its own in the lockstep.
         const bool              before = who == coop::kHost || NetplaySeatInSession(who) || NetplayCopyPlays(who);
-        const bool              joined = NetplayPlayerInGame(who);
+        const bool              joined = NetplayPlayerListed(who);
 
         if (game ? joined || NetplaySeatInSession(who) : before) {
             out[count++] = coop::PlayerToWire(who);

@@ -583,6 +583,18 @@ bool JustLeft(int player) {
     return at != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - at < std::chrono::milliseconds(deaf_ms) && !Mutated("late_place_taken");
 }
 
+// coop-gonetold: when each player's own copy last said its place (g_where_seen has it by a group leader's word too, which names a member gone a moment ago)
+std::chrono::steady_clock::time_point g_own_place_at[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_own_place_at, "when each player's own copy last said where they are (wall clock)");
+} // namespace
+
+// coop-gonetold: whether that player's copy has said a place of theirs since then: they play somewhere again (one said on their way out is not taken: JustLeft).
+// DC_WORLDS_MUTATE=gone_till_linked (twin): not asked: gone till they play in a lockstep or a group, as before.
+bool CoopWorldsPlaceSince(coop::PlayerNum player, std::chrono::steady_clock::time_point since) {
+    return g_where_seen[player.slot()].set && g_own_place_at[player.slot()] > since && !Mutated("gone_till_linked");
+}
+
+namespace {
 void WhereSeenPut(int player, const Zone &zone, int activity, std::chrono::steady_clock::time_point at) {
     if (player < 1 || player > coop::kMaxPlayers || JustLeft(player) || Mutated("whereall_off")) {
         return;
@@ -591,6 +603,13 @@ void WhereSeenPut(int player, const Zone &zone, int activity, std::chrono::stead
 
     if (!seen.set || at >= seen.at) {
         seen = Heard{true, zone, activity, at};
+    }
+}
+
+// (every way a presence comes in says it here: a link's own, CoopWorldsReceive, and a star row's, StarRowTake)
+void OwnPlaceHeard(int from, const Message &message, std::chrono::steady_clock::time_point at) {
+    if (message.passed <= 0 && from >= 1 && from <= coop::kMaxPlayers && !JustLeft(from)) {
+        g_own_place_at[from - 1] = at;
     }
 }
 
@@ -2041,7 +2060,10 @@ bool StarRowTake(int player, const Message &message) {
                       message.ready == 2 ? "ready to merge (pick joining: its own arrival under way)" : message.ready != 0 ? "ready to merge" : "not ready");
         Log(line);
     }
-    WhereSeenPut(player, zone, message.activity, std::chrono::steady_clock::now()); // pt4-twoosmond: the where-is relay's
+    const auto now = std::chrono::steady_clock::now();
+
+    WhereSeenPut(player, zone, message.activity, now); // pt4-twoosmond: the where-is relay's
+    OwnPlaceHeard(player, message, now);
     RowTake(row, message, player);
     return true;
 }
@@ -2101,7 +2123,7 @@ void MemberWordsTick() {
 // pt4-twoosmond: the host's relay of every player's place (kWhereAll): known, the zone, what it does there and how long ago it was heard.
 #pragma pack(push, 1)
 struct WhereAllEntry {
-    std::int8_t   known;
+    std::int8_t   known; // (1 in the game, kWhereGone gone from it, 0 nothing to say)
     std::int8_t   mode;
     std::int8_t   half;
     std::int8_t   activity;
@@ -2119,6 +2141,11 @@ struct WhereAll {
 };
 #pragma pack(pop)
 static_assert(sizeof(WhereAll) != sizeof(Message) && sizeof(WhereAll) != sizeof(Progress) && sizeof(WhereAll) != sizeof(SceneView), "WhereAll is told by its size");
+
+// coop-gonetold: player 1's word that a player is gone from the game reaches the copies of his own lockstep as a command, on one tick. A group without him, and
+// a player alone, heard none: the player stayed in their players list and send list for good. His list goes to every copy, so it says it.
+// DC_WORLDS_MUTATE=gone_untold (twin): not said, as before.
+constexpr std::int8_t kWhereGone = 2;
 
 std::chrono::steady_clock::time_point g_whereall_due{};
 COOP_LOCAL(g_whereall_due, "this copy's wall-clock timing");
@@ -2138,17 +2165,19 @@ void WhereAllSend(std::chrono::steady_clock::time_point now) {
         long long      ds = 0;
 
         const coop::MaybePlayer who = coop::PlayerFromWire(p);
-        if (p == 1 || (in_link && ((NetplayCopyPlays(who) && NetplayCopyPlays(coop::kHost)) || NetplaySeatPlays(who)))) {
+        const bool              away = p != 1 && !(in_link && ((NetplayCopyPlays(who) && NetplayCopyPlays(coop::kHost)) || NetplaySeatPlays(who)));
+        const bool              gone = away && NetplayCountedOut(who.get()) && !Mutated("gone_untold"); // (one who went from beside him too: no place of theirs heard)
+        if (!away) {
             zone = Here(); // (its own and its lockstep's: where the host is)
             activity = p == 1 ? CoopWorldsOwnActivity() : SceneHere() ? coop::kWhereScene : 0;
         } else if (g_where_seen[p - 1].set) {
             zone = g_where_seen[p - 1].zone;
             activity = g_where_seen[p - 1].activity;
             ds = std::chrono::duration_cast<std::chrono::milliseconds>(now - g_where_seen[p - 1].at).count() / 100;
-        } else {
+        } else if (!gone) {
             continue;
         }
-        e.known = 1;
+        e.known = gone ? kWhereGone : (std::int8_t) 1;
         e.mode = (std::int8_t) zone.mode;
         e.half = (std::int8_t) zone.half;
         e.activity = (std::int8_t) activity;
@@ -2180,18 +2209,28 @@ bool WhereAllTake(const void *data, int size) {
         return false;
     }
     const auto now = std::chrono::steady_clock::now();
+    // (an older list come late says nothing of who is in the game: its place is dropped by its age. A count begun again is far off)
+    COOP_LOCAL_FN(own) static std::uint32_t last = 0;
+    const bool                              late = last - all.seq < 32;
 
+    last = late ? last : all.seq;
     for (const coop::PlayerNum p : coop::Players()) {
         const WhereAllEntry &e = all.entry[p.slot()];
 
+        if (e.known != 0 && !late) {
+            NetplayListTold(p, e.known != kWhereGone);
+        }
         // (coop-staleperson: gone, and no place in player 1's list either: what a relay sent before their leave put back here after it. One in the game
         // whose place he has not heard yet, just gone apart, keeps the last one here)
         int &none = g_where_none[p.slot()];
 
-        none = e.known == 0 ? std::min(none + 1, kGoneLists) : 0;
-        if (e.known == 0 && (!NetplayPlayerInGame(p) || (none == kGoneLists && !Mutated("gone_lists_uncounted")))) {
+        // (coop-gonetold: said gone, it is no place either, and needs no count: their place goes with that one list, and their floor's keys)
+        const bool said_gone = e.known == kWhereGone && !late;
+
+        none = said_gone ? kGoneLists : e.known != 1 ? std::min(none + 1, kGoneLists) : 0;
+        if (said_gone || (e.known != 1 && (!NetplayPlayerInGame(p) || (none == kGoneLists && !Mutated("gone_lists_uncounted"))))) {
             CoopWorldsPlaceForget(p);
-        } else if (e.known != 0 && coop::OwnPlayer() != coop::MaybePlayer(p)) {
+        } else if (e.known == 1 && coop::OwnPlayer() != coop::MaybePlayer(p)) {
             WhereSeenPut(p.slot() + 1, Zone{e.mode, e.map, e.floor, e.half}, e.activity, now - std::chrono::milliseconds(100 * (int) e.age_ds));
         }
     }
@@ -10674,6 +10713,7 @@ bool CoopWorldsReceive(PeerIx px, std::uint32_t magic, const void *data, int siz
             return true; // (test hook DC_WORLDS_TEST_PRESENCE_LOST)
         }
         WhereSeenPut(message.passed > 0 ? message.passed : from, heard, message.activity, now);
+        OwnPlaceHeard(from, message, now);
         if (message.passed <= 0) {
             ThereFromPresence(from, heard); // (the twin's: numbered by the presence)
         }
@@ -11103,6 +11143,7 @@ void CoopWorldsPlaceForget(coop::MaybePlayer player, bool left) {
         if (player.none() || player == p) {
             g_heard[p.slot()] = Heard{};
             g_where_seen[p.slot()] = Heard{};
+            g_own_place_at[p.slot()] = {};
             g_left_at[p.slot()] = left ? std::chrono::steady_clock::now() : g_left_at[p.slot()];
         }
     }

@@ -208,6 +208,9 @@ bool         NetplayCopyPlays(coop::MaybePlayer player);
 bool         NetplayOwnPadsCount(); // coop-menuyields: this copy plays in the lockstep at this tick and its own pads count there (past its landing)
 // pt4-sendlist: player is in this game wherever it plays (this lockstep, or apart in a group of its own), alike on every copy; not gone.
 bool         NetplayPlayerInGame(coop::MaybePlayer player);
+bool         NetplayPlayerListed(coop::MaybePlayer player); // coop-gonetold: in the game for this player's lists: as above, or by player 1's word where he is elsewhere
+bool         NetplayCountedOut(coop::PlayerNum player);     // player 1's copy: taken out of the game, by whichever wait or word, and not back
+void         NetplayListTold(coop::MaybePlayer player, bool in); // another copy: player 1's list says that player is in the game, or gone from it
 // coop-six5: player p reads one of the game's own pad ports (the PS2's two, R2), so its pad and steer come by port; the players past them
 // by their number (NetplayPlayerPad, NetplayPlayerSteer).
 bool         NetplayPlayerHasPort(coop::MaybePlayer player);

@@ -73,7 +73,7 @@ bool Skipped(Step step) {
 }
 
 const char *WhyName(const Transition &t) {
-    static const char *const leave[] = {"split", "stay", "drop", "quit", "catch-up", "give-up", "failed merge", "game over", "group over", "silent apart"};
+    static const char *const leave[] = {"split", "stay", "drop", "quit", "catch-up", "give-up", "failed merge", "game over", "group over", "silent apart", "gone elsewhere"};
     static const char *const take[] = {"catch-up", "resync", "state set", "state file", "preload", "replay", "join's load", "join's wait", "merge state in", "own checkpoint", "join served"};
     static const char *const back[] = {"merge back", "rejoin", "late join", "catch-up back", "host back"};
 
@@ -238,6 +238,9 @@ bool StepNeeded(const Transition &t, Step step) {
         const auto why = (LeaveWhy) t.why;
         const bool stays = t.side == Side::Stays;               // (a star's stayer: its lockstep goes on)
         const bool gone = why == LeaveWhy::Drop || why == LeaveWhy::Quit || why == LeaveWhy::GiveUp || why == LeaveWhy::GroupOver;
+        if (why == LeaveWhy::Elsewhere) { // (coop-gonetold: gone from the game, never of this copy's lockstep: player 1's list says so, the player here is told)
+            return step == Step::Notice;
+        }
         const bool still = why == LeaveWhy::Stay || why == LeaveWhy::GameOver; // (no copy leaves the lockstep: the game's player changes)
 
         // (slice 5: each row names only what an implementation does for it. Until the check counted what was done, a row could name a step

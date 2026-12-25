@@ -1003,8 +1003,85 @@ COOP_LOCAL(g_quit_elsewhere, "this copy's link: the host: a player apart said it
 static std::uint8_t g_counted_out = 0;
 COOP_LOCAL(g_counted_out, "this copy's link: the players it took out of the game (bit player - 1), till they are linked again");
 
+static std::chrono::steady_clock::time_point g_counted_at[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_counted_at, "this copy's link: when it counted each of those out (wall clock)");
+
 void CountedOut(std::uint8_t players) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((players & ~g_counted_out & CopyBit(p)) != 0) {
+            g_counted_at[p.slot()] = std::chrono::steady_clock::now();
+        }
+    }
     g_counted_out |= NetplayMutated("gone_found_again") ? 0 : players;
+}
+
+bool NetplayCountedOut(coop::PlayerNum player) {
+    return g_link.player.host() && (g_counted_out & CopyBit(player)) != 0;
+}
+
+// coop-gonetold: what player 1's list last said of each player, on a copy he is not on. In his lockstep his commands say it, on one tick on every copy
+// (MembersGone), and there this is only kept, not used.
+enum class ListTold : std::uint8_t { None, In, Gone, Back }; // (Back: in the game again since it said gone, elsewhere: no command here said so)
+static ListTold g_list_told[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_list_told, "this copy's link: what player 1's list last said of each player");
+
+void NetplayListTold(coop::MaybePlayer player, bool in) {
+    if (!player.joiner() || g_link.player.host() || player == coop::OwnPlayer()) {
+        return;
+    }
+    const coop::PlayerNum p = player.get();
+    ListTold             &told = g_list_told[p.slot()];
+    const ListTold        was = told;
+    const bool            beside = NetplayCopyPlays(coop::kHost), marked = (MembersGone() & CopyBit(p)) != 0; // (marked: gone by a command, till they link)
+
+    if (in) {
+        told = !NetplayCopyPlays(p) && (beside ? marked : was == ListTold::Gone || was == ListTold::Back) ? ListTold::Back : ListTold::In;
+        return;
+    }
+    const bool named = marked && (beside || was != ListTold::Back); // (by a command: elsewhere, not one from before they were back)
+
+    // (where a command is still to name them, player 1's lockstep or their own group, it does; this copy out of it before that tick is told here. That group's set
+    // stays as it was on a copy whose own split ended its link, till its next one: there it says nothing)
+    if (!named && (beside || NetplayCopyPlays(p) || (g_link.up && RosterHostless().has(p)))) {
+        return;
+    }
+    told = ListTold::Gone;
+    if (named || was == ListTold::None || was == ListTold::Gone) { // (once; and not to one who came after they went)
+        return;
+    }
+    std::fprintf(stderr, "netplay: player %d is gone from the game, player 1's list says [link tick %lld]\n", p.slot() + 1, (long long) g_link.tick);
+    coop::TransitionLeave(coop::LeaveWhy::Elsewhere, coop::Side::Alone, CopyBit(p), "NetplayListTold");
+}
+
+static void ListGoneNotice(const coop::Transition &t) {
+    if (t.why != (std::uint8_t) coop::LeaveWhy::Elsewhere) {
+        return;
+    }
+    coop::StepDid();
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((t.players & CopyBit(p)) != 0) {
+            SetPlayerNotice(p.slot() + 1, NetplayShownName(p) + " has left", kRowLeftGame); // (the notice's row, by number)
+        }
+    }
+}
+COOP_STEP(Leave, Notice, ListGoneNotice);
+
+// (local, for what this player is shown: the lockstep's own rules read NetplayPlayerInGame, alike on every copy of it. One who came back and plays apart is
+// marked gone in the lockstep they left till they link with it: player 1's copy knows by the place it heard, the others by his list)
+bool NetplayPlayerListed(coop::MaybePlayer player) {
+    if (!player.joiner() || player == coop::OwnPlayer() || NetplayCopyPlays(player)) {
+        return NetplayPlayerInGame(player);
+    }
+    const coop::PlayerNum p = player.get();
+    const bool            marked = (MembersGone() & CopyBit(p)) != 0;
+
+    if (g_link.player.host()) {
+        return !NetplayCountedOut(p) && (marked ? CoopWorldsPlaceSince(p, g_counted_at[p.slot()]) : NetplayPlayerInGame(p));
+    }
+    const ListTold told = g_list_told[p.slot()];
+
+    // (In adds nobody: his list can hold a place from an earlier session)
+    return told == ListTold::Back || ((told != ListTold::Gone || NetplayCopyPlays(coop::kHost)) && NetplayPlayerInGame(p));
 }
 
 bool NetplayQuitElsewhere(PeerIx px, bool quit_game) {
@@ -1152,6 +1229,8 @@ void CountedOutForget() {
     g_counted_out = g_out_on_its_way = g_out_anew = 0;
     std::fill(std::begin(g_copy_played), std::end(g_copy_played), 0u);
     std::fill(std::begin(g_was_in), std::end(g_was_in), false);
+    std::fill(std::begin(g_list_told), std::end(g_list_told), ListTold::None);
+    std::fill(std::begin(g_counted_at), std::end(g_counted_at), std::chrono::steady_clock::time_point{});
     g_copies_past.clear();
 }
 
@@ -1169,8 +1248,12 @@ void ApartWatch() {
         const bool  in = RosterHostless().has(p) || (g_link.up && RosterNowOrNext().has(p));
 
         CopyPlays(k, p, in);
-        if (in) {
-            g_counted_out &= (std::uint8_t) ~CopyBit(p); // (back)
+        // (back: coop-gonetold: or loaded in and playing apart, their place heard. Till they linked they were gone in player 1's list, and not asked after here)
+        if (in || ((g_counted_out & ~g_out_on_its_way & CopyBit(p)) != 0 && CoopWorldsPlaceSince(p, g_counted_at[p.slot()]))) {
+            if (!in) {
+                std::fprintf(stderr, "netplay: star: player %d, gone from the game, is heard in a place again: back in it [link tick %lld]\n", p.slot() + 1, (long long) g_link.tick);
+            }
+            g_counted_out &= (std::uint8_t) ~CopyBit(p);
         }
         OutOnItsWay(p);
         // (his link down, everybody is apart: the last player linked with is QuietWatchTick's, and a quit comes by NetplayPeerQuitApart)

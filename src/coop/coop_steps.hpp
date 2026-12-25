@@ -44,7 +44,7 @@ enum class Step : std::uint8_t {
 
 // (Silent: a copy apart through a silence, coop-hostsilent: on every stayer it is a star split's leaver (Side::Stays); on its own copy apart,
 // the check-in names the silent host gone (Side::Alone))
-enum class LeaveWhy : std::uint8_t { Split, Stay, Drop, Quit, CatchUp, GiveUp, MergeFailed, GameOver, GroupOver, Silent };
+enum class LeaveWhy : std::uint8_t { Split, Stay, Drop, Quit, CatchUp, GiveUp, MergeFailed, GameOver, GroupOver, Silent, Elsewhere };
 // (OwnCheckpoint: a copy taking its own checkpoint again as its mode ends; JoinServed: the host's side of a join's load, which takes no state
 // and goes apart from the join on as the joiner does: a return's once slice 4 has those)
 enum class TakeWhy : std::uint8_t { CatchUp, Resync, StateSet, StateFile, Preload, Replay, JoinLoad, JoinWait, MergeIn, OwnCheckpoint, JoinServed };
