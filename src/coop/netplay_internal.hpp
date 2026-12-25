@@ -2677,6 +2677,7 @@ struct StarJoin {
     std::chrono::steady_clock::time_point began{};
     std::unique_ptr<CatchCtx> ctx;
     int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got
+    std::uint8_t              rec_quits = 0;   // coop-rejointwin3: and the group's marks of who quit
     std::int64_t              rec_live[coop::kMaxPlayers] = {}; // coop-sixdesync: each player's first own tick its recording last got
     bool                      members_asked = false; // R1 step 2: its join's kCmdMembers queued (J named once a frame takes it)
     JoinLate                  late;                  // coop-joinresend: how late its pads of the lockstep it joins come

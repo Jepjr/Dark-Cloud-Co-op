@@ -1875,7 +1875,7 @@ void StarJoinRecordCopies(std::int64_t tick) {
         if (sj.on && sj.ctx != nullptr && sj.ctx->so.on && !sj.last_sent && sj.rec_copies >= 0) {
             StarJoinRecordLive(sj, tick);
         }
-        if (!sj.on || sj.ctx == nullptr || !sj.ctx->so.on || sj.last_sent || sj.rec_copies == (int) CopiesAt(tick)) {
+        if (!sj.on || sj.ctx == nullptr || !sj.ctx->so.on || sj.last_sent || (sj.rec_copies == (int) CopiesAt(tick) && sj.rec_quits == g_quit_out)) {
             continue;
         }
         Solo::Delta delta;
@@ -1884,11 +1884,13 @@ void StarJoinRecordCopies(std::int64_t tick) {
         const bool first = sj.rec_copies < 0;
 
         sj.rec_copies = (int) CopiesAt(tick);
+        sj.rec_quits = g_quit_out;
         delta.tick = tick - 1; // (taken at the replay of the netplay tick that counted on to it)
         delta.value[0] = kWhatHostCopies;
         delta.value[1] = sj.rec_copies | (MembersHowAt(tick) << 8);
         delta.value[2] = (std::int32_t) tick; // (from this tick on)
-        delta.value[3] = delta.value[4] = 0;
+        delta.value[3] = 0;
+        delta.value[4] = g_quit_out; // coop-rejointwin3: and who quit, as the group has it (the joiner's: MembersRecorded)
         if (first && !NetplayMutated("members_schedule_unrecorded")) {
             for (const auto &entry : MembersEntries()) {
                 delta.value[1] = entry.second | (entry.how << 8); // (R1 11-27: its how too)

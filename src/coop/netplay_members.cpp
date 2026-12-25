@@ -185,6 +185,13 @@ void MembersRecorded(const CatchRef &cx, const std::int32_t value[5]) {
     // ([1]: the set, its how in bits 8-15, R1 11-27)
     const MembersEntry entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F), (std::uint8_t) ((value[1] >> 8) & 0xFF)};
 
+    // coop-rejointwin3: who quit (g_quit_out) is the group's with its set. Every copy marks a player on their quit's tick and clears them on the
+    // tick they are taken in again; a copy away meanwhile saw neither, and kept a player who was back long since as one who quit: their later
+    // drop was a second quit on that copy alone, their member freed there and kept on the others. (The host back into his host-less group
+    // too: before his return below. Its own player's mark goes at its J.) DC_NETPLAY_MUTATE=quit_marks_own (twin): its own kept, as before.
+    if (value[3] != 2 && !NetplayMutated("quit_marks_own")) {
+        g_quit_out = (std::uint8_t) (value[4] & ~CopyBit(g_link.player));
+    }
     // (never on the host: one catching up to its host-less group keeps its own set, playing alone, till its J, H5, as before)
     if (g_link.player.host()) {
         return;
