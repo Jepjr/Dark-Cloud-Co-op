@@ -632,10 +632,17 @@ void CoopEventSlotsRoomStep() {
     const bool together = Together();
     const int  own = coop::OwnPlayer().slot_or(-1);
 
-    for (int k = 0; k < coop::kMaxPlayers; k++) {
-        Parked &slot = g_parked[k];
+    for (const coop::PlayerNum p : coop::Players()) {
+        const int k = p.slot();
+        Parked   &slot = g_parked[k];
 
         if (!slot.on || !slot.room) {
+            continue;
+        }
+        // coop-parkedjoin: its player's copy out of the lockstep to catch up (a drop or a quit ends it by CoopEventSlotsForget): nobody's pad reaches
+        // it here any more, and their own copy goes on with it.
+        if (together && !NetplayInCopySet(p)) {
+            RoomSlotDrop(k, "its player's copy is out of the lockstep");
             continue;
         }
         if (together) {

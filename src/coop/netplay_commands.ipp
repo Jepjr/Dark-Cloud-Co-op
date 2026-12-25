@@ -141,6 +141,10 @@ void ApplyCommand(const CatchRef &cx, PeerIx px, coop::PlayerNum player, const N
         std::fprintf(stderr, "netplay: test: player %d's state set went (the host's word) at tick %lld\n", (int) command.a, (long long) tick);
         return;
     }
+    if (command.kind == kCmdTest && command.b == 0xC5) { // (tests, DC_COOP_TEST_EVENT_HOLD_SAID on the host: NetplayTestEventHold)
+        std::fprintf(stderr, "netplay: test: a player waits to come in for an open room event (the host's word) at tick %lld\n", (long long) tick);
+        return;
+    }
     // (tests, DC_NETPLAY_TEST_STAR_J_COMMAND on the host: b 0xC3 moves the town's clock on by c / 10000, a command that parts a copy applying it
     // twice; the host puts it on a star join's J, StarJoinTestCommandAt)
     if (command.kind == kCmdTest && command.b == 0xC3 && mode == GAME_MODE_EDIT && SaveData != nullptr) {

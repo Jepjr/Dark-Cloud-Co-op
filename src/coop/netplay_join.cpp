@@ -1060,7 +1060,22 @@ bool JoinLoadStartsWithHost() {
 
     return spawned;
 }
+// coop-parkedjoin test hook (DC_COOP_TEST_EVENT_HOLD_SAID=1 on the host): each time a state set due begins to wait for a room event of one
+// player's own to close (SnapshotQuietTick), every copy of the group says so on one tick (a test command, b 0xC5), so the reader's script
+// closes it then.
+bool g_test_event_hold = false;
+COOP_LOCAL(g_test_event_hold, "a test's hook (the host's)");
 } // namespace
+void NetplayTestEventHold(bool held) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_EVENT_HOLD_SAID");
+    COOP_LOCAL_FN(test) static bool was = false;
+
+    if (!on || !g_link.player.host()) {
+        return;
+    }
+    g_test_event_hold = g_test_event_hold || (held && !was);
+    was = held;
+}
 namespace netplay_internal {
 
 // The joiner's Hello word (HelloMake): asking from its title, loaded in, or nothing.
@@ -2111,6 +2126,10 @@ void StarJoinsRestartForHostLeave(const char *how) {
 }
 
 void StarJoinServe(PeerIx px) {
+    if (g_test_event_hold) { // (queued here, out of a join's scope: the group's word, on every copy's tick)
+        g_test_event_hold = false;
+        NetplayQueueCommand(NetCommand{kCmdTest, 1, 0xC5, 0});
+    }
     MeetServe(px); // coop-zonegroups
     LoneJoinServe(px);
     if (g_link.player.host() && g_link.hostless != 0) {

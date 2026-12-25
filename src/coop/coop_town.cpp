@@ -5644,9 +5644,22 @@ void FeedRoomEventPad() {
     // its Circle (4 ticks of every 30, the link's tick: alike on every copy), so retail's own script ends it and its end frees the engine.
     // Kept (TownForget keeps a live talker's record for the engine to end), it waited on a pad nobody holds: nobody else read the board or
     // ran an event there till a zone load. DC_COOP_MUTATE=gone_live_kept (twin): nobody's pad, as before.
+    // coop-parkedjoin: so too one whose copy is out of the lockstep to catch up (not gone; its own copy goes on with it): it kept the room in the
+    // event, and its player's own way back waits for that to end (CoopTownOwnRoomEventOpen).
+    bool away = false, group = false; // (group: the lockstep has players; two who meet have none in it till its first tick)
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        group = group || NetplayInCopySet(p);
+        away = away || (p.slot() + 1 == g_room_event.player && !NetplayInCopySet(p));
+    }
     if (g_room_event.player > 0 && g_room_event.player <= coop::kMaxPlayers && !Mutated("gone_live_kept") &&
-        (NetplayGone() & (1u << (g_room_event.player - 1))) != 0) {
+        ((group && away) || (NetplayGone() & (1u << (g_room_event.player - 1))) != 0)) {
         now.buttons = NetplayLinkTick() % 30 < 4 ? kInputCircle : 0;
+        // coop-parkedjoin: a room event's got-item message (the mayor's closet) closes by its Cross alone, and while it is open nobody comes into the
+        // room (CoopTownOwnRoomEventOpen): in a room its Cross too (its event, never a talk: no buying). DC_COOP_MUTATE=gone_room_circle (twin): Circle alone, as before.
+        if (const long long at = NetplayLinkTick() % 30; EdInteriorFlag != 0 && !g_talks[TalkSlotOf()].on && at >= 15 && at < 19 && !Mutated("gone_room_circle")) {
+            now.buttons = kInputCross;
+        }
         PadUpdateFrom(g_room_event.pad, now);
         if (COOP_LOCAL_FN(log) static long long said_for = -1; said_for != g_room_event.tick) {
             said_for = g_room_event.tick;
@@ -6495,6 +6508,21 @@ bool CoopTownHerRoomEventOn() {
     TalkerFor talker(who);
 
     return g_room_event.on && !g_talks[TalkSlotOf()].on; // (coop-talks2: her talk is beside the room, not its script)
+}
+
+// coop-parkedjoin: a room event of one player's own is open here, live or in a parked slot. Its script points at that
+// player's town body (the action sequences' characters, the frames its item hangs on, the motions it loaded), which every copy allocates at an
+// address of its own: a state set taken now crashes the copy that takes it. So the take waits till its player has read it (SnapshotQuietTick).
+bool CoopTownOwnRoomEventOpen() {
+    if (mode != GAME_MODE_EDIT || EdInteriorFlag == 0) {
+        return false;
+    }
+    for (const coop::PlayerNum p : coop::Players()) { // (one whose player's copy went is dropped at the room's next step, CoopEventSlotsRoomStep)
+        if (CoopEventSlotsRoomParked(p.slot())) {
+            return true;
+        }
+    }
+    return CoopTownHerRoomEventOn(); // (one whose player's copy went is closed by FeedRoomEventPad)
 }
 
 // coop-closetglow (Jep's 2026-11-02 playtest: "while P2 was in that closet cutscene, P1 couldn't move at all"): each step the room

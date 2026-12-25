@@ -41,6 +41,17 @@ bool SnapshotQuietTick(const CatchRef &cx, PeerIx px, bool menu_ok) {
         }
     }
 
+    // coop-parkedjoin: not while a player has a room event of their own open (the mayor's closet): it cannot go to another copy. The one who joins
+    // waits till it is read. DC_NETPLAY_MUTATE=take_own_room_event (twin): taken with it open, as before.
+    const bool own_event = CoopTownOwnRoomEventOpen() && !NetplayMutated("take_own_room_event");
+
+    if (SendsState(cx)) {
+        NetplayTestEventHold(own_event && cx.s.take_due); // (a test hook)
+    }
+    if (own_event) {
+        return false;
+    }
+
     if (mode == GAME_MODE_EDIT) {
         // coop-scenejoin: or a room's scene under way (its script's state is in the set: the VM's pinned arena), so her
         // merge goes into his scene (CoopWorldsSceneTakeOk). A talk still waits. coop-exitscene: a town's event outdoors too
