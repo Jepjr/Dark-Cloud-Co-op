@@ -1658,7 +1658,7 @@ void TestHostMenuFrame() {
 } // namespace netplay_internal
 
 void FreezeTest(std::int64_t tick) {
-    static const char *const spec = TestEnv("DC_NETPLAY_TEST_FREEZE");
+    COOP_LOCAL_FN(test) static const char       *spec = TestEnv("DC_NETPLAY_TEST_FREEZE");
     COOP_LOCAL_FN(test) static bool              done = false;
 
     if (spec == nullptr || done) {
@@ -1693,11 +1693,18 @@ void FreezeTest(std::int64_t tick) {
     // the host holds it from its first own tick)
     const bool joined = std::strncmp(spec, "joined:", 7) == 0;
 
-    if (joined ? !(g_test_lockstep_from >= 0 && !RootCatch().c.active && tick > g_test_lockstep_from)
-               : (std::strncmp(spec, "synced:", 7) != 0 || !NetplayStateFileChecked())) {
+    // (coop-leaverrest: synced:MS@T: from link tick T on; joined:MS@T: T ticks after the lockstep
+    // began; and A+B: B once A is over, a copy that stands twice)
+    const char *const at = std::strchr(spec, '@');
+    const char *const next = std::strchr(spec, '+');
+
+    const std::int64_t from = at != nullptr && (next == nullptr || at < next) ? std::atoll(at + 1) : 0;
+
+    if (joined ? !(g_test_lockstep_from >= 0 && !RootCatch().c.active && tick > g_test_lockstep_from + from)
+               : (std::strncmp(spec, "synced:", 7) != 0 || !NetplayStateFileChecked() || tick < from)) {
         return;
     }
-    done = true;
+    done = next == nullptr;
 
     const int ms = std::atoi(spec + 7);
 
@@ -1708,6 +1715,7 @@ void FreezeTest(std::int64_t tick) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     std::fprintf(stderr, "netplay: test: this copy (player %d) was frozen %d ms: playing again\n", g_link.player.n(), ms);
     std::fflush(stderr);
+    spec = next != nullptr ? next + 1 : spec;
 }
 
 // coop-v04-relay (design part 6's row): DC_NETPLAY_TEST_FREEZE=hub:MS: player 1's copy, 2 s into relaying a host-less group (its players

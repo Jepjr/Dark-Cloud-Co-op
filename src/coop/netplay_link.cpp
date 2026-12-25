@@ -1423,6 +1423,8 @@ bool Begin(PeerIx px, const NetplayHello &mine, bool lone = false) {
     MembersForgetDue(); // (coop-join120: the later words too)
     RelayNewestReset(); // (R1 step 3; coop-relaythread: the reader's too)
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start
+    LeaverRestForget();
+    MembersCommandsForget();
     {
         std::uint8_t made[coop::kMaxPlayers];
 

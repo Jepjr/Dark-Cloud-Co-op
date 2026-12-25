@@ -2501,6 +2501,7 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
         if (applied) {
             cx.s.applied = true;
             g_link.tick = cx.s.in_tick;
+            LeaverRestForget(); // (player 1 back to a group over a link that stays up: its count from here)
             if (!cx.c.star_join) { // (R1 11-27: its replay steps the sender's ticks from the set's: alike on both)
                 MembersAlikeFrom(cx.s.in_tick, g_link.source, "the state set's apply");
             }

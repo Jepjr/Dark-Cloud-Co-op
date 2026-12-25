@@ -1197,8 +1197,13 @@ void HoldReset() {
     g_played.clear();
     const std::int64_t done = g_held.done_from;
 
+    // coop-leaverrest: with the last hold this copy played through too: its tick is of the link's count that ends. Kept into the next link, whose
+    // ticks count from 0 again, a copy that had stood once took the host's word of a new hold for that one's late packets, till the count was past
+    // the old tick: it never played the hold and stood for good. DC_NETPLAY_MUTATE=hold_done_kept (twin): kept, as before.
     g_held = LinkHeld{};
-    g_held.done_from = done;
+    if (NetplayMutated("hold_done_kept")) {
+        g_held.done_from = done;
+    }
 }
 
 // The host: whether player's pad at tick is the hold's (at rest), not its own.

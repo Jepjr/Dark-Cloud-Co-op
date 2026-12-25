@@ -54,6 +54,16 @@ namespace netplay_internal {
 std::uint8_t MembersNow() {
     return g_members.now;
 }
+// coop-leaverrest (the wide soak's room seeds, OUT OF SYNC at 120 a minute after a player had gone into a house and met the others again): a split's
+// leaver plays its last tick in the set at rest on the copies that stay (Link::leaver_rest), and that tick's number was never taken back. The next
+// link counts from 0 again: as it came by the number, the copies that had stayed played that player's tick at rest, its stick, buttons and
+// command lost, while its own copy played them. DC_NETPLAY_MUTATE=leaver_rest_kept (twin): kept, as before.
+void LeaverRestForget() {
+    if (!NetplayMutated("leaver_rest_kept")) {
+        std::fill(std::begin(g_link.leaver_rest), std::end(g_link.leaver_rest), 0);
+    }
+}
+
 std::int64_t MembersSince() {
     return g_members.since;
 }
@@ -171,6 +181,7 @@ void MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t 
 void MembersRecorded(const CatchRef &cx, const std::int32_t value[5]) {
     COOP_LOCAL_FN(own) static std::vector<MembersEntry> start;
     COOP_LOCAL_FN(own) static std::int64_t              start_for = -2; // (the state set's tick the run is for: a new join's starts anew)
+    COOP_LOCAL_FN(own) static std::uint32_t             start_link = 0; // (coop-leaverrest: and the link: another one's join can come at the same tick)
     // ([1]: the set, its how in bits 8-15, R1 11-27)
     const MembersEntry entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F), (std::uint8_t) ((value[1] >> 8) & 0xFF)};
 
@@ -185,8 +196,9 @@ void MembersRecorded(const CatchRef &cx, const std::int32_t value[5]) {
         return;
     }
     if (value[3] == 1) {
-        if (start_for != (std::int64_t) cx.s.in_tick) {
+        if (start_for != (std::int64_t) cx.s.in_tick || start_link != g_link.session) {
             start.clear();
+            start_link = g_link.session;
             start_for = (std::int64_t) cx.s.in_tick;
         }
         start.push_back(entry);
@@ -284,6 +296,10 @@ std::vector<NetCommand> g_member_commands; // kCmdMembers this copy (the lockste
 COOP_LOCAL(g_member_commands, "the link's machinery: the host's membership commands not yet sent");
 } // namespace
 
+// (coop-leaverrest: a link's start: a change the last link's end left waiting for a frame is of that lockstep, not of this one)
+void MembersCommandsForget() {
+    g_member_commands.clear();
+}
 void MembersCommandQueue(const NetCommand &command) {
     g_member_commands.push_back(command);
 }

@@ -1726,6 +1726,7 @@ bool CatchJoinTick(PeerIx px) {
         // DC_NETPLAY_MUTATE=taken_commands_dropped (twin): left on those frames, as before.
         CommandsRejoin();
         g_link.tick = 0;
+        LeaverRestForget();
         LinkPadsRest(false);
         std::fprintf(stderr, "catchup: replay from tick 0 in map %d%s\n", (int) MapNo, CheckpointFloor(RootCatch().so.checkpoint) >= 0 ? " (the floor's start)" : "");
         if (RootCatch().s.expected) { // coop-firsttick: landed after a load, the set to come (ApplyPrepareOnce)

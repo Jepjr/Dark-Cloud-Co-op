@@ -1170,6 +1170,7 @@ extern Link g_link;
 // A join or a drop is the source's command kCmdMembers (steps 2-3); a split the step's own; a host-less member gone the host's stamped word
 // (HostlessOutHeard: out past the last frame of it the host relayed).
 std::uint8_t MembersNow();        // the set in force
+void LeaverRestForget(); // coop-leaverrest: this copy's link tick starts to count anew or goes over to another group's: no rest tick of the old count holds
 std::int64_t MembersSince();      // ... the tick it holds from
 std::uint8_t MembersNext();       // the first change due (MembersNextFrom() >= 0)
 std::int64_t MembersNextFrom();   // ... its tick, -1 none due
@@ -1223,6 +1224,7 @@ bool MembersOutQueued(coop::PlayerNum player);                // R1: a kCmdMembe
 // kCmdMembers (step 2): the lockstep source's queue of them (taken before its player's own commands, one a frame), the command for a
 // player's join (in from the next tick, its own pads that many ticks on), and its application on every copy.
 void       MembersCommandQueue(const NetCommand &command);
+void       MembersCommandsForget(); // a link's start: none waits
 bool       MembersCommandQueued();
 bool       MembersCommandTake(NetCommand &command);
 NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay = 0, int pick = -1);
