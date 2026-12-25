@@ -722,7 +722,7 @@ bool ArrivalScenePackLoaded() {
 // on both screens (his walker too, on her record of it), and hidden as far away on his. The walker's entrance runs only linked
 // (both copies), so the handover's due is her scene there.
 bool EntranceWalkByPartner() {
-    const bool handed_scene = (g_scene_handover.due != 0 && mode == GAME_MODE_DUNGEON);
+    const bool handed_scene = (g_scene_handover.due.has() && mode == GAME_MODE_DUNGEON);
 
     return g_arrival_walk.player == coop::kHost && g_arrival_walk.entrance && handed_scene;
 }
@@ -748,7 +748,7 @@ void ArrivalWalkPlayerOne() {
     CharaMain.SetPosition(place);
     BtActStatus.motion_no = WalkMotion(&CharaMain, s.motion, SampleMoves(WalkAt()));
     WalkTrace(coop::kHost, place, SampleYaw(s), BtActStatus.motion_no);
-    if (CoopWorldsSceneOwner() != 2) { // (the game's player his: under entrance_his_as_player it is hers, her walk-in's motion her own)
+    if (CoopWorldsSceneOwner().none()) { // (the game's player his: under entrance_his_as_player it is hers, her walk-in's motion her own)
         WalkMotionHeld(&CharaMain, BtActStatus.motion_no);
     }
 }
@@ -1216,7 +1216,7 @@ bool ArrivalWalkView(float *eye, float *ref) {
 // coop-entrance2: the character the floor's lead is drawn as (the game's player: his, or hers while her walk-in is hers or her copy
 // stands her member in for his), and a walker's (its own entrance in the window).
 int EntranceLeadChara() {
-    if (CoopWorldsSceneOwner() == 2) {
+    if (CoopWorldsSceneOwner().has()) {
         return g_scene_handover.her;
     }
     if (const int stand_in = CoopWorldsEntryStandIn(); stand_in >= 0) {

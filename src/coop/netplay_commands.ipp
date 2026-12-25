@@ -267,7 +267,10 @@ void Route(PeerIx px, bool presses_done) {
     // (coop-stage4 4e part 2: so too her own talk or event carried through her merge, till its swap)
     // (a Toan story scene another player plays for the game's player: below, for any player)
     // (coop-onepath S3: the scene's or the carried event's player, CoopTownSwapDeferredPlayer: a joiner 2-6; it was player 2's pad whoever's)
-    const int owner = CoopWorldsSceneOwner() >= 2 ? CoopWorldsSceneOwner() : CoopTownSwapDeferred() ? coop::CoopTownSwapDeferredPlayer() : 0;
+    // (coop-lessonowner: the scene's owner by its number; out of the lockstep, catching up or gone, its pad is nobody's: player 1's turns the pages)
+    const coop::MaybePlayer scene = CoopWorldsSceneOwner();
+    const int owner = scene.joiner() ? (NetplayJoinerPlays(scene) || CoopWorldsMutated("scene_owner_two") ? scene.get().slot() + 1 : 0)
+                      : CoopTownSwapDeferred() ? coop::CoopTownSwapDeferredPlayer() : 0;
     if (owner >= 2 && owner <= coop::kMaxPlayers) {
         g_link.routed[0] = g_link.synced[owner - 1];
         g_game_pad_player = owner; // coop-scriptmenus

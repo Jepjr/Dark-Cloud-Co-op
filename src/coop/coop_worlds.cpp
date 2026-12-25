@@ -22927,10 +22927,17 @@ static void GroupResidentTick() {
 // while her member is the game's player (Load, its place beside the player, its new-floor reset, its arrival camera) through the
 // merge's ticks, where the other copy, taking her state set, held it. (Her merge's state-in flag alone, coop-b9arrive's, clears at the
 // lockstep: J and J+1 still stepped.) DC_WORLDS_MUTATE=scene_owner_merging_apart (twin): apart until the worlds merge, as before.
-int CoopWorldsSceneOwner() {
+// coop-lessonowner (soak seeds lesson-35, lesson-61: ROLES FAIL as player 3 was taken out to catch up inside its own B1 lesson): the owner is the
+// player whose scene it is, by number, in the hand-over every copy has. It said 2 for any joiner: the game's pad in player 3's lesson was player
+// 2's, who was not there, so nobody's Cross turned its pages; and the game's player was "the joiner beside player 1", who became player 2 while
+// player 3 caught up. DC_WORLDS_MUTATE=scene_owner_two (twin): 2, and the joiner beside, as before.
+coop::MaybePlayer CoopWorldsSceneOwner() {
     const bool apart = g_state.apart && (!NetplayLinkUp() || Mutated("scene_owner_merging_apart"));
 
-    return coop::g_scene_handover.due != 0 && On() && !apart && mode == GAME_MODE_DUNGEON ? 2 : 0;
+    if (coop::g_scene_handover.due.none() || !On() || apart || mode != GAME_MODE_DUNGEON) {
+        return coop::MaybePlayer{};
+    }
+    return Mutated("scene_owner_two") ? coop::MaybePlayer{*coop::Joiners().begin()} : coop::g_scene_handover.due;
 }
 
 // At her scene's end (a tick of play, the event over), on both copies alike: the change her floor merge held. Split apart in
@@ -22938,7 +22945,7 @@ int CoopWorldsSceneOwner() {
 static void SceneHandoverTick() {
     auto &h = coop::g_scene_handover;
 
-    if (h.due == 0) {
+    if (h.due.none()) {
         return;
     }
     // coop-b9arrive (Jep's rc1 B9: she walked into the cave's B9 first, he within her walk-in; her walk-in ended while the merge's
@@ -22949,7 +22956,7 @@ static void SceneHandoverTick() {
     const bool split = ApartFromHost() && !g_merge_state_in;
 
     if (!On() || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || CharaFrame == nullptr || split) {
-        h.due = 0;
+        h.due = coop::MaybePlayer{};
         coop::TransitionHandOver(coop::HandWhy::SceneOver, "SceneHandoverTick (dropped)");
         std::fprintf(stderr, "worlds: her scene's handover dropped (%s)\n", mode != GAME_MODE_DUNGEON ? "off the floor" : "apart: her floor alone");
         return;
@@ -22970,7 +22977,9 @@ static void SceneHandoverTick() {
 
         coop::CurBody().visible = false;
     }
-    h.due = 0;
+    const coop::MaybePlayer owner = h.due; // (coop-lessonowner)
+
+    h.due = coop::MaybePlayer{};
     coop::TransitionHandOver(coop::HandWhy::Scene, "SceneHandoverTick");
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: her scene no longer hers)
     // (where the scene left her: his place beside her when it is hers now)
@@ -22988,7 +22997,9 @@ static void SceneHandoverTick() {
         toan[2] = spot[2];
     }
     {
-        coop::BodyScope pair(!Mutated("floor_partner_slot_two") ? coop::PairBodySlot() : coop::CurSlot()); // (coop-stayer36c: as the floor merge's)
+        // (coop-stayer36c: as the floor merge's; coop-lessonowner: the owner's own body on every copy, a third player's too, whose pair slot is its own)
+        const int       slot = owner.joiner() && !Mutated("scene_owner_two") ? owner.get().slot() : coop::PairBodySlot();
+        coop::BodyScope pair(!Mutated("floor_partner_slot_two") ? slot : coop::CurSlot());
 
         FloorRolesSwap(h.her, h.member, at, rotation[1], toan, h.yaw, false, "her scene's end", "");
     }
@@ -23054,7 +23065,7 @@ bool CoopWorldsFloorBecomePartner() {
     if (in_scene) {
         auto &h = coop::g_scene_handover;
 
-        h.due = 1;
+        h.due = coop::OwnPlayer(); // (coop-lessonowner: this copy's own player, a joiner: the state set takes it to every copy)
         coop::TransitionHandOver(coop::HandWhy::SceneDue, "CoopWorldsFloorBecomePartner (her scene)");
         h.her = her;
         h.member = member;
@@ -23316,7 +23327,7 @@ bool CoopWorldsHideDungeonPlayer() {
 
     // coop-sceneowner: her floor's opening scene, joined, plays on with her copy's player, on both copies: the hidden Toan with
     // her member drawn in his place, as her copy drew it before the merge.
-    if (CoopWorldsSceneOwner() == 2 && UserStatus != nullptr) {
+    if (CoopWorldsSceneOwner().has() && UserStatus != nullptr) {
         const int  her = coop::g_scene_handover.her;
         const bool hide = UserStatus->cur_chara != her;
 
@@ -23818,9 +23829,9 @@ void CoopWorldsSimTick() {
             return;
         }
     }
-    if (coop::g_scene_handover.due != 0) {
+    if (coop::g_scene_handover.due.has()) {
         SceneHandoverTick(); // coop-sceneowner: her scene over, the change her floor merge held
-        if (coop::g_scene_handover.due == 0 && !CoopPlainPlay()) {
+        if (coop::g_scene_handover.due.none() && !CoopPlainPlay()) {
             return; // the change runs first
         }
     }

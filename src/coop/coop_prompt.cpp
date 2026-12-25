@@ -768,7 +768,7 @@ int MemberBodyExpected(const char **scope) {
     }
     if (CoopWorldsRolesSwapping()) {
         *scope = "role swap";
-    } else if (g_scene_handover.due != 0) {
+    } else if (g_scene_handover.due.has()) {
         *scope = "scene hand-over";
     } else if (g_member_restore_due || MemberRestorePending()) {
         *scope = "restore due";

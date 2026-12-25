@@ -46,8 +46,9 @@ int RolesResidentPlayer() {
     // walker_partner_slot: as before (his copy player 1).
     // (coop-onepath S2: hers is the joiner beside him, BesidePlayer, whatever its number: it said player 2, so at --seat 3 player 3's body,
     // the game's player in her scene, was stepped as a body on its own record: test_descent's walk-in rows OUT OF SYNC at --seat 3)
-    if (CoopWorldsSceneOwner() == 2 && !Mutated("walker_partner_slot")) {
-        return coop::BesidePlayer().slot() + 1;
+    // (coop-lessonowner: by the scene's own word, in or out of the lockstep: the joiner beside him was another while its owner caught up)
+    if (const coop::MaybePlayer scene = CoopWorldsSceneOwner(); scene.has() && !Mutated("walker_partner_slot")) {
+        return (CoopWorldsMutated("scene_owner_two") ? coop::BesidePlayer() : scene.get()).slot() + 1;
     }
     // (GamePlayer: 0 the roles of player 1's group; the leader of a group without him, or a joiner's own player apart, on a floor; -1 off a floor)
     const int game = GamePlayer();

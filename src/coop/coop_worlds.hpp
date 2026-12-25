@@ -754,11 +754,11 @@ int CoopWorldsEntryStandIn();
 int CoopWorldsStandInAhead(); // (v0.3 playtest 2 7b: the member the Toan rule stands in for the game's player, before any draw asks; -1 none)
 const char *CoopWorldsHideWhy(); // coop-notoan (DC_COOP_TEST_DRAWN_MEMBERS): why this frame's game's player is hidden or shown
 // coop-sceneowner: her floor merge in her own floor's opening scene holds its change of players until the scene's end
-// (coop_worlds.cpp, CoopWorldsFloorBecomePartner); in the state set. CoopWorldsSceneOwner: 2 while it holds (linked, on
-// the floor): the game's pad is hers (NetplayRoute), else 0.
+// (coop_worlds.cpp, CoopWorldsFloorBecomePartner); in the state set. CoopWorldsSceneOwner: that player while it holds (linked, on
+// the floor): the game's pad is hers (NetplayRoute), else nobody.
 namespace coop {
 struct SceneHandover {
-    int   due;    // 1 while her scene plays on
+    MaybePlayer due; // whose scene it is (a joiner) while it plays on, else nobody (int-sized: the state set as before)
     int   her;    // her member: the partner at its end
     int   member; // player 1's: the game's player at its end
     float toan[3];
@@ -767,7 +767,7 @@ struct SceneHandover {
 };
 extern SceneHandover g_scene_handover;
 } // namespace coop
-int CoopWorldsSceneOwner();
+coop::MaybePlayer CoopWorldsSceneOwner(); // whose joined opening scene of a floor plays here (a joiner), or nobody
 // swapduel: a story event that needs Toan (an event battle of the floor's story: the cave's floor-8 duel) started with another
 // member as the game's player: the player who plays Toan is the game's player for it (in the state set). CoopWorldsStoryOwner:
 // that player's number while it plays (the game's pad is theirs: NetplayRoute), else 0.

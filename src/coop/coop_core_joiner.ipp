@@ -1462,7 +1462,7 @@ void CoopStep(bool playing) {
     // too (PickPartner: the party's next, hers): two of her, nothing of his. He is not on the floor until her scene's end (the
     // handover places him): no partner through it.
     // (coop-entrwin: but for his own entrance as a walker of her walk-in, which the partner draws as his member: EntranceWalkByPartner)
-    const bool her_scene = CoopWorldsSceneOwner() == 2 && !EntranceWalkByPartner();
+    const bool her_scene = CoopWorldsSceneOwner().has() && !EntranceWalkByPartner();
 
     ZoneTestFloorStep(); // coop-forcefloor: the test floor's force, at its start script, apart too
     WheelInCatchupForTest(); // coop-fishjoin2 (a test's; apart too)

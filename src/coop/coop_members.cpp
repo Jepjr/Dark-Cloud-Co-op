@@ -252,7 +252,7 @@ static bool HerOwnRoles() {
     if (CoopWorldsStayDeferred() && !Mutated("resident_body_read")) {
         return false;
     }
-    return !CoopWorldsMergeStateInHere() || g_scene_handover.due != 0 || Mutated("merge_roles_apart");
+    return !CoopWorldsMergeStateInHere() || g_scene_handover.due.has() || Mutated("merge_roles_apart");
 }
 
 int GamePlayer() {
@@ -470,7 +470,7 @@ void MembersSelfTest() {
     // Player 2's pick is her member: together (apart, her copy's player is the game's own and its pick waits for the merge) and
     // outside a role swap (the partner body is then another's for the scene). coop-menuresident: nor while player 2 is the game's
     // player of a group without player 1 (R3 S9b): her slot then holds the member that was the game's player, hidden, as apart.
-    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() - 1 == pair.slot() && !Mutated("menu_view_player_one"));
+    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due.has() || (ResidentPlayer() - 1 == pair.slot() && !Mutated("menu_view_player_one"));
     // pt4-twoosmond (same rules): every seated player 2-6's pick is their member, not the pair partner's alone (a trade wrote player 2's
     // member without her pick in the host-less group, and the next state set gave her the traded member back). The game's player of a
     // group without player 1 (its slot the hidden member, as above) is left out.
