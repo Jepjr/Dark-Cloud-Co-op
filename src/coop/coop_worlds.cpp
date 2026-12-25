@@ -209,7 +209,8 @@ enum What : std::int32_t {
     kWhatNotice = 19, // coop-notices: the sender's player found an item others hear of: a the item, b 1 every player (0 the find's floor
                       // alone), c dungeon, d floor (c -1 off a floor). A notice only, as kWhatDoorCall
     kWhatRevive = 23, // coop-downrevive: a Revival Powder from a player apart for a downed player (revive from anywhere): a the downed player,
-                      // b the reviver. State: the downed player's world gets it up (DeathMenuReviveFromApart)
+                      // b the reviver, d (coop-staleperson) the powder's gift number should it go back. State: the downed player's world gets it up
+                      // (DeathMenuReviveFromApart)
     kWhatHelp = 22, // coop-downrevive: a downed player's Request help: a its player + its call's count << 4 + its member << 12, b 1 every
                     // player hears (game.coop_revive_anywhere; 0 its floor alone), c dungeon, d floor. A notice only, as kWhatNotice
     kWhatMember = 24, // G11b: a player's member changed in the sender's world while a player is apart from it: a the player (1-6), b its member
@@ -225,6 +226,8 @@ COOP_BITS_APART("kWhatGive's a", kGiveWho, kGiveBack);
 // coop-newcopy: and its d: the sender, and the gift's own number (random, the same in every word that carries this gift on: ItemsGift).
 enum : std::int32_t { kGiveFrom = 7, kGiveNumber = 0x7FFFFFF8 };
 constexpr int kGiveNumberShift = 3;
+// (coop-staleperson: a gift's number is odd (CoopWorldsGiveSend), a powder's, which its revive carries, even and never 0: no powder has a gift's)
+constexpr std::int32_t kGiveOdd = 1 << kGiveNumberShift, kGiveEven = 2 << kGiveNumberShift;
 COOP_BITS_APART("kWhatGive's d", kGiveFrom, kGiveNumber);
 
 // coop-forcefloor: kWhatCall's b for a fenced floor's call: kForceCallBase + the caller's member (0 a story call, 1 a withdrawal);
@@ -6917,7 +6920,7 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
     } else if (delta[0] == kWhatNotice) {
         std::snprintf(line, sizeof line, "applied: item %d found (a notice only)", delta[1]);
     } else if (delta[0] == kWhatRevive) {
-        coop::DeathMenuReviveFromApart(delta[1], delta[2]);
+        coop::DeathMenuReviveFromApart(delta[1], delta[2], (std::uint32_t) delta[4] >> kGiveNumberShift);
         std::snprintf(line, sizeof line, "applied: player %d's Revival Powder for player %d", delta[2], delta[1]);
     } else if (delta[0] == kWhatGive) {
         std::snprintf(line, sizeof line, "applied: player %d's item %d for player %d: %s", delta[4] & kGiveFrom, delta[2], delta[1] & kGiveWho,
@@ -8171,6 +8174,26 @@ COOP_LOCAL(g_star_now, "the zones' link: each player's characters as its copy la
 bool   g_star_now_set[coop::kMaxPlayers] = {};
 COOP_LOCAL(g_star_now_set, "the zones' link: whether g_star_now holds a player's");
 
+long long g_now_at[coop::kMaxPlayers] = {}; // role: by_number
+COOP_LOCAL(g_now_at, "the zones' link: when each player's characters were last heard (wall clock)");
+long long g_pair_now_at = 0;
+COOP_LOCAL(g_pair_now_at, "the zones' link: when the pair's word of its characters was last heard (wall clock)");
+
+long long NowClock() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// coop-staleperson: whether that player's own copy has said since then (ms of the steady clock) that the member they play has life, by the newer of the
+// two words this copy can hold of theirs. False: not heard, or down.
+bool HeardUp(coop::PlayerNum player, int member, long long since) {
+    const int       s = player.slot();
+    const long long star_at = g_star_now_set[s] ? g_now_at[s] : 0;
+    const long long pair_at = g_stats.peer_set && g_stats.peer_from == s + 1 ? g_pair_now_at : 0;
+    const NowMsg   &now = pair_at > star_at ? g_stats.peer : g_star_now[s];
+
+    return member >= 0 && member < 6 && std::max(pair_at, star_at) > since && now.chara == member && now.now[member].hp > 0;
+}
+
 bool StarTake(int player, const NowMsg &msg) {
     // (coop-six wave 4, the host-less group H3: its leader keeps the host's word, as the host keeps a player apart's)
     const bool hostless = player == 1 && slotsync::HostlessSlotHost();
@@ -8184,6 +8207,7 @@ bool StarTake(int player, const NowMsg &msg) {
     if (!g_star_now_set[player - 1] || msg.seq > g_star_now[player - 1].seq) {
         g_star_now[player - 1] = msg;
         g_star_now_set[player - 1] = true;
+        g_now_at[player - 1] = NowClock();
     }
     return true;
 }
@@ -8257,6 +8281,7 @@ bool Receive(PeerIx px, const void *data, int size) {
         g_stats.peer = msg;
         g_stats.peer_set = true;
         g_stats.peer_from = Sender(px);
+        g_pair_now_at = NowClock();
     }
     return true;
 }
@@ -16172,20 +16197,26 @@ void CoopWorldsHelpCall(int caller, int member, int count, bool anywhere) {
     QueueProgress(kWhatHelp, (caller & 15) | ((count & 255) << 4) | ((member & 15) << 12), anywhere ? 1 : 0, selectMapNo, (int) UserStatus->cur_floor);
 }
 
+// coop-staleperson: whether a word this copy queues now goes to a world apart: apart itself, or the one of its group that tells the others.
+bool CoopWorldsReviveCanGo() {
+    return On() && MyRole() != LinkRole::None && !CatchupUnderWay() && (g_state.apart || StarTargets(kWhatRevive, 0) != 0);
+}
+
 // coop-downrevive: a Revival Powder for a downed player apart (revive from anywhere), to its world (kWhatRevive, state: applied there).
 void CoopWorldsReviveSend(int downed, int reviver) {
     if (!On() || MyRole() == LinkRole::None || CatchupUnderWay()) {
         return;
     }
-    QueueProgress(kWhatRevive, downed, reviver, 0, 0);
+    // (numbered here, once, by its user's copy: every copy that hears the revive has the same number, and one that comes back twice is put once, ItemsGift)
+    QueueProgress(kWhatRevive, downed, reviver, 0, (std::int32_t) (std::random_device{}() << kGiveNumberShift & (std::uint32_t) kGiveNumber & ~(std::uint32_t) kGiveOdd) | kGiveEven);
 }
 
 // pt4-sendlist: an item for a player in another world (kWhatGive, state: put by its world).
-bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back) {
+bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back, std::uint32_t gift) {
     if (!On() || MyRole() == LinkRole::None || CatchupUnderWay()) {
         return false;
     }
-    const std::int32_t number = (std::int32_t) (std::random_device{}() << kGiveNumberShift & (std::uint32_t) kGiveNumber) | 1 << kGiveNumberShift;
+    const std::int32_t number = gift != 0 ? (std::int32_t) (gift << kGiveNumberShift) : (std::int32_t) (std::random_device{}() << kGiveNumberShift & (std::uint32_t) kGiveNumber) | kGiveOdd;
 
     QueueProgress(kWhatGive, receiver | (back ? kGiveBack : 0), item, uses, sender | number);
     return true;
@@ -24079,6 +24110,19 @@ void CoopWorldsBagsSaveBack() {
 // in place: a lend, a link coming up while apart, a save's end. A transition's bags step, ApartBags and TakeBags, runs the same rule once.)
 void CoopWorldsBagsFollow() {
     FollowApart();
+}
+
+// coop-staleperson: whether a player apart who called for help is known to be up again, by what their copy and player 1's say twice a second anyway: in a
+// town (nobody is down there), or the life of the member they play. Heard after the call. False: not known.
+// DC_WORLDS_MUTATE=call_outlives_down (twin): never known, as before.
+bool CoopWorldsHeardUp(coop::PlayerNum player, int member, long long since) {
+    if (Mutated("call_outlives_down")) {
+        return false;
+    }
+    const auto town = [since](const Heard &h) {
+        return h.set && h.zone.mode == GAME_MODE_EDIT && std::chrono::duration_cast<std::chrono::milliseconds>(h.at.time_since_epoch()).count() > since;
+    };
+    return town(g_heard[player.slot()]) || town(g_where_seen[player.slot()]) || statsync::HeardUp(player, member, since);
 }
 
 bool CoopWorldsOthersOnFloor(int map, int floor) {

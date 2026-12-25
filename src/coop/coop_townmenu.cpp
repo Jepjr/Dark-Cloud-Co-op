@@ -1029,6 +1029,11 @@ static void TestTownMenuUse(int owner) {
     if (result > 0 && result < 4) {
         UserStatus->item_pack.item[slot] = -1;
         UserStatus->item_pack.item_vol[slot] = 0;
+        // DC_COOP_TEST_MENU_USE_THEN=ITEM: another item takes its place at once (a bag full again before what was used can come back)
+        if (static const int then = TestEnvInt("DC_COOP_TEST_MENU_USE_THEN", 0); then > 0) {
+            UserStatus->item_pack.item[slot] = (s16) then;
+            UserStatus->item_pack.item_vol[slot] = (s16) ItemDataToHaveCopy(then);
+        }
     }
     std::fprintf(stderr, "coop-localmenu: test: player %d's menu uses item %d (bag slot %d) on member %d: result %d, life %d -> %d (its town menu)\n", owner,
                 item, slot, member, result, before, (int) UserStatus->hp[member]);

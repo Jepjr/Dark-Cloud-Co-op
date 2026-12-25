@@ -249,6 +249,8 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
 // pt4-sendlist: an item sent to receiver from a player in another world (coop_worlds' kWhatGive), on every copy of the world it came to: put
 // in receiver's bag when receiver plays in this world (full: back to the sender, the same way), else left to its own world. Says what it did.
 bool InventoryTestGive(int receiver, int item, bool send, bool linked); // (DC_WORLDS_TEST_GIVE: into this copy's own player's bag, then sent as its bag screen does)
+// coop-staleperson: reviver's Revival Powder came from another world for downed, who is not down: back to reviver, said by the world downed plays in.
+void InventoryPowderBack(int downed, int reviver, std::uint32_t gift); // (gift: the number it came with)
 const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, bool back, std::uint32_t gift); // (gift: its number, ItemsGift)
 
 // The bag screen's help box (ItemMenuMainKey picks the text, ItemMenuModeDraw draws the box): on the Items page,

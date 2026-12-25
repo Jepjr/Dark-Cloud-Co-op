@@ -67,6 +67,7 @@
 #include "coop/coop.hpp"
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_deathmenu.hpp" // coop-staleperson: DeathMenuPowderCameBack
 #include "coop/coop_members.hpp" // coop-memberowner: SetPick
 #include "coop/coop_menu.hpp" // coop-itemsend: MenuP2BagInPack
 #include "coop/coop_fullmenu.hpp" // coop-bagsendlocal: FullMenuRunsLocalFor
@@ -1438,7 +1439,36 @@ const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, boo
     std::printf("coop-inv: player %d's item %d (uses %d) from another world for player %d on this copy: %s; P%d holds %d\n", sender, item, uses, receiver,
                 how, receiver, to != nullptr ? Held(*to, item) : -1);
     std::fflush(stdout);
+    if (back && item == ITEM_REVIVAL_POWDER && OwnPlayer().or_host().slot() + 1 == receiver && put == Gift::Put) {
+        DeathMenuPowderCameBack(sender); // coop-staleperson
+    }
     return how;
+}
+
+// coop-staleperson: a powder is spent only on somebody who is down as it reaches them. The one who uses it goes by a call for help heard up to a minute
+// ago (coop_deathmenu's RevivePowderReach); the caller may be up again, or gone and another person in the seat, with the same member. Only the world
+// that player plays in knows, so it sends the powder back, as a full bag sends a gift back. DC_COOP_MUTATE=powder_spent_on_the_up (twin): lost, as before.
+void InventoryPowderBack(int downed, int reviver, std::uint32_t gift) {
+    if (downed < 1 || downed > kMaxPlayers || reviver < 1 || reviver > kMaxPlayers || Elsewhere(downed) || Mutated("powder_spent_on_the_up")) {
+        return;
+    }
+    const int uses = ItemDataToHaveCopy(ITEM_REVIVAL_POWDER);
+
+    // (in this world by the set that steps this tick, NetplayCopySteps, never by this copy's own player: player 1 replaying a group he comes back to has
+    // himself alone in his own set, and would send back what the group puts in the bag)
+    bool here = !NetplayLinkUp() && !Elsewhere(reviver);
+
+    for (const PlayerNum p : Players()) {
+        here = here || (NetplayLinkUp() && p.slot() + 1 == reviver && NetplayCopySteps(p));
+    }
+    if (here) { // (come here since: every copy puts it on this tick)
+        InventoryGiveHeard(reviver, ITEM_REVIVAL_POWDER, uses, downed, true, gift);
+        return;
+    }
+    const bool sent = CoopWorldsGiveSend(reviver, ITEM_REVIVAL_POWDER, uses, downed, true, gift);
+
+    std::printf("coop-inv: player %d's Revival Powder for player %d, who is not down: %s (gift %u)\n", reviver, downed, sent ? "sent back" : "lost: their world cannot be reached",
+                gift);
 }
 
 bool BagScreenTargetsOpen() {

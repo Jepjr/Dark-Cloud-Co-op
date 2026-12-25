@@ -34,6 +34,7 @@ constexpr int         kRequestSound = 420;                // Q5 (Jep 11-30): SE_
 constexpr bool        kRequestFlat = true;                // Q5 (Jep 11-30): its table's volume, never by distance
 constexpr const char *kRowRequest = "Request help";       // Q6: the menu's third row (its place in retail's box: still to show Jep)
 constexpr const char *kPartyRowRequest = "Needs Revive";  // Q6 (Jep 11-30): the party row's words
+constexpr const char *kPartyRowUp = "Not Down"; // coop-staleperson: the powder that came back
 constexpr bool        kStandInRefusesWithNoFree = true;   // Q1 (Jep 11-30): retail's Stand-in kept, refused when no member is free
 constexpr int         kFallTicks = 0x3C;                  // retail's DeadKeyStartWait: the knock-out before the menu
 } // namespace deathrules
@@ -75,7 +76,9 @@ void ApartReviveViewCheck(int owner);
 void ApartReviveViewEnd();
 // A revive from apart (coop_worlds' kWhatRevive), on each copy of the downed player's world: half its life, as retail's powder; the
 // down's own rule (a life above 0 while down) gets it up.
-void DeathMenuReviveFromApart(int downed, int reviver);
+void DeathMenuReviveFromApart(int downed, int reviver, std::uint32_t gift); // (gift: the powder's number if it goes back)
+// coop-staleperson: a powder used on that player from apart is back in its user's bag (they were not down): said on its user's own copy.
+void DeathMenuPowderCameBack(int downed);
 // coop-deathmenub (Jep's B): the menu drawn as retail's own (coop_deathlook.cpp: the member change's mode 1, its ring, window, hand and
 // panels) with the prompt "[Triangle] Request help" under it, never a row; false when its pictures or messages will not load (the
 // option box then, as before). DC_COOP_MUTATE=deathmenu_box (twin): the option box with Request help as a third row, as before.

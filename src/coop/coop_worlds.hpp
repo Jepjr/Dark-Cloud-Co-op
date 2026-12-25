@@ -285,9 +285,11 @@ void CoopWorldsPickupNotice(int item, bool everyone);
 // coop-downrevive: a downed player's Request help to the players apart (its count de-duplicates; anywhere: game.coop_revive_anywhere).
 void CoopWorldsHelpCall(int caller, int member, int count, bool anywhere);
 // coop-downrevive: a Revival Powder from this copy's player for downed player apart (revive from anywhere).
+bool CoopWorldsReviveCanGo(); // coop-staleperson: a revive this copy sends now goes somewhere
+bool CoopWorldsHeardUp(coop::PlayerNum player, int member, long long since); // coop-staleperson: one who called for help is known to be up again
 void CoopWorldsReviveSend(int downed, int reviver);
 // pt4-sendlist: an item from sender for a player in another world (back: returned to its sender, the receiver's bag full).
-bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back); // (false: none can go now)
+bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back, std::uint32_t gift = 0); // (false: none can go now; gift: its number, 0 a new one)
 
 // coop-readyscreen: whether player (1 up) is asked an item scene's question beside the running game now (coop-samevote: the one question
 // beside the game; a gate's went with the gate picker).

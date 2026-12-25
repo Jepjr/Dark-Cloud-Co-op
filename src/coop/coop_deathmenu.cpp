@@ -343,6 +343,7 @@ namespace {
 struct RemoteDown {
     int       member = -1;
     long long called_ms = 0;
+    long long powder_ms = 0; // (coop-staleperson: when this copy's player last used a powder on them)
 };
 RemoteDown g_remote_down[kMaxPlayers] = {};
 COOP_LOCAL(g_remote_down, "this copy's knowledge of players apart who called for help (the Items page's reach, on the menu's own copy)");
@@ -379,7 +380,7 @@ void DeathMenuHelpHeardApart(int caller_no, int member, int count, bool anywhere
     const bool              hears = anywhere || on_floor;
 
     if (caller.has() && anywhere) {
-        g_remote_down[caller.get().slot()] = RemoteDown{member, NowMs()};
+        g_remote_down[caller.get().slot()] = RemoteDown{member, NowMs(), g_remote_down[caller.get().slot()].powder_ms};
     }
 
     if (caller.none() || local == caller) {
@@ -418,9 +419,12 @@ int RevivePowderReach(int chara) {
         return 0;
     }
     const RemoteDown &r = g_remote_down[p.get().slot()];
-    const bool        called = r.member == chara && NowMs() - r.called_ms < 60000;
+    // (coop-staleperson: or till they are heard to be up again)
+    const bool        called = r.member == chara && NowMs() - r.called_ms < 60000 && !CoopWorldsHeardUp(p.get(), chara, r.called_ms);
 
-    return ReviveAnywhere() && called ? 1 : 2;
+    // (coop-staleperson: a copy linked behind another has no way to tell a world apart of its powder: it was spent and nobody heard of it.
+    // DC_COOP_MUTATE=powder_unsent (twin): offered there too, as before)
+    return ReviveAnywhere() && called && (CoopWorldsReviveCanGo() || Mutated("powder_unsent")) ? 1 : 2;
 }
 
 // The view's lives while a local menu steps (this copy alone, put back within the step: never a write of the menu's).
@@ -473,7 +477,7 @@ void ApartReviveViewCheck(int owner) {
         const coop::MaybePlayer p = ApartPlayerOf(chara);
 
         if (reach == 1 && g_apart_view.shown[chara] == 0 && UserStatus->hp[chara] > 0 && p.has()) {
-            g_remote_down[p.get().slot()] = RemoteDown{};
+            g_remote_down[p.get().slot()] = RemoteDown{-1, 0, NowMs()};
             CoopWorldsReviveSend(coop::PlayerToWire(p), owner); // (coop_worlds' int entries: frozen for the transitions item)
             std::fprintf(stderr, "coop-deathmenu: player %d's Revival Powder goes to player %d apart (member %d) at link tick %lld\n", owner, p.n(), chara,
                         (long long) NetplayLinkTick());
@@ -499,11 +503,12 @@ void ApartReviveViewEnd() {
     g_apart_view = ApartView{};
 }
 
-void DeathMenuReviveFromApart(int downed_no, int reviver) {
+void DeathMenuReviveFromApart(int downed_no, int reviver, std::uint32_t gift) {
     const coop::MaybePlayer downed = coop::PlayerFromWire(downed_no);
 
     if (UserStatus == nullptr || !Here(downed) || !PlayerDown(downed)) {
         std::printf("coop-deathmenu: player %d's revive from player %d apart: not down here (nothing to do)\n", downed_no, reviver);
+        InventoryPowderBack(downed_no, reviver, gift); // coop-staleperson
         return;
     }
     if (downed == coop::Resident()) {
@@ -518,6 +523,19 @@ void DeathMenuReviveFromApart(int downed_no, int reviver) {
     }
     std::printf("coop-deathmenu: player %d revived from apart by player %d's Revival Powder at link tick %lld\n", downed.n(), reviver,
                 (long long) NetplayLinkTick());
+}
+
+void DeathMenuPowderCameBack(int downed_no) {
+    for (const coop::PlayerNum p : coop::Players()) {
+        // (not this copy's player's: none used, or so long ago that this one is another player's)
+        if (p.slot() + 1 != downed_no || g_remote_down[p.slot()].powder_ms == 0 || NowMs() - g_remote_down[p.slot()].powder_ms > 30000) {
+            continue;
+        }
+        g_remote_down[p.slot()].powder_ms = 0;
+        const std::string text = NetplayShownName(p) + " is not down: your Revival Powder is back";
+
+        NetplayShowPlayerNotice(p, text.c_str(), deathrules::kPartyRowUp);
+    }
 }
 
 bool DeathMenuOn() {
