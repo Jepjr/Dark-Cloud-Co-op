@@ -1,0 +1,8 @@
+# port/src/game/title/rushmovi.cpp from Chronicle's port/src/game/title/rushmovi.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/game/title/rushmovi.cpp
+base port/src/game/title/rushmovi.cpp
+from 2566e9768917eb8908670eec4e2e5a935ae8d5fa
+to bb7b4c07861a9cb0469bcb7dfc853818b97675d0
+@@ -73,1 +73,1
+- df3982fd61017359
++} __attribute__((aligned(16))); // coop-twocrashes: as op_a.cpp's, whose MoveImageTest reads it so (Chronicle issue 260)
