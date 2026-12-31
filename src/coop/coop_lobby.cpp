@@ -295,7 +295,9 @@ struct State {
         bool          screen_multi = true; // (the card's answer; a new card's first is Split Screen, CardMultiFirst)
         int           hover = 0;
         int           want = -1;
+        std::chrono::steady_clock::time_point handed{}; // its copy started (coop-seatkept: KeepAskedSeats)
     } locals[kSeats];
+    std::chrono::steady_clock::time_point keep_due{}; // (KeepAskedSeats' next)
     bool          on_layout = false;
     std::uint16_t test_down = 0;
     bool          steam_running = false;

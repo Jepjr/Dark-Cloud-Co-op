@@ -66,6 +66,31 @@ void SendLocal(Kind kind, int k) {
     NetSocketSend(&wire, sizeof wire);
 }
 
+void SeatCopyStarts(State::GuestLocal &l) {
+    l.handed = std::chrono::steady_clock::now();
+}
+
+// coop-seatkept: a seat this joining PC asked for has no copy that speaks for it while its card is up and while its copy starts. Asked for once and
+// named, nothing more was said of it, and the host's game gives a seat silent for kSilence to the next joiner: a second controller here that
+// pressed Start later got the first one's seat, both copies started as one player. In the host's running game this copy says the seat is still wanted
+// (kRequest, which there only keeps it: PlayingReceive), each quarter second: with no end while its card is up, then for as long as the host waits for a
+// window of its own PC (3 kSilence). DC_LOBBY_MUTATE=seat_asked_once (twin): said no more once named, as before.
+void KeepAskedSeats() {
+    const auto now = std::chrono::steady_clock::now();
+
+    if (!GuestLocalsOn() || now < g.keep_due || Mutated("seat_asked_once")) {
+        return;
+    }
+    g.keep_due = now + kSendEvery;
+    for (int k = 0; k < kSeats; k++) {
+        const auto &l = g.locals[k];
+
+        if (l.pad >= 0 && l.seat >= 0 && (l.screen_ask || now - l.handed < 3 * kSilence)) {
+            SendLocal(kRequest, k);
+        }
+    }
+}
+
 void StepGuestPad();
 
 // The guest's other controllers (as the host's StepLocalPads): Start asks the host for a seat; its card asks Split Screen or
@@ -187,11 +212,12 @@ void HandOffGuestLocals() {
     }
     int  view = 1;
     bool any = false;
-    for (const auto &l : g.locals) {
+    for (auto &l : g.locals) {
         if (l.pad < 0 || l.seat < 0 || l.screen_ask) {
             continue;
         }
         any = true;
+        SeatCopyStarts(l);
         if (!l.screen_multi && split_on && view < kSplitMaxViews) {
             NetplayLobbyHandOffSplit(l.seat, NetplayActivePad(), l.pad, l.identity, SplitSessionName(), view);
             std::fprintf(stderr, "lobby: seat %d (this joining PC) hands controller %d to its pane (view %d)\n", l.seat + 1, l.pad + 1, view);

@@ -541,6 +541,7 @@ void NetTick() {
         GuestNet();
         return;
     }
+    KeepAskedSeats(); // (a guest in play)
     // A join picked and not yet in a lobby: a Hello each 250 ms (a host already playing ignores it: the join goes in
     // as today, plan 4.5).
     if (NetplayLobbyJoining()) {

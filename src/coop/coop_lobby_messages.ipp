@@ -414,6 +414,17 @@ COOP_LOCAL(g_told_wait, "this copy's lobby screen and its join picks (before the
 void PlayingReceive(const Wire &wire) {
     const auto now = std::chrono::steady_clock::now();
 
+    // coop-seatkept: a joining PC's word that a seat it asked for is still wanted (KeepAskedSeats): that seat is not silent. Nothing else of it is
+    // read: it takes no seat (one its player left, or given to another, stays so) and is no answer to the seat's own card.
+    if (wire.kind == kRequest && wire.asker != 0 && wire.asker != wire.identity) {
+        if (const int kept = SeatOf(wire.identity); kept > 0) {
+            g_remote[kept].heard = now;
+        }
+        return;
+    }
+    // Test hook (DC_LOBBY_TEST_SILENT_MS=N): a seat is given up after N ms of silence here, not kSilence.
+    static const std::chrono::milliseconds silent{TestEnvInt("DC_LOBBY_TEST_SILENT_MS", static_cast<int>(std::chrono::milliseconds(kSilence).count()))};
+
     if (!g.playing) {
         g.playing = true;
         std::fprintf(stderr, "lobby: the host's game answers a joiner's lobby (its own frame, nothing on its screen)\n");
@@ -444,7 +455,7 @@ void PlayingReceive(const Wire &wire) {
     for (int s = 1; s < kSeats; s++) {
         Seat &held = g.seats[s];
 
-        if (held.present && !held.local && !held.awaiting_copy && held.identity != wire.identity && now - g_remote[s].heard > kSilence &&
+        if (held.present && !held.local && !held.awaiting_copy && held.identity != wire.identity && now - g_remote[s].heard > silent &&
             !NetplayKnowsPlayerId(held.identity)) {
             std::fprintf(stderr, "lobby: the host's game: seat %d (%s, silent, never in the game) given up to a new joiner\n", s + 1, SeatName(s).c_str());
             held = Seat{};

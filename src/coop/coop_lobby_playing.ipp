@@ -407,6 +407,7 @@ void StepPlayingGuestSeats() {
         } else if (down & kInputCross) {
             SoundPick();
             l.screen_ask = false;
+            SeatCopyStarts(l);
             PlayingGuestHandOff(k);
         }
     }
