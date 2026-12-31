@@ -3220,6 +3220,8 @@ static void TownApartInPlace(const char *why) {
     float pos[3] = {};
     char  line[200];
 
+    CoopGeoramaLeaveHosts(Self()); // (issue 333: the Georama open here is player 1's)
+
     const bool placed = coop::TownPlacePlayerAtPartner(pos);
 
     std::snprintf(line, sizeof line, "apart in place in town (%s): player %d %s (%.0f %.0f %.0f)", why, Self(),

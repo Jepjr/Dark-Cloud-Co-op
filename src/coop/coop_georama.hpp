@@ -95,6 +95,7 @@ void CoopGeoramaBuildersTick();
 // Select once landed (OwnInput).
 bool CoopGeoramaCarries();
 void CoopGeoramaPark(int player);
+void CoopGeoramaLeaveHosts(int player); // issue 333: a joiner gone apart out of player 1's Georama
 bool CoopGeoramaParkedPress(int player);
 void CoopGeoramaParkForget(); // the session ends on this copy, or player 1 loads a save
 // coop-stage4 r4: her Georama as the stayer goes on through the merge as her own (her copy, as the link starts), carried with the set.

@@ -2694,11 +2694,8 @@ bool CoopGeoramaCarries() {
     return coop::Enabled() && mode == kTownMode && EdInteriorFlag == 0 && TownBuilds();
 }
 
-void CoopGeoramaPark(int player) {
-    if (!CoopGeoramaCarries()) {
-        return;
-    }
-    std::printf("coop-georama: player %d's Georama parks for the merge (town mode %d)\n", player, (int) GameMode);
+// The game's Georama on this copy shut, its town walking again (its parts menu and the pause over it too).
+static void GeoramaShut() {
     if (GameMode == ED_MODE_GEORAMA_MENU_INIT || GameMode == ED_MODE_GEORAMA_MENU) {
         EdExitMenu();
     }
@@ -2713,7 +2710,27 @@ void CoopGeoramaPark(int player) {
     EditMenuStatus.parts = -1;
     GameMode = ED_MODE_WALK;
     EdInitVillagerOnOff(EdVillager, EdVillagerInfo, pEditGround);
+}
+
+void CoopGeoramaPark(int player) {
+    if (!CoopGeoramaCarries()) {
+        return;
+    }
+    std::printf("coop-georama: player %d's Georama parks for the merge (town mode %d)\n", player, (int) GameMode);
+    GeoramaShut();
     g_parked = player;
+}
+
+// Issue 333 (Jep): a joiner's copy gone apart from the lockstep while player 1 built is left in their editor (the town's globals were both
+// copies'; a joiner's own Georama linked is never those). Its player never opened it, so it shuts, with nothing to open again. Left open, they stood
+// in player 1's Georama till they found the way out, and the park at the way back opened their own Georama on them after it.
+// DC_COOP_MUTATE=apart_in_hosts_georama (twin): left open.
+void CoopGeoramaLeaveHosts(int player) {
+    if (!CoopGeoramaCarries() || Mutated("apart_in_hosts_georama")) {
+        return;
+    }
+    std::printf("coop-georama: player %d goes apart out of player 1's Georama (town mode %d)\n", player, (int) GameMode);
+    GeoramaShut();
 }
 
 bool CoopGeoramaParkedPress(int player) {
