@@ -3528,11 +3528,17 @@ COOP_LOCAL(g_swapped_player, "where this copy keeps its bags now (a state set is
 // record of its own bag (its copy's worlds layer names itself player 2: ApplyFanSlot), that player's (g_more)
 int g_bag_player = 2;
 
+// coop-leaderbag (Jep): the leader whose bag is lent for its group (SwapBags), 0: none. That lend is no "own bag apart": "player 2's bag" regions
+// keep naming the player they name while nothing is lent.
+int g_lend_led = 0;
+COOP_LOCAL(g_lend_led, "where this copy keeps its bags now, as g_swapped_player");
+
 // coop-onepath S4: where player's bag lies on this copy: null while the game's status holds it (player 1's, or the swapped-in player's),
 // else the bag record it lies in (player 1's lies in the swapped-in player's own while swapped: the swap's other side).
 coop::P2Bag *BagHolding(int player) {
+    const int own = g_swapped_player != g_lend_led ? g_swapped_player : 0;
     // sixlint: "player 2's bag" is the worlds layer's joiner-side alias here (S7's): the swapped-in player's own apart; while a later player's own record is applied (g_bag_player) that player's
-    const int who = player == 2 ? (g_swapped_player != 0 ? g_swapped_player : g_bag_player) : player;
+    const int who = player == 2 ? (own != 0 ? own : g_bag_player) : player;
 
     return coop::BagRecordNow(who, true);
 }
@@ -3636,6 +3642,7 @@ void SwapBags(int player, bool own) {
     }
     g_lend_want = player;
     g_lend_own = own;
+    g_lend_led = own ? 0 : player;
     if (!g_lend_home) {
         SwapBagsTo(player, own);
         g_lend_said = player;
