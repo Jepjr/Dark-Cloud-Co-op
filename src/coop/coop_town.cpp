@@ -2392,7 +2392,12 @@ void TownOwnPlaceKeptApart() {
 
 bool TownPlacePlayerAtPartner(float *out) {
     TownScopeIf own(TownOwnPlayer()); // (R3 S11 town: this copy's own player: the game's Toan takes its body's place at the split)
-    if (Chara == nullptr || Chara->frame == nullptr || CurTown().loaded < 0) {
+    // Issue 333 (Jep): or its body is put away with its place kept (TownOwnPlaceKeptApart: the catch-up's member change), as when player 1 builds or
+    // has paused and nothing has loaded it again: the game's player takes that place all the same. Refused, this copy played on at Toan's place and
+    // came back standing on him, moved off him on the others' copies alone: out of sync again, and again. DC_COOP_MUTATE=kept_place_unused (twin).
+    const bool kept = CurTown().loaded < 0 && CurTown().place_given && CurTown().map == MapNo && !Mutated("kept_place_unused");
+
+    if (Chara == nullptr || Chara->frame == nullptr || (CurTown().loaded < 0 && !kept)) {
         return false;
     }
 
