@@ -639,6 +639,9 @@ void MenuShopBegin() {
 
     // (R3 lane D, Jep 11-28: the shop's buyer is the menu's driver (g_state.driver), outside any scope: its own pack and purse, by its
     // player (coop-onepath S4: was player 2's bag by number))
+    if (StatusBagPlayer() == g_state.driver) {
+        return; // (coop-leaderbag: the status holds the buyer's own already, as MenuSwapBag leaves it: nothing to swap, or back)
+    }
     P2Bag &mine = BagOf(g_state.driver);
 
     BagExchange(*status, mine, false);

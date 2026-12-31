@@ -2321,9 +2321,6 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
                          EdInteriorFlag != 0 ? "a room" : "the town", CoopTownIndoorMode(), (int) ::GameMode);
         }
         cx.s.take_due = false;
-        // coop-leaderbag (Jep): every bag home while the set is taken, as a link's tick has them: this runs at the frame's start, where a
-        // group leader's bag is lent into the game's pack, and a set taken so had the taker lend it a second time (OUT OF SYNC).
-        const CoopSaveBagsHome bags_home;
         // R2: each block's take (her town place, pause and Georama, a script's menu, the partner body's motion clock: coop_state.hpp)
         g_take_ticks = cx.so.on ? 1 : 0; // (the clock word's take reads the recording of the catch-up this set is for)
         coop::state::BeforeTake(coop::state::TakeFor::Join);
@@ -2349,7 +2346,11 @@ void SnapFrameStart(const CatchRef &cx, PeerIx px) {
         const auto                       hooked = std::chrono::steady_clock::now();
         const std::vector<SnapshotExtra> extras = SnapExtras();
         const auto                       extras_at = std::chrono::steady_clock::now();
-        const bool                       took = SnapshotTakeBytes(cx.s.bytes, why, extras);
+        bool                             took = false;
+
+        // coop-leaderbag (Jep): every bag home for the copy, as a link's tick has them: this runs at the frame's start, where a group leader's bag
+        // is lent into the game's pack, and a set copied so had the taker lend it a second time (OUT OF SYNC).
+        CoopWorldsInOwnBag(1, [&] { took = SnapshotTakeBytes(cx.s.bytes, why, extras); });
         const auto                       took_at = std::chrono::steady_clock::now();
 
         if (took) {

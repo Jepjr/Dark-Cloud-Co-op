@@ -784,7 +784,8 @@ bool ActorSwapIn(int index, const char *why) {
 
     sceVu0CopyVector(g_swap.partner_pos, other.pos);
     sceVu0CopyVector(g_swap.partner_heading, other.heading);
-    g_swap.bags = OwnBags();
+    // coop-leaderbag (Jep): not when the status holds that player's bag already (the swap would bring player 1's in); the way out does as the way in
+    g_swap.bags = OwnBags() && coop::StatusBagPlayer() != ActorNumber(index);
 
     if (g_swap.body != nullptr) {
         sceVu0CopyVector(other.pos, CharaMain.pos);

@@ -105,6 +105,8 @@
 #include "coop/coop_prompt.hpp" // coop-atlaswap: PromptTradeForTest
 #include "coop/coop_player.hpp" // R3 S9c: ResidentPlayer
 #include "coop/coop_worlds.hpp"
+#include "coop/coop_party.hpp"    // CoopPartySave
+#include "save/save_slots.hpp"
 #include "editpartsinfo.hpp" // coop-r265: the Georama board (a test hook)
 #include "memcard.hpp"       // coop-r265: BtEditPartsInfo, MenuAtoraSel
 #include "savedata.hpp"
@@ -1694,28 +1696,50 @@ static void QuickSlot(int item, int count); // (below)
 
 // coop-v050-bagcheck (Jep): DC_COOP_DUNTEST_LEAD=T:ACT:ITEM[,...] (one per tick): at link tick T, on every copy of a group that plays without player 1, its
 // leader (the game's player) finds something: chest = the nearest closed small chest made to hold ITEM, the leader put by it facing it (its
-// own Cross opens it); drop = a drop at its feet: ITEM, "key" (the floor's gate key) or "gold" (50); by = the leader put beside player ITEM's body (its own
-// Cross asks to revive one who is down). quick = (every copy) two of ITEM in quick slot 1 of the
+// own Cross opens it); drop = a drop at its feet: ITEM, "key" (the floor's gate key) or "gold" (50); quick = (every copy) two of ITEM in quick slot 1 of the
 // party status's pack, player 1's while nobody is apart (DC_COOP_TEST_QUICK's clock never starts under DC_COOP_MENUPRESS_FROM_LOCKSTEP=link);
-// dump = (every copy, grouped or not) every bag as this copy holds it (DC_WORLDS_TEST_BAGDUMP's line).
+// dump = (every copy, grouped or not) every bag as this copy holds it (DC_WORLDS_TEST_BAGDUMP's line), late on a copy whose link tick stepped past T.
+// powder = the leader spends a Revive Powder, by the count and the spend a revive's question uses. resave = player 1's copy while apart: it writes
+// the autosave's co-op files and
+// loads them again.
 static void LeaderActs() {
     static const char *const spec = TestEnv("DC_COOP_DUNTEST_LEAD");
     COOP_LOCAL_FN(test) static std::int64_t done = -1;
+    COOP_LOCAL_FN(test) static std::int64_t dumped = -1;
     const std::int64_t       now = NetplayLinkTick();
 
-    if (spec == nullptr || now <= done) {
+    if (spec == nullptr) {
         return;
     }
     for (const char *at = spec; at != nullptr; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
         long long t = 0;
         char      act[8] = {}, what[8] = {};
 
-        if (std::sscanf(at, "%lld:%7[^:]:%7[^,]", &t, act, what) != 3 || t != now) {
+        if (std::sscanf(at, "%lld:%7[^:]:%7[^,]", &t, act, what) != 3) {
+            continue;
+        }
+        if (std::strcmp(act, "dump") == 0) {
+            if (t > dumped && t <= now) {
+                dumped = t;
+                CoopWorldsBagDump("lead");
+            }
+            continue;
+        }
+        if (t != now || now <= done) {
             continue;
         }
         done = now;
-        if (std::strcmp(act, "dump") == 0) {
-            CoopWorldsBagDump("lead");
+        if (std::strcmp(act, "resave") == 0) {
+            if (coop::OwnPlayer().host() && CoopWorldsApart()) {
+                const std::filesystem::path dir = dc::save::SaveSlotDirectory(dc::save::kSaveSlotAutosave);
+                std::error_code             made;
+
+                std::filesystem::create_directories(dir, made);
+                const bool written = CoopInventorySave(dir) && CoopPartySave(dir);
+
+                CoopInventoryLoad(dir);
+                std::fprintf(stderr, "duntest: lead: player 1 saves its co-op files (%d) and loads them again at link tick %lld\n", (int) written, (long long) now);
+            }
             continue;
         }
         if (std::strcmp(act, "quick") == 0) {
@@ -1727,21 +1751,12 @@ static void LeaderActs() {
         }
         const int leader = CoopWorldsGroupResident();
 
-        if (std::strcmp(act, "by") == 0) {
-            const int of = std::clamp(std::atoi(what), 1, (int) kMaxPlayers);
-            float     spot[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        if (std::strcmp(act, "powder") == 0) {
+            const int  carried = RevivePowders(leader);
+            const bool spent = SpendRevivePowder(leader);
 
-            if (of == leader) {
-                continue;
-            }
-            {
-                PlayerBodyScope body(of); // (not the leader, left above: a scope opens)
-
-                sceVu0CopyVector(spot, CurBody().pos);
-            }
-            spot[0] += 15.0f;
-            PutAt(leader, spot);
-            std::fprintf(stderr, "duntest: lead: player %d put beside player %d at link tick %lld\n", leader, of, (long long) now);
+            std::fprintf(stderr, "duntest: lead: player %d carries %d Revive Powder, spends one (%d), then carries %d\n", leader, carried, (int) spent,
+                         RevivePowders(leader));
         } else if (std::strcmp(act, "chest") == 0) {
             const int chosen = NearestChest(false);
 
