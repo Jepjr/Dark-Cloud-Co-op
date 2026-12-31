@@ -4639,6 +4639,14 @@ void Scan(std::chrono::steady_clock::time_point now) {
             if (r <= kStorageAttach && MyRole() != LinkRole::Host && CoopStorageOn()) {
                 continue;
             }
+            // coop-leaderbag (Jep): a group without player 1 plays its leader's bag, so its leader tells player 1, apart, what changes there (a
+            // quick item drunk, gold found): "player 2's bag" regions name the leader's bag for this slot. DC_WORLDS_MUTATE=leader_bag_untold
+            // (twin): not told, as before.
+            struct LedBag {
+                int was = g_bag_player;
+                explicit LedBag(bool led) { g_bag_player = led ? g_lend_led : g_bag_player; }
+                ~LedBag() { g_bag_player = was; }
+            } led_bag(OwnBagRegion(r) && g_lend_led >= 2 && HostlessSlotHost() && !Mutated("leader_bag_untold"));
             // coop-geopair: a town whose Georama records from the other copy are held here (a run not yet whole) changes nothing of its
             // Georama by a record till they land (GeoHoldLand: this copy's live Georama saved first, theirs over it, the rest a record then)
             if ((r == kGeoPart || r == kGeoPlot) && g_sync.geo_hold.count > 0 && g_sync.geo_hold.town == (r == kGeoPart ? i / 130 : i / 24)) {
@@ -4677,7 +4685,10 @@ void Scan(std::chrono::steady_clock::time_point now) {
             Keep(msg, 1); // coop-firstlink
             if (StarHost()) {
                 // coop-six wave 4 (4g): every player apart from the host's group (player 2's bag: player 2 alone)
-                g_sync.owed[msg.id] = (std::uint8_t) (ApartFromMe() & (OwnBagRegion(r) ? 1u << 1 : 0xFFu));
+                // (coop-leaderbag: and a group without player 1's leader's own bag goes to player 1, apart)
+                const bool to_two = OwnBagRegion(r) && !(HostlessSlotHost() && g_lend_led >= 2 && !Mutated("leader_bag_untold"));
+
+                g_sync.owed[msg.id] = (std::uint8_t) (ApartFromMe() & (to_two ? 1u << 1 : 0xFFu));
             }
             std::fprintf(stderr, "worlds: sync: %s %d changed here (from version %u at tick %lld), record %u for player %d\n", kRegionNames[r], i,
                          msg.base, (long long) msg.tick, msg.id, WorldsPeer());
