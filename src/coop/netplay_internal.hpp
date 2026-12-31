@@ -1637,6 +1637,7 @@ bool CustomShopRead(std::string_view data);
 } // namespace dc::quest
 namespace netplay_internal {
 bool SnapshotQuietTick(const CatchRef &cx, PeerIx px, bool menu_ok = false);
+extern bool g_catch_back; // netplay_catchup.cpp: this copy fell out of the lockstep and is on its way back
 bool SnapshotJoinHere();
 
 bool Catchup(const CatchRef &cx);

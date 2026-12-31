@@ -255,6 +255,8 @@ bool AtCheckpointPlace() {
 
     return mode == GAME_MODE_DUNGEON && (g_floor_started || OwnFloorIntro()) && UserStatus != nullptr && UserStatus->cur_floor == floor;
 }
+bool g_catch_back = false; // issue #333: this copy fell out of the lockstep (NetplayCatchUpApart), till its next lockstep: InCheckpointZone
+COOP_LOCAL(g_catch_back, "the link's machinery: this copy is on its way back from a catch-up (its own)");
 } // namespace netplay_internal
 namespace {
 
@@ -271,7 +273,13 @@ bool InCheckpointZone(PeerIx px) {
     // coop-cutscenejoin: and her own arrival on his floor, under way (CoopWorldsPickJoining): his state lands over it.
     // coop-b1lesson: or her floor's start held for his opening scene of it, which she joins (CoopWorldsSceneJoining).
     const bool scene_join = mode == GAME_MODE_DUNGEON && CoopWorldsSceneJoining() == 2;
-    const bool arriving = mode == GAME_MODE_DUNGEON && (CoopWorldsPickJoining() || scene_join || OwnFloorIntro());
+    // issue #333 (Seda's floor, one copy out of sync in the scene): and a floor's scene this copy fell out of the lockstep in, or met while it was out
+    // to catch up. Its own copy of the scene waits for presses, the duel in it for a win, and the group's scene for this player's pad, so "it lands
+    // once it walks" never came on either screen. The group's state set is taken mid-scene: it lands over it, and the scene goes on with the group.
+    // DC_NETPLAY_MUTATE=scene_keeps_catchup (twin): it waits for its own copy of the scene to end, as before.
+    const bool scene_back = g_catch_back && BtEventMode != 0 && BtEventInfo.running_script_no != 100 &&
+                            (gameTask == GAME_TASK_SCRIPT_RUN || gameTask == GAME_TASK_SCRIPT_ITEM_SELECT) && !NetplayMutated("scene_keeps_catchup");
+    const bool arriving = mode == GAME_MODE_DUNGEON && (CoopWorldsPickJoining() || scene_join || OwnFloorIntro() || scene_back);
 
     // coop-houseblack (Jep's 2026-11-04 pack 8, second try: he back in town by Circle at the floor menu, she in town, his
     // copy "in the checkpoint's place, not walking yet" for good): in a town gameTask is the dungeon's leftover, as in
@@ -982,6 +990,7 @@ void EnterLockstep(PeerIx px, std::int64_t join) {
     std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player.n());
     g_link.source = coop::kHost; // coop-localfix2: the catch-up is done; the host's again (both copies alike, on this tick)
     g_link.arriving = false;
+    g_catch_back = false;
     // coop-replayseats: the replay's copy set ends with the replay; the live set from here (it stayed the last recorded one, the joiner's
     // own bit missing: the seats' and the bags' parts parted at the first checksum after J)
 }

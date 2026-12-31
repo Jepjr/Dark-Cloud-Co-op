@@ -841,6 +841,7 @@ bool NetplayCatchUpApartTake() {
 // lockstep), so that session's pieces are taken, as after a catch-up given up (CatchLost). Kept as the session left, every piece of the host's
 // serve was dropped unread (a pair's first run: player 2 apart for good).
 void NetplayCatchUpApart(const char *why) {
+    g_catch_back = true;
     NetplayGoApart(why, 0, true); // (the session forgotten as its link ends: the close's Session step)
 }
 
