@@ -2084,13 +2084,17 @@ bool StarHostReady(bool arrives = false) {
     // every room, and the player waited inside for good. DC_WORLDS_MUTATE=star_back_outdoors_only (twin): outdoors only, as before.
     const bool walks = EdInteriorFlag == 0 || Mutated("star_back_outdoors_only") ? ::GameMode == ED_MODE_WALK : CoopTownIndoorWalks();
     const bool yields = arrives && CoopTownMenuYields();
+    // Issue 333 (Jep): a host who builds takes a player back as they build, as a merge of the pair does (the Georama is the game's globals, in the
+    // state set: SnapshotQuietTick). Read as busy, a copy that fell out of sync while they built played on alone, untold, for as long as they stayed
+    // in the Georama. DC_WORLDS_MUTATE=star_back_waits_build (twin): not ready till they leave it, as before.
+    const bool builds = CoopGeoramaCarries() && !Mutated("star_back_waits_build");
     // coop-six6 (C3, the floor rejoin): on a floor, not while its opening or an entrance or arrival walk plays: a walk is each copy's own
     // memory of the record (not in the state set), so a player taken back in it had none and the copies parted (OUT OF SYNC 33 ticks after
     // its join, player 1's walk-in still playing on the group's copies). Its own entrance it played on its own copy as it arrived; it is
     // taken back as the floor's entrance is over. DC_WORLDS_MUTATE=star_back_in_walk (twin): during them, as before.
     const bool floor_quiet = mode != GAME_MODE_DUNGEON || Mutated("star_back_in_walk") || (coop::ArrivalWalkPlayer().none() && !coop::FloorIntro());
 
-    return !SceneHere() && !BusyHere() && (mode != GAME_MODE_EDIT || walks || yields) && floor_quiet;
+    return !SceneHere() && !BusyHere() && (mode != GAME_MODE_EDIT || walks || yields || builds) && floor_quiet;
 }
 
 // G11b (found by G11's 3-copy rows, 11-30): a member changed in one world while a player is apart from it was never told to that player's
