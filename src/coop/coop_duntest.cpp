@@ -1054,8 +1054,12 @@ void Descend(int floor) {
     static const int then = TestEnvInt("DC_COOP_DUNTEST_THEN", 0);
     bool            &then_done = steps.then_done;
 
-    if (then >= 2 && then_done) {
-        g_test.who = then; // (its user, on a copy that took the step with the state: g_test is each copy's own)
+    // (g_test is each copy's own and the step is the state's: the user follows the state both ways. Jep: a copy that took the state of one that
+    // never saw the group kept P as its user while the other kept DC_COOP_DUNTEST_WHO: each put another body on the gate, OUT OF SYNC)
+    static const int first = std::clamp(TestEnvPlayer("DC_COOP_DUNTEST_WHO", 2), 1, (int) kMaxPlayers);
+
+    if (then >= 2) {
+        g_test.who = then_done ? then : first;
     }
     if (then >= 2 && !then_done && !apart && CoopWorldsGroupResident() == then) {
         then_done = true;
