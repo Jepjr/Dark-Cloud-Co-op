@@ -614,15 +614,18 @@ const CMapParts *UnderPlayer(coop::PlayerNum player) {
 // 2026-10-30).
 bool PutOn(coop::PlayerNum player, int placed_before, const CMapParts *under_before); // (below)
 
-// coop-six5 (N5): every walker but the builder (player 2; players 3-6 in play), each in its own body: the part under each before a builder's
+// coop-six5 (N5): every walker (players 2-6 in play), each in its own body: the part under each before a builder's
 // step, and after it each one a new part went down on pushed out of it, as Toan and player 2 are. DC_COOP_MUTATE=georama_push_seats_off
 // (twin): players 3-6 are left inside, as before.
 int WalkerSlot(coop::PlayerNum player) {
     return coop::BodySlotOf(player);
 }
 
+// The builder's own body too (issue 333): it stands hidden in the town while its player builds, and falls as any body does. A river put down on
+// it left no floor under it: it fell, was put back on that spot and fell again till the Georama closed. DC_COOP_MUTATE=georama_push_builder_off
+// (twin): the builder's own body is left there, as before.
 bool WalkerPushed(coop::PlayerNum player, coop::MaybePlayer builder) {
-    if (player == builder) {
+    if (player == builder && Mutated("georama_push_builder_off")) {
         return false;
     }
     // (coop-onepath S1: every joiner by one rule, NetplayJoinerPlays)
@@ -2390,14 +2393,14 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
 
     // DC_COOP_P2GEORAMA_TEST_PLACE=1: on her Georama's 60th tick the first part of the map's catalogue in stock and
     // picked, as her parts menu hands it back, for the test that places it with her Cross (both copies alike).
-    // =2: again on her 400th tick, for a second part.
+    // =2: again on her 400th tick, for a second part. =100+N: plot N (115: Norune's river).
     static const int test_place = TestEnvInt("DC_COOP_P2GEORAMA_TEST_PLACE", 0);
 
     if ((g_own.ticks == 60 || (test_place == 2 && g_own.ticks == 400)) && g_own.menu == 0 && test_place != 0) {
-        for (int i = 0; i < EditPartsInfo.parts_max && i < 24; i++) {
+        for (int i = test_place >= 100 ? test_place - 100 : 0; i < (test_place >= 100 ? 24 : EditPartsInfo.parts_max) && i < 24; i++) {
             EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
 
-            if (info != nullptr && info->header != nullptr && info->width > 0) {
+            if (info != nullptr && (test_place >= 100 || (info->header != nullptr && info->width > 0))) {
                 info->obtained = 1;
                 info->stock = info->placed + 1;
                 EditMenuStatus.mode = EDIT_MENU_MODE_PLACE;
