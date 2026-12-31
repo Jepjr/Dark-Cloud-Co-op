@@ -10750,6 +10750,10 @@ static bool TownWalkerLoad(int player, int chara) {
     // and stood her off Toan by the seats' search, on his copy alone; at the merge his copy then had no stand, hers placed her by its own (and
     // kept the record). A load before the merge leaves it now. DC_COOP_MUTATE=merge_stand_at_load (twin): spent by that load, as before.
     const bool merge_due = CoopWorldsApart() && !Mutated("merge_stand_at_load");
+    // (issue 333) Nor does a load of a body that stands in this town already: what makes it load again is this copy's own (its texture block found
+    // empty), and TownLoad keeps its place. A merge's stand is left unspent on both copies (TownMergedOutdoors places the body itself), so after
+    // player 2 came out of a house such a load put it back at the house's door on one copy alone: OUT OF SYNC.
+    const bool again = CurTown().loaded >= 0 && CurTown().map == MapNo && CurTown().body != nullptr && CurTown().body->frame != nullptr;
 
     if (!TownLoad(chara)) {
         CurTown().loaded = -1;
@@ -10758,7 +10762,7 @@ static bool TownWalkerLoad(int player, int chara) {
     std::fprintf(stderr, "seats: player %d's town body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
                  PartnerWeaponBlock());
     // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
-    if (coop::SpawnStand seat_stand; !kept && !merge_due && CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
+    if (coop::SpawnStand seat_stand; !kept && !merge_due && !again && CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
         CurTown().indoor = EdInteriorFlag != 0;
         BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
         std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],
