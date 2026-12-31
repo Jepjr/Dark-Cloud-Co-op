@@ -10380,6 +10380,10 @@ static void TalkSpotForTest(int player) {
             continue;
         }
         villager.draw_enabled = true;
+        // (DC_QUEST_TEST_AT_TALK=N:QUEST:STAGE: that villager is Norune's N to the quests, and QUEST at STAGE, on every copy)
+        if (const int npc = CoopWorldsTestQuestAtTalk(); npc >= 0) {
+            villager.villager_id = npc;
+        }
 
         sceVu0FVECTOR him;
         sceVu0FVECTOR rot;

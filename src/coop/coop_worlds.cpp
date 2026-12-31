@@ -15980,6 +15980,27 @@ void CoopWorldsTestQuestAtTake() {
                  TestQuestStage(quest).c_str());
 }
 
+// Test hook (DC_QUEST_TEST_AT_TALK=N:QUEST:STAGE, test_quest_gift.py): as a player is put before a villager (DC_COOP_TEST_SEAT_TALK), QUEST moved to
+// STAGE; answers N, the villager of the quest that one is taken for (-1: no hook).
+int CoopWorldsTestQuestAtTalk() {
+    static const char *const spec = TestEnv("DC_QUEST_TEST_AT_TALK");
+    int                      npc = -1;
+    char                     quest[64] = {}, stage[64] = {};
+
+    if (spec == nullptr || std::sscanf(spec, "%d:%63[^:]:%63s", &npc, quest, stage) != 3) {
+        return -1;
+    }
+    nlohmann::json saved = nlohmann::json::parse((dc::quest::QuestHostSetup(), dc::quest::SaveJson()), nullptr, false);
+
+    if (saved.is_discarded() || !saved.contains("quests")) {
+        return -1;
+    }
+    saved["quests"][quest]["stage"] = stage;
+    dc::quest::LoadJson(saved.dump());
+    std::fprintf(stderr, "worlds: test: quest %s to stage %s as player %d is put before villager %d\n", quest, TestQuestStage(quest).c_str(), Self(), npc);
+    return npc;
+}
+
 static void QuestStageAtMerge() {
     static const char *const spec = TestEnv("DC_QUEST_TEST_STAGE");
     int                      who = 0;

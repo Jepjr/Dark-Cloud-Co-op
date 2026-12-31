@@ -154,6 +154,7 @@ bool CoopWorldsScriptWritesHeld();
 // coop-mayorhouse: link ticks since the last merge, linked and together; else -1.
 std::int64_t CoopWorldsTicksSinceMerge();
 std::string  CoopWorldsQuestsMoved(); // coop-pt1111e: the quests' progress that moved (not at a first stage with no variables), as JSON text, for the checksum
+int          CoopWorldsTestQuestAtTalk(); // test hook (DC_QUEST_TEST_AT_TALK=N:QUEST:STAGE): QUEST to STAGE; N, or -1 with no hook
 void         CoopWorldsTestQuestAtTake(); // coop-pt1111e test hook (DC_QUEST_TEST_STAGE_AT_TAKE): the sender's quest moved as its state set is taken
 
 // coop-heldscene: each room step, before its events start (room_mode: the room's GameMode): the room's arrival event to
