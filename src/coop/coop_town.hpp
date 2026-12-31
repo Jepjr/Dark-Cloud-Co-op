@@ -397,6 +397,8 @@ int CoopTownIndoorMode();
 // coop-mayorhouse: her copy draws his talk's message window out of sight (true: drawn into a hidden target; End puts the
 // screen back). Around edit_in.cpp's EditMes1.DrawMesWin.
 void CoopTownHisTalkHiddenEnd(bool hidden);
+// #333: a copy whose frame is the Georama's build view while the town runs an event steps the event's windows and sprites too.
+void CoopTownEventStepUnderGeorama();
 void CoopTownClockStepBegin(); // coop-pt1108c: before the town's mode step (the clock put back after it when every player is in a menu)
 bool CoopTownDayChangeHeld();   // coop-pt1109c: someone's talking, in co-op: the day change's event waits
 bool CoopTownFadeStepped();    // coop-daytrans: the town's event fade steps once a tick on every copy (EdFadeStep), not in the draw

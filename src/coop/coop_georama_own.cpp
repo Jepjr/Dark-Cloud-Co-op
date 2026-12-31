@@ -2086,6 +2086,7 @@ void CoopGeoramaTownFrameBegin() {
 }
 
 void CoopGeoramaTownFrameEnd() {
+    CoopTownEventStepUnderGeorama(); // #333: an event's windows and sprites, when this frame is the build view over it
     CoopEventClipDrawEnd();
     if (g_town_hiding) {
         gfx::SetRenderTarget(g_town_previous);

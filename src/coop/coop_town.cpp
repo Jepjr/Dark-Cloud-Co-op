@@ -18153,6 +18153,38 @@ static void GeoramaBarForTest(int local, bool live_shown) {
     }
 }
 
+// #333 (Jep 12-31): an event's windows type their text, and its sprites move, only as they are drawn (ClsMes::DrawMesWin, EdEventSpriteDraw),
+// and its script waits on them (_CHECK_MES_COMPLETE, _CHECK_MES_WAIT). A copy whose player is in Georama draws its own build view while the
+// town's mode is the event's (player 1 at Norune's fishing board, player 2 building): the windows never filled there, so its script fell
+// behind the other copies' and the games parted. That frame steps them too, out of sight (CoopGeoramaTownFrameEnd calls this, the drawn
+// mode still in GameMode). The build view draws EditMes1 itself; its pause draws none of the three.
+// DC_COOP_MUTATE=georama_event_unstepped (twin): not stepped, as before.
+void CoopTownEventStepUnderGeorama() {
+    COOP_LOCAL_FN(log) static std::int64_t last = -2;
+
+    if (g_frame_town_mode != ED_MODE_EVENT || !InGeorama(::GameMode) || Mutated("georama_event_unstepped")) {
+        return;
+    }
+    if (g_talk_hidden == gfx::kNullTexture) {
+        g_talk_hidden = gfx::CreateRenderTarget(640, 480, true);
+    }
+    g_talk_previous = gfx::CurrentRenderTarget();
+    gfx::SetRenderTarget(g_talk_hidden);
+    EdEventBackSpriteDraw();
+    EdEventSpriteDraw();
+    TexManager.ReloadTexture(Vif1Packet, EditMes1.tex_block);
+    if (::GameMode != ED_MODE_GEORAMA) {
+        EditMes1.DrawMesWin();
+    }
+    EditEventMes1.DrawMesWin();
+    EditSystemMes.DrawMesWin();
+    gfx::SetRenderTarget(g_talk_previous);
+    if (const std::int64_t tick = NetplayLinkTick(); tick > last + 1 || tick < last) {
+        std::fprintf(stderr, "coop-town: an event runs under this copy's Georama: its windows and sprites step out of sight (link tick %lld)\n", (long long) tick);
+    }
+    last = NetplayLinkTick();
+}
+
 bool CoopTownHidesBuildHelp() {
     // The Georama's help bar (its system message: "build", the part's request) is its builder's. coop-georamabar (Jep's 12-09 playtest):
     // every builder's step sets it in its own message slot (coop_georama_own: players 2-6's are drawn from their slots on their own copy
