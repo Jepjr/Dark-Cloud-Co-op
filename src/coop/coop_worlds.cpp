@@ -1809,6 +1809,7 @@ void ArriveTick();                 // coop-firstvisit (below)
 void ArrivePad(int *buttons);      // coop-firstvisit
 void ArriveReleaseRecorded(int event, bool zeroed); // coop-arrivegather (below)
 bool ArriveBoxHere();              // coop-firstvisit
+bool ArriveHoldsJoin(int back);           // coop-arrivalrelease (below)
 void ArriveHeard(int from, int town, int event, int step, int d);
 std::uint8_t OwnGroupBits();        // coop-apartbad (below)
 
@@ -11527,6 +11528,9 @@ bool CoopWorldsMayLink() {
         if (g_state.fresh_wait_since == std::chrono::steady_clock::time_point{} && !fresh && !held) {
             g_state.fresh_wait_since = now;
         } else if (fresh || held || now - g_state.fresh_wait_since > std::chrono::seconds(3)) {
+            if (ArriveHoldsJoin(WorldsPeer())) {
+                return false; // (its next Hello asks again)
+            }
             char line[160];
 
             std::snprintf(line, sizeof line, "player %d came back as a new copy (%s): it joins from the host's state", WorldsPeer(),
@@ -15558,6 +15562,30 @@ void ArrivePad(int *buttons) {
     if (coop::ready::Decide(coop::ready::kPickStartNow) == coop::ready::kStartNow) {
         Start(false);
     }
+}
+
+// coop-arrivalrelease (Jep 12-25): a player comes back as a new copy while this copy holds a story arrival. That link waits for no merge
+// (CoopWorldsMayLink), so MergeReady's own wait for a held arrival never saw it: together, the hold ended with its box and the story never
+// ran, the starter left falling through a town not yet entered. The copy that was asked is gone, so the starter's story starts now, as by START
+// NOW, and the link waits till its event runs: the state the new copy takes has it. Held for another player's
+// story, the link waits for that; the new copy is that player's own: nobody starts it any more, this copy's arrival runs.
+// DC_WORLDS_MUTATE=join_ends_held_story (twin): linked at once, as before.
+bool ArriveHoldsJoin(int back) {
+    using namespace arrive;
+
+    if (Mutated("join_ends_held_story")) {
+        return false;
+    }
+    if (g.held && g.role == kStarter && BoxOpen() && coop::ready::Decide(coop::ready::kPickStartNow) == coop::ready::kStartNow) {
+        Say("a player came back as a new copy: the held story starts, then they link");
+        Start(false);
+    } else if (g.held && g.role == kJoinerHeld && g.starter == back) {
+        Say("the starter came back as a new copy: this copy's held arrival runs, then they link");
+        g.held = false;
+        g.release = g.event;
+        g.role = kNone;
+    }
+    return g.held || g.release > 0;
 }
 
 // The starter's box apart (CoopWorldsReadyBox).
