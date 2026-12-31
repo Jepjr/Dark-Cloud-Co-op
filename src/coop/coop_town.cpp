@@ -8766,10 +8766,16 @@ static void ApplyDialogPick(int player, const NetCommand &command, std::int64_t 
     }
     const bool taken = choice < 0 || dc::dialog::SelectChoice(choice);
     const bool session_was = dc::dialog::IsSessionActive(); // coop-wave2: a press may end the session here, outside the talk's step
+    // (Jep 12-31: a quest's choice acts as it is picked, so in its talker's bag, as the talk's step has it (RoomEventStepIn): outside it the
+    // mayor's supplies another player asked for went into player 1's bag. DC_COOP_MUTATE=dialog_pick_bag (twin): player 1's, as before.)
+    const bool bag_in = !Mutated("dialog_pick_bag") && MenuSwapBag(player);
     {
         SoundOwner sound(player, true); // (its cursor and confirm sounds on its clicker's copy alone)
 
         dc::dialog::DialogNpcPress((int) command.c);
+    }
+    if (bag_in) {
+        MenuSwapBagBack();
     }
     if (slotted) {
         TalkDialogSaid(slot, session_was);
