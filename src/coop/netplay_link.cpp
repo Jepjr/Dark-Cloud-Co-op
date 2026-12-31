@@ -1436,6 +1436,7 @@ bool Begin(PeerIx px, const NetplayHello &mine, bool lone = false) {
     if (!NetplayMutated("hostless_out_tick_kept")) {
         std::fill(std::begin(g_hostless_out_at), std::end(g_hostless_out_at), (std::int64_t) -1);
     }
+    HostlessDropsForget(); // coop-v050-leavesum: (the same for a member gone)
     g_link.begun_by = LinkPeer(px).peer_hello;
     g_link.met = false;
     MembersForgetDue(); // (coop-join120: the later words too)

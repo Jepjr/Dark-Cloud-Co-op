@@ -838,6 +838,7 @@ void NetplayTick() {
             }
             Receive(RootCatch(), RootPeer());
             g_slack.waiting = false;
+            HostlessDropsDue(RootCatch(), RootPeer(), tick); // (before PadsHave: a member gone is waited for no more)
 
             HoldsServe(); // coop-stall015: a held copy gets the record it lacks while this copy waits (its release tick's pads)
             if (NetplayHeldReplaying() || g_held.cannot) { // coop-dropfreeze: the host held this copy while it waited

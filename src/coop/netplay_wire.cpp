@@ -442,6 +442,7 @@ void CopiesCommit(PeerIx px, std::int64_t tick) {
             std::fprintf(stderr, "netplay: test: the copies at tick %lld: %02x\n", (long long) tick, (unsigned) said);
         }
     }
+    HostlessDropsDue(RootCatch(), px, tick);
     // (the host-less group, H5: player 1 back in the lockstep ends it, on every copy on that tick)
     if (g_link.hostless != 0 && MembersNextFrom() >= 0 && tick >= MembersNextFrom() && (MembersNext() & CopyBit(coop::kHost)) != 0 &&
         (MembersNext() & g_link.hostless) != 0) {
@@ -2450,7 +2451,14 @@ void ReceivePass(const CatchRef &own, PeerIx px, std::chrono::steady_clock::time
             Busy word;
 
             std::memcpy(&word, buffer, sizeof word);
-            HostlessOutHeard(cx, px, coop::PlayerFromWire((int) (word.unused & 7)), (std::int64_t) (word.unused >> 4) - 1, (word.unused & 8) != 0);
+            const std::int64_t at = (std::int64_t) (word.unused >> 4) - 1;
+            const bool         drop = (word.unused & 8) != 0;
+            const auto         said = coop::PlayerFromWire((int) (word.unused & 7));
+
+            if (drop && TestOutWordHeld(said, at)) {
+                continue;
+            }
+            HostlessOutHeard(cx, px, said, at, drop);
             continue;
         }
         if (magic == kStarWaitMagic && got == (int) sizeof(Busy) && !g_link.player.host() && from == 0) {

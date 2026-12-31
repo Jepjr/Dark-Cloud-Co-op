@@ -768,6 +768,59 @@ bool HostlessMemberOut(const CatchRef &cx, PeerIx px, coop::PlayerNum p, const c
     return true;
 }
 
+// (tests, DC_NETPLAY_TEST_OUT_WORD_HELD=1) This copy hears the host's word that a member is gone only once its link tick has reached the tick
+// the word names, the last moment it can: it can play no tick from there without it. Beside a copy that hears it as it comes, this is one
+// leave heard at two ticks (coop-v050-leavesum).
+static std::int64_t g_test_held_at = -1;
+COOP_LOCAL(g_test_held_at, "tests: the host's word this copy holds back, its out tick (-1: none)");
+static coop::MaybePlayer g_test_held_player;
+COOP_LOCAL(g_test_held_player, "tests: and its player");
+
+bool TestOutWordHeld(coop::MaybePlayer player, std::int64_t at) {
+    static const bool held = TestEnvOn("DC_NETPLAY_TEST_OUT_WORD_HELD");
+
+    if (!held || g_link.tick > at) {
+        return false;
+    }
+    g_test_held_at = at;
+    g_test_held_player = player;
+    return true;
+}
+
+// coop-v050-leavesum: a member gone whose out tick this copy has not reached yet, by player: the tick (-1: none). The host's word comes to
+// each copy when it comes, so the schedule takes it only here, at its tick, once that tick's checksum is taken (CopiesCommit, the pad wait):
+// no sum ever reads a change one copy has heard of and another not. It was made as the word came, due from its tick, and the checksum
+// counts every change due (CopySetSum): two copies parted till both had the word (OUT OF SYNC, one copy sent to catch up).
+// DC_NETPLAY_MUTATE=drop_word_at_once (twin): as the word comes, as before.
+static std::int64_t g_hostless_drop_at[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // role: by_number
+COOP_LOCAL(g_hostless_drop_at, "this copy's link: the host's words about a member gone that wait for their tick (lockstep machinery)");
+
+static void HostlessDropMake(coop::PlayerNum p, std::int64_t at) {
+    if (RosterAt(at).has(p)) { // (the out command may have come first)
+        MembersChange((std::uint8_t) (CopiesAt(at) & ~CopyBit(p)), at);
+    }
+}
+
+void HostlessDropsForget() {
+    std::fill(std::begin(g_hostless_drop_at), std::end(g_hostless_drop_at), (std::int64_t) -1);
+}
+
+void HostlessDropsDue(const CatchRef &cx, PeerIx px, std::int64_t tick) {
+    if (g_test_held_at >= 0 && tick >= g_test_held_at) {
+        const std::int64_t at = g_test_held_at;
+
+        g_test_held_at = -1;
+        std::fprintf(stderr, "netplay: test: the held word of a member gone from tick %lld heard now [link tick %lld]\n", (long long) at, (long long) g_link.tick);
+        HostlessOutHeard(cx, px, g_test_held_player, at, true);
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (const std::int64_t at = g_hostless_drop_at[p.slot()]; at >= 0 && tick >= at) {
+            g_hostless_drop_at[p.slot()] = -1;
+            HostlessDropMake(p, at);
+        }
+    }
+}
+
 void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer said, std::int64_t at, bool drop) {
     // coop-groupquit: one this copy still serves into the group (its leader's): that join is over, as at its own leave. It was kept till 30 s with no word
     // from it, and nobody else could join the group. (In the group already, its J past: out as any member, below.) DC_NETPLAY_MUTATE=join_off_unheard (twin): as before.
@@ -794,9 +847,13 @@ void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer said, std
         // (kOutGone), and every member names it and ends its opening on that command's tick (MembersCommandApply's leave: LeaveGoneNotice,
         // LeaveGoneOpener, with its forget). It was said here, as the word came: each member on the tick it happened to be at.
         named = !NetplayMutated("member_drop_unsaid");
-        MembersChange((std::uint8_t) (CopiesAt(at) & ~CopyBit(p)), at);
         std::fprintf(stderr, "netplay: star: player %d is out of the host-less group's lockstep from tick %lld, the host's stamped word: the copies %02x [link tick %lld]\n",
-                     p.n(), (long long) at, (unsigned) CopiesAt(at), (long long) g_link.tick);
+                     p.n(), (long long) at, (unsigned) (CopiesAt(at) & ~CopyBit(p)), (long long) g_link.tick);
+        if (NetplayMutated("drop_word_at_once")) {
+            HostlessDropMake(p, at);
+        } else {
+            g_hostless_drop_at[p.slot()] = at;
+        }
         at = -1;
     }
     // (an orderly leave (its split's tick, at): this copy plays to that tick first, where its own split takes the leaver out as the leaver's

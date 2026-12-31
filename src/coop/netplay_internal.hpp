@@ -1944,6 +1944,10 @@ extern std::int64_t g_script_frame;
 
 void HostlessJoinOff(coop::PlayerNum p, coop::PlayerNum first); // coop-groupquit: the host, to first: p's join to its group is over
 void HostlessOutHeard(const CatchRef &cx, PeerIx px, coop::MaybePlayer p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
+// (netplay_hold.cpp) The host's words about a member gone that wait for a tick: what is due at tick (CopiesCommit, and the tick's pad wait)
+void HostlessDropsDue(const CatchRef &cx, PeerIx px, std::int64_t tick);
+void HostlessDropsForget(); // a link's start: the last link's words are not this one's
+bool TestOutWordHeld(coop::MaybePlayer player, std::int64_t at); // (tests: DC_NETPLAY_TEST_OUT_WORD_HELD)
 std::uint8_t HostlessGroupOf(coop::MaybePlayer player); // coop-zonegroups (netplay_hold.cpp)
 void         HostlessGroupAdd(std::uint8_t group);
 bool         HostlessLeads(coop::MaybePlayer player);
