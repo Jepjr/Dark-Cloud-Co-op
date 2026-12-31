@@ -15,6 +15,7 @@
 
 #include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_combat.hpp" // coop-twocrashes: StarterWeapon
 #include "coop/coop_actor.hpp" // coop-soakfix5: DC_NETPLAY_PERTURB_MENUBITS
 #include "coop/coop_duntest.hpp" // coop-dungeonsuite
 #include "coop/input_anchors.hpp" // coop-gatekey52: hook events
@@ -38,7 +39,10 @@
 #include "mglib.hpp"
 #include "objanime.hpp"
 #include "randomitem.hpp" // coop-itemdot
+#include "btactstatus.hpp" // coop-twocrashes
+#include "menu_inventory.hpp" // coop-twocrashes: WepDataListToHaveCopy
 #include "savedata.hpp"
+#include "shot_effect.hpp" // coop-twocrashes
 #include "textureanime.hpp"
 #include "userstatus.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
@@ -788,8 +792,40 @@ void NetplayTestPagePick(std::int64_t tick) {
                  (long long) tick, asks ? "asked of its holder" : took ? "taken" : "refused", (int) UserStatus->cur_chara, coop::ResidentPlayer());
 }
 
+// coop-twocrashes test hook (DC_COOP_TEST_P1_WORN_AT=T): at lockstep link tick T (once), on a floor, the game's player's weapon in hand becomes
+// one that wears (his third) at its last tenth, so its next wear breaks it. Once it is broken, says whether the broken weapon's effect has its models. Every copy alike.
+void NetplayTestWornAt(std::int64_t tick) {
+    COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_P1_WORN_AT"));
+    COOP_LOCAL_FN(test) static int step = 0;
+
+    if (spec == nullptr || step > 1 || UserStatus == nullptr || tick < std::atoll(spec)) {
+        return;
+    }
+    const int    chara = UserStatus->cur_chara;
+    WEAPON_HAVE &weapon = UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
+    if (step == 0) {
+        WepDataListToHaveCopy(coop::StarterWeapon(chara) + 2, &weapon); // (the starting weapon never wears)
+        weapon.durability_f = 0.1f;
+        int powder = 0; // (a repair powder in the bag would mend it)
+        for (int slot = 0; (slot = static_cast<CDngStatusData *>(UserStatus)->CheckActItemSlot(ITEM_AUTO_REPAIR_POWDER)) != -1; powder++) {
+            DelActiveItem(slot + 1);
+        }
+        std::fprintf(stderr, "coop: test: member %d's weapon %d worn to 0.1 at link tick %lld, %d repair powder(s) put away\n", chara, (int) weapon.item_no,
+                     (long long) tick, powder);
+        step = 1;
+    } else if (NowMainEffect == &CharaMainEffectCrash) {
+        std::fprintf(stderr, "coop: test: member %d's weapon broke by link tick %lld, now %d, its effect's models: %s\n", chara, (long long) tick,
+                     (int) weapon.item_no, CharaMainEffectCrash.template_chara.frame != nullptr ? "there" : "none");
+        step = 2;
+    } else if (tick % 60 == 0) {
+        std::fprintf(stderr, "coop: test: member %d's weapon %d holds at %.2f at link tick %lld (action %d on %d, gun %d)\n", chara, (int) weapon.item_no,
+                     weapon.durability_f, (long long) tick, (int) BtActStatus.action_no, (int) BtActStatus.action_on, (int) BtActStatus.gun_type);
+    }
+}
+
 void NetplayTestTick(PeerIx px, std::int64_t tick) {
     NetplayTestMemberAt(tick); // coop-p1toan
+    NetplayTestWornAt(tick); // coop-twocrashes
     NetplayTestPagePick(tick); // coop-p12sweep4
     TestCommands(px, tick);
     PoisonAt(tick);
