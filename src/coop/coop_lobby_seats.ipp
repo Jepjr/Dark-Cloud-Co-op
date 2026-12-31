@@ -55,6 +55,7 @@ void SendLocal(Kind kind, int k) {
     const auto &l = g.locals[k];
     Wire        wire = Make(kind);
     wire.identity = l.identity;
+    wire.asker = Identity(); // (coop-seataddress: this copy asks; the seat's own is not there yet)
     wire.your_seat = kNone;
     wire.hover = l.hover >= 0 ? (std::uint8_t) l.hover : kNone;
     wire.want = l.want >= 0 ? (std::uint8_t) l.want : kNone;

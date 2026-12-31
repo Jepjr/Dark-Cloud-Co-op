@@ -116,6 +116,25 @@ void SendTable(int seat) {
     }
 }
 
+// coop-seataddress: a seat asked for by another copy of its PC (Wire::asker: a joining PC's other controller) has no copy of its own yet, so no address:
+// the one it came from is the asker's, who plays from it. Each ask gave that address to the seat (AimSeat), and since an address is one peer's
+// (NetSocketTakeSenderAs, coop-newcopy) the asker's own peer had none: in play player 2 was cut off as their PC asked for seat 3. Such a message moves no
+// peer's address and its answer goes back to its sender; the seat's peer learns its address from the seat's own copy, once that speaks.
+// DC_LOBBY_MUTATE=seat_ask_aims (twin): aimed at the asker, as before.
+bool AskedByAnother(const Wire &wire) {
+    return wire.asker != 0 && wire.asker != wire.identity && !Mutated("seat_ask_aims");
+}
+
+void AnswerTable(const Wire &to, int seat) {
+    if (!AskedByAnother(to)) {
+        SendTable(seat);
+        return;
+    }
+    const Wire table = TableFor(seat);
+
+    NetSocketSendBack(&table, sizeof table);
+}
+
 // coop-sixseats (Y1): the seat a joiner of the host's running game takes: its own (by identity, after a drop too), else the first free one the
 // link takes, the seats kept for a dropped player last; -1: none now (coop-seattwo: seat 2 was the answer then, whoever held it: player 2
 // apart lost it to any new friend). DC_LOBBY_MUTATE=held_seat_given (twin): as before. join_seat_two (twin): seat 2 always.
@@ -165,7 +184,8 @@ int SeatOf(std::uint64_t identity) {
 
 // The host: a guest's message.
 void HostReceive(const Wire &wire) {
-    int s = SeatOf(wire.identity);
+    int        s = SeatOf(wire.identity);
+    const bool asked = AskedByAnother(wire);
 
     // coop-playseatfree: a player the link called gone, back while its freed seat is still nobody's: its seat as it was (no card).
     if (s < 0 && g.playing && wire.identity != 0 && !Mutated("gone_seat_kept")) {
@@ -181,9 +201,13 @@ void HostReceive(const Wire &wire) {
         }
     }
 
-    NetSocketKeepSender();
+    if (!asked) {
+        NetSocketKeepSender();
+    }
     // (the reply goes to whoever spoke: a known seat's peer now, a new guest's once its seat is chosen below)
-    if (s >= 0 || Mutated("seats_one_peer")) {
+    if (asked) {
+        // (nobody's address: AskedByAnother)
+    } else if (s >= 0 || Mutated("seats_one_peer")) {
         AimSeat(std::max(s, 1));
     } else if (!g.seats[1].present || g.seats[1].local) {
         NetSocketAnswerHello();
@@ -265,11 +289,13 @@ void HostReceive(const Wire &wire) {
         }
         if (s < 0 || (g.phase != Phase::Run && !g.playing)) {
             std::fprintf(stderr, "lobby: a guest asked for a seat: %s\n", s < 0 ? "full" : "not open");
-            SendTable(-1);
+            AnswerTable(wire, -1);
             return;
         }
         g_remote[s] = Remote{};
-        AimSeat(s);
+        if (!asked) {
+            AimSeat(s);
+        }
         if (s >= 2) {
             std::fprintf(stderr, "lobby: a guest takes seat %d (its own peer %d)\n", s + 1, SeatPeer(s));
         }
@@ -343,7 +369,7 @@ void HostReceive(const Wire &wire) {
             }
         }
     }
-    SendTable(s);
+    AnswerTable(wire, s);
 }
 
 // coop-joinlobby (Jep, 2026-11-07): a first join into the host's game in progress gets its card on its own copy, its
@@ -458,7 +484,7 @@ void PlayingReceive(const Wire &wire) {
         }
         std::fprintf(stderr, "lobby: test autostart: the joiner's card locked for it (seat %d %s, %s)\n", js + 1, SeatName(js).c_str(),
                      seat.pick >= 0 ? kMembers[seat.pick] : "nobody free");
-        SendTable(js);
+        AnswerTable(wire, js);
     }
 }
 

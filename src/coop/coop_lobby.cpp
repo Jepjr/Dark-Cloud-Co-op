@@ -145,7 +145,7 @@ enum class Focus { Boards, PortRow, UpnpRow };
 // event, so a lost one costs nothing), the host's Table (the whole seat table, the guest's seat, its refusals; each 250 ms
 // and every frame of its fade out) and a guest's Bye. Their own version byte: the table may grow without a Hello bump.
 constexpr std::uint32_t kLobbyMagic = 0x44434C42; // "BLCD"
-constexpr std::uint8_t  kLobbyVersion = 5; // 5: coop-hostdead's door; 2: the cards and models live (coop-lobbyleave); 3: coop-joinlobby's kTablePlaying; 4: coop-seatkind
+constexpr std::uint8_t  kLobbyVersion = 6; // 6: coop-seataddress's asker; 5: coop-hostdead's door; 2: the cards and models live (coop-lobbyleave); 3: coop-joinlobby's kTablePlaying; 4: coop-seatkind
 enum Kind : std::uint8_t { kHello = 1, kTable = 2, kRequest = 3, kBye = 4 };
 enum TablePhase : std::uint8_t { kTableOpen = 0, kTableStarted = 1, kTableClosed = 2, kTablePlaying = 3 }; // 3: coop-joinlobby, the host's game takes a joiner
 constexpr std::uint8_t kNone = 0xFF;
@@ -201,6 +201,9 @@ struct Wire {
     std::uint64_t pc;
     std::uint8_t  split_view;
     std::uint32_t door; // coop-hostdead: NetplayHelloDoorKey
+    // coop-seataddress: whose copy speaks, when it speaks for a seat that is not its own (a joining PC's other controller: SendLocal): that
+    // copy's identity. 0: the seat's own copy.
+    std::uint64_t asker;
 };
 #pragma pack(pop)
 
