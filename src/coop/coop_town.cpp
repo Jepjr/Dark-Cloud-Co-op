@@ -7973,7 +7973,31 @@ unsigned char *CoopTownClockWordBytes(std::size_t *size) {
     return reinterpret_cast<unsigned char *>(&g_clock_word_set);
 }
 
+// clockword (Jep 12-25, soak seed 20261225014: a player whose friend comes back as a new copy counts as together till the set is taken, so the
+// town clock's first apart read is of the step right after the take): that read recorded his menu's hold a tick back, after the set and not in
+// it, and she had it a step late: the save's town clock a tick apart, OUT OF SYNC at 60. With no word yet the recorder says its own hold here, as
+// the read will ask it, so the set carries it. What changes between here and the read goes as any change on a take's tick (pending).
+// DC_COOP_MUTATE=clock_word_unset (twin): none said, as before.
+static void ApartClockWordBeforeTake() {
+    if (mode != GAME_MODE_EDIT || !NetplayCatchupTicks() || Mutated("clock_word_unset") || Mutated("apart_clock_unrecorded")) {
+        return;
+    }
+    ApartClockRecordFor();
+    if (g_apart_clock.word >= 0 || g_apart_clock.pending >= 0) {
+        return;
+    }
+    const int  own = ApartOwnNo();
+    const bool held = CoopDayTransHoldsPlayer(own) || (!Mutated("apart_question_clock_runs") && InQuestion(0)) || (!Mutated("apart_boxes_clock_runs") && InCoopBox(own));
+
+    if (CoopWorldsRecordClockHeld(held, std::max<long long>(0, NetplayLinkTick() - 1))) { // (only the copy that records)
+        g_apart_clock.word = held ? 1 : 0;
+    }
+}
+
 void CoopTownClockWordTake(bool ticks) {
+    if (ticks) {
+        ApartClockWordBeforeTake();
+    }
     g_apart_clock.taken_tick = NetplayLinkTick(); // (its next read's change holds from the read after: ApartClockQuestionHeld)
     // (a change recorded but not yet in force is the word the taker's replay reads from: it is recorded before the set's tick)
     g_clock_word_set = ticks && g_apart_clock.starts == NetplayCatchupStarts() && !Mutated("clock_word_skipped")
