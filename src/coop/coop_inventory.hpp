@@ -400,6 +400,23 @@ void ProfileBagsJoinWordsEnd(int player, int words, bool host);
 
 // coop-six (G1): the bag of the body in scope's player (its own, every joiner alike).
 P2Bag &BodyBag();
+// coop-leaderbag (Jep): WHERE A PLAYER'S BAG IS NOW. A bag's things (its pack, gilda, quick-use uses, overflow flag) move: into the party
+// status while its player is the one the game's step plays (apart, or the leader of a group on a floor without player 1), for its menu, for
+// its body's step; what lay there waits in its record meanwhile. So no reader takes them from the status or from a record by the player's
+// number: BagNow is the one lookup, and BagExchange the one way they move. BagOf's record is a player's own for what never moves (seeded,
+// selected) and for what is read with every bag home (the files, a join's load, the checksum).
+struct BagPlace {
+    ITEM_PACK     &pack;
+    std::uint16_t &gilda;
+    std::int32_t (&active_item_vol)[3];
+    std::int32_t  &overflow;
+};
+BagPlace BagNow(coop::MaybePlayer player);
+BagPlace BagNow(int player);
+P2Bag   *BagRecordNow(int player, bool make); // the record the player's things lie in; null: in the party status (or not made, make false)
+int      StatusBagPlayer();                   // whose bag the party status holds now
+int      PlayerOfRecord(const P2Bag &record); // whose own record it is
+void     BagExchange(CUserStatus &status, P2Bag &record, bool overflow_too); // the status's bag and the record's change places
 P2Bag &BagOf(coop::MaybePlayer player);
 P2Bag &BagOf(int player); // (R3 S4: players 2-6's own bag record by player)
 int    BodyBagOwner(); // (coop-six5 M5)

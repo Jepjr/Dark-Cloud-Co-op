@@ -13,6 +13,7 @@
 #include "coop/coop_worlds.hpp" // coop-dungeonp2
 #include "coop/coop_opener.hpp" // coop-atlaparts: AtlaRepairAfterLoad
 #include "coop/coop_prompt.hpp" // coop-arrivegather: GamePlayerIndex
+#include "coop/coop_player.hpp" // ResidentPlayer
 
 #include <algorithm>
 #include <array>
@@ -121,6 +122,12 @@ constexpr std::size_t   kRecordSize = 2 + sizeof(ITEM_PACK) + sizeof(std::int32_
 // saved alike. coop-p2.dat keeps its bytes: player 2's bag in the version-2 prefix, players 3-6 in the DCPN records (the codec alone
 // names a player by number). Was g_bag (player 2's) beside g_more (players 3-6's).
 P2Bag                      g_bags[kMaxPlayers];
+// coop-leaderbag: whose things lie where, as BagExchange left them: place 0 the party status (its own: player 1's), place c g_bags[c] (its own:
+// player c + 1's). 0 in a cell: its own. It goes where the things it describes go (the state set, taken with every bag home).
+std::uint8_t g_things_moved[kMaxPlayers]; // role: by_number
+COOP_SHARED(g_things_moved);
+std::uint8_t g_flag_moved[kMaxPlayers];   // role: by_number; and the overflow flags, which a body's step and the couch's shop leave where they are
+COOP_SHARED(g_flag_moved);
 std::vector<unsigned char> g_more_tail[kMaxPlayers]; // a later layout's bytes past a record's known ones, kept as read
 COOP_LOCAL(g_more_tail, "this copy's file's bytes past a record's known ones, as read");
 std::uint32_t              g_more_record = kRecordSize;
@@ -268,12 +275,11 @@ P2Bag &JoinerBagAt(int index) {
 
 } // namespace
 
-// Player 1's pack wherever this copy keeps it: in the worlds' swapped-in joiner's bag record while one is (its copy apart, an event taker's
-// event), else the game's (coop-onepath S4: any joiner's record, was g_bag).
+// Player 1's pack wherever this copy keeps it: in a joiner's bag record while that joiner's bag is in the status, else the game's.
 ITEM_PACK &WorldsAsidePack(ITEM_PACK &game) {
-    const int swapped = CoopWorldsSwappedBagPlayer();
+    P2Bag *record = BagRecordNow(1, true);
 
-    return swapped >= 2 && swapped <= kMaxPlayers ? JoinerBagAt(swapped - 1).pack : game;
+    return record != nullptr ? record->pack : game;
 }
 
 namespace {
@@ -678,12 +684,7 @@ CUserStatus *PartyStatus() {
 P2Bag &BodyBag();
 
 ITEM_PACK &PartnerPack(coop::MaybePlayer player) {
-    // (R3 S4: player 1's bag is the party's own pack, as every caller spelled "player == 1 ? UserStatus->item_pack : PartnerPack()")
-    if (!player.joiner() || !OwnBags()) {
-        return PartyStatus()->item_pack;
-    }
-
-    return BagOf(player).pack; // coop-six (G1): its own (coop-onepath S4: g_bags, every joiner alike)
+    return BagNow(player).pack; // (player 1's own the party's, without own bags everyone's: BagNow)
 }
 
 ITEM_PACK &PartnerPack(int player) {
@@ -706,6 +707,85 @@ P2Bag &BagOf(int player) {
     return BagOf(coop::PlayerFromWire(player));
 }
 
+static int ThingsOwner(const std::uint8_t (&moved)[kMaxPlayers], int place) {
+    return moved[place] != 0 ? moved[place] : place + 1;
+}
+
+static int ThingsPlace(const std::uint8_t (&moved)[kMaxPlayers], int player) {
+    for (int place = 0; place < kMaxPlayers; place++) {
+        if (ThingsOwner(moved, place) == player) {
+            return place;
+        }
+    }
+    return player - 1;
+}
+
+static void ThingsSwap(std::uint8_t (&moved)[kMaxPlayers], int place) {
+    const int in_status = ThingsOwner(moved, 0), in_record = ThingsOwner(moved, place);
+
+    moved[0] = (std::uint8_t) (in_record == 1 ? 0 : in_record);
+    moved[place] = (std::uint8_t) (in_status == place + 1 ? 0 : in_status);
+}
+
+void BagExchange(CUserStatus &status, P2Bag &record, bool overflow_too) {
+    const int place = (int) (&record - g_bags);
+
+    std::swap(status.item_pack, record.pack);
+    std::swap(status.money, record.gilda);
+    std::swap(status.active_item_vol, record.active_item_vol);
+    ThingsSwap(g_things_moved, place);
+    if (overflow_too) {
+        std::swap(status.overflow_flag, record.overflow);
+        ThingsSwap(g_flag_moved, place);
+    }
+}
+
+// (the record of place c for player: its own by BagOf (the bodybag_partner twin's one bag), another's by number)
+static P2Bag &PlaceRecord(int place, int player) {
+    return place == player - 1 ? BagOf(player) : JoinerBagAt(place);
+}
+
+BagPlace BagNow(coop::MaybePlayer player) {
+    const int    number = player.joiner() ? player.get().slot() + 1 : 1;
+    const bool   own = OwnBags();
+    const int    things = own ? ThingsPlace(g_things_moved, number) : 0;
+    const int    flag = own ? ThingsPlace(g_flag_moved, number) : 0;
+    CUserStatus *status = PartyStatus();
+    ITEM_PACK     &pack = things == 0 ? status->item_pack : PlaceRecord(things, number).pack;
+    std::uint16_t &gilda = things == 0 ? status->money : PlaceRecord(things, number).gilda;
+    std::int32_t(&vol)[3] = things == 0 ? status->active_item_vol : PlaceRecord(things, number).active_item_vol;
+    std::int32_t &overflow = flag == 0 ? status->overflow_flag : PlaceRecord(flag, number).overflow;
+
+    return BagPlace{pack, gilda, vol, overflow};
+}
+
+BagPlace BagNow(int player) {
+    return BagNow(coop::PlayerFromWire(player));
+}
+
+P2Bag *BagRecordNow(int player, bool make) {
+    if (player < 1 || player > kMaxPlayers) {
+        return nullptr;
+    }
+    const int place = ThingsPlace(g_things_moved, player);
+
+    if (place == 0) {
+        return nullptr;
+    }
+    if (place != player - 1) {
+        return &JoinerBagAt(place);
+    }
+    return make ? OwnBagOf(player) : MadeBagOf(player);
+}
+
+int StatusBagPlayer() {
+    return ThingsOwner(g_things_moved, 0);
+}
+
+int PlayerOfRecord(const P2Bag &record) {
+    return (int) (&record - g_bags) + 1;
+}
+
 // The player of the body in scope: the one place the scoped forms below ask (BodyBag, PartnerPack() ...).
 static coop::MaybePlayer ScopePlayer() {
     return coop::BodyPlayerNo();
@@ -721,7 +801,7 @@ int BodyBagOwner() {
 
 // (R3 S4: each by player, player 1's the party's own purse and pack)
 int PartnerGilda(coop::MaybePlayer player) {
-    return OwnBags() && player.joiner() ? BagOf(player).gilda : PartyStatus()->money;
+    return BagNow(player).gilda;
 }
 
 int PartnerGilda(int player) {
@@ -729,7 +809,7 @@ int PartnerGilda(int player) {
 }
 
 std::int32_t *PartnerActiveItemVol(coop::MaybePlayer player) {
-    return OwnBags() && player.joiner() ? BagOf(player).active_item_vol : PartyStatus()->active_item_vol;
+    return BagNow(player).active_item_vol;
 }
 
 void PartnerGold(coop::MaybePlayer player, int amount) {
@@ -737,13 +817,12 @@ void PartnerGold(coop::MaybePlayer player, int amount) {
         return;
     }
 
-    if (!OwnBags() || !player.joiner()) {
-        PartyStatus()->money = (u16) std::min(kMostGilda, PartyStatus()->money + amount);
-        return;
-    }
+    std::uint16_t &gilda = BagNow(player).gilda;
 
-    BagOf(player).gilda = (std::uint16_t) std::min(kMostGilda, BagOf(player).gilda + amount);
-    std::printf("coop-inv: P%d gilda +%d = %d\n", BodyBagOwner(), amount, BodyBag().gilda);
+    gilda = (std::uint16_t) std::min(kMostGilda, gilda + amount);
+    if (OwnBags() && player.joiner()) {
+        std::printf("coop-inv: P%d gilda +%d = %d\n", player.get().slot() + 1, amount, (int) gilda);
+    }
 }
 
 void PartnerGold(int player, int amount) {
@@ -758,12 +837,7 @@ std::int32_t *PartnerActiveItemVol(int player) {
 void PartnerSetGilda(coop::MaybePlayer player, int gilda) {
     gilda = std::clamp(gilda, 0, kMostGilda);
 
-    if (!OwnBags() || !player.joiner()) {
-        PartyStatus()->money = (u16) gilda;
-        return;
-    }
-
-    BagOf(player).gilda = (std::uint16_t) gilda;
+    BagNow(player).gilda = (std::uint16_t) gilda;
 }
 
 void PartnerSetGilda(int player, int gilda) {
@@ -781,7 +855,7 @@ bool PartnerKeeps(int player, int item) {
 
 int PartnerCheckItemGet(coop::MaybePlayer player, int item) {
     if (PartnerKeeps(player, item)) {
-        return HasRoom(BagOf(player).pack) ? 0 : 1;
+        return HasRoom(BagNow(player).pack) ? 0 : 1;
     }
 
     return ((CDngStatusData *) UserStatus)->CheckItemGet(item);
@@ -792,10 +866,10 @@ int PartnerCheckItemGet(int player, int item) {
 }
 
 bool PartnerGetItem(coop::MaybePlayer player, int item, int volume, bool message) {
-    if (!PartnerKeeps(player, item) || !HasRoom(BagOf(player).pack)) {
+    if (!PartnerKeeps(player, item) || !HasRoom(BagNow(player).pack)) {
         return false;
     }
-    P2Bag &bag = BagOf(player);
+    const BagPlace bag = BagNow(player);
 
     if (!Put(bag.pack, item, volume >= 0 ? volume : ItemDataToHaveCopy(item))) {
         return false;
@@ -808,7 +882,7 @@ bool PartnerGetItem(coop::MaybePlayer player, int item, int volume, bool message
         SndSePlay(SE_ITEM_GET, -1, 0);
     }
 
-    std::printf("coop-inv: P%d bag gets item %d, now %d of it, %d/%d carried\n", (int) (&bag - g_bags) + 1, item, Held(bag.pack, item),
+    std::printf("coop-inv: P%d bag gets item %d, now %d of it, %d/%d carried\n", player.get().slot() + 1, item, Held(bag.pack, item),
                 Carried(bag.pack), bag.pack.num);
     return true;
 }
@@ -864,10 +938,12 @@ P2Bag *OwnBagOf(int player) {
 }
 
 void PartnerOverflowSet(int player) {
-    if (P2Bag *bag = OwnBagOf(player); bag != nullptr) {
-        bag->overflow = 1;
-        std::printf("coop-inv: P%d's bag is past its room: overflow %d %d %d, her menu asks the throw-away\n", player, (int) bag->pack.item[bag->pack.num],
-                    (int) bag->pack.item[bag->pack.num + 1], (int) bag->pack.item[bag->pack.num + 2]);
+    if (player >= 2 && player <= kMaxPlayers) {
+        const BagPlace bag = BagNow(player);
+
+        bag.overflow = 1;
+        std::printf("coop-inv: P%d's bag is past its room: overflow %d %d %d, her menu asks the throw-away\n", player, (int) bag.pack.item[bag.pack.num],
+                    (int) bag.pack.item[bag.pack.num + 1], (int) bag.pack.item[bag.pack.num + 2]);
     }
 }
 
@@ -885,18 +961,32 @@ static bool PastRoom(const ITEM_PACK &pack) {
 // (movechara) and its throw-away page sets it again (BattleMenuInit), and only the throw sends the items past the room away, so
 // between the two (a resync or a save in those ticks, a menu a resync closes) the slots past the room are what is left of it.
 bool PartnerOverflowPending(int player) {
-    const P2Bag *bag = OwnBagOf(player);
-    return bag != nullptr && (bag->overflow != 0 || PastRoom(bag->pack));
+    if (player < 2 || player > kMaxPlayers) {
+        return false;
+    }
+    const BagPlace bag = BagNow(player);
+
+    return bag.overflow != 0 || PastRoom(bag.pack);
 }
 
 void PartnerOverflowTake(int player) {
-    if (P2Bag *bag = OwnBagOf(player); bag != nullptr) {
-        bag->overflow = 0;
+    if (player >= 2 && player <= kMaxPlayers) {
+        BagNow(player).overflow = 0;
     }
 }
 
+// The things of the body in scope's bag, where they are now (player 1's body has none of its own to the panel: its scratch record, as before).
+static BagPlace BodyPlace() {
+    if (const coop::MaybePlayer player = ScopePlayer(); player.joiner()) {
+        return BagNow(player);
+    }
+    P2Bag &scratch = BodyBag();
+
+    return BagPlace{scratch.pack, scratch.gilda, scratch.active_item_vol, scratch.overflow};
+}
+
 int BagItems(int *out, int max) {
-    const ITEM_PACK &pack = BodyBag().pack; // (the panel's body's own: coop-onepath S4, was player 2's)
+    const ITEM_PACK &pack = BodyPlace().pack; // (the panel's body's own: coop-onepath S4, was player 2's)
     int              count = 0;
 
     for (int i = 0; i < pack.num && i < 103 && count < max; i++) {
@@ -919,7 +1009,7 @@ int BagItems(int *out, int max) {
 }
 
 int BagCount(int item) {
-    return Held(BodyBag().pack, item);
+    return Held(BodyPlace().pack, item);
 }
 
 // coop-foldbags (v0.3 same rules: one path for every sender): the field send (Select with Square, the bag screen's Select) took its
@@ -961,12 +1051,13 @@ Send SendItem(int from, int item) {
         return Send::kStory;
     }
 
-    // (each side's own bag: player 1's the game's pack, another player's its own, OwnBagOf, as BodyBag's)
-    P2Bag        *sender = from == 1 ? nullptr : OwnBagOf(from);
-    P2Bag        *receiver = to == 1 ? nullptr : OwnBagOf(to);
-    ITEM_PACK    &source = sender == nullptr ? UserStatus->item_pack : sender->pack;
-    ITEM_PACK    &target = receiver == nullptr ? UserStatus->item_pack : receiver->pack;
-    std::int32_t *source_vol = sender == nullptr ? UserStatus->active_item_vol : sender->active_item_vol;
+    // (each side's bag where it is now: BagNow)
+    const BagPlace source_bag = BagNow(from), target_bag = BagNow(to);
+    ITEM_PACK     &source = source_bag.pack;
+    ITEM_PACK     &target = target_bag.pack;
+    std::int32_t  *source_vol = source_bag.active_item_vol;
+    // (the game's player's quick slot is in its hand: the game's own count, DelActiveItem)
+    const bool     in_hand = &source == &UserStatus->item_pack && from == std::max(ResidentPlayer(), 1);
 
     if (Held(source, item) <= 0) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
@@ -976,7 +1067,7 @@ Send SendItem(int from, int item) {
 
     // pt4-sendlist: a receiver in another world: the item leaves for its world (kWhatGive), which puts it or sends it back.
     if (Elsewhere(to)) {
-        const int uses = Take(source, source_vol, item, from == 1);
+        const int uses = Take(source, source_vol, item, in_hand);
 
         if (!CoopWorldsGiveSend(to, item, uses < 0 ? ItemDataToHaveCopy(item) : uses, from, false)) {
             Put(source, item, uses < 0 ? ItemDataToHaveCopy(item) : uses); // (none can go now: kept)
@@ -997,7 +1088,7 @@ Send SendItem(int from, int item) {
         return Send::kFull;
     }
 
-    int volume = Take(source, source_vol, item, from == 1);
+    int volume = Take(source, source_vol, item, in_hand);
 
     if (volume < 0) {
         volume = ItemDataToHaveCopy(item);
@@ -1034,37 +1125,17 @@ COOP_LOCAL(g_full_cursor, "the sender's screen's refused-send line");
 int g_give_slot = -1;
 COOP_LOCAL(g_give_slot, "the owner's copy's send on its way");
 
-// The bag a player keeps, as every copy holds it outside any menu's view (player 1's in the party status, or in a joiner's bag record while
-// that joiner's is swapped in for its menu or its copy apart; every joiner's its own record), or null.
-// coop-six5 (M5): the player whose pack the party status holds now: 1, or the one a menu (MenuSwapBag) or a joiner's copy apart
-// (CoopWorldsSwappedBagPlayer) swapped in (coop-onepath S4: any joiner by either; the worlds' swap was named player 2 whoever's it was).
+// coop-six5 (M5): the player whose pack the party status holds now (StatusBagPlayer: what BagExchange noted, so every swap there is counts).
 // DC_COOP_MUTATE=statuspack_p2 (twin): 2 for any swap, as before.
 int StatusPackPlayer() {
-    const int menu = MenuBagInPackPlayer();
+    const int held = StatusBagPlayer();
 
-    if (MenuP2BagInPack() == CoopWorldsBagsSwapped()) {
-        return 1;
-    }
-    if (Mutated("statuspack_p2")) {
-        return 2;
-    }
-    return MenuP2BagInPack() ? menu : CoopWorldsSwappedBagPlayer(); // (the menu's own player, or the worlds' swapped-in joiner: 2-6)
+    return held != 1 && Mutated("statuspack_p2") ? 2 : held;
 }
 
-// While another player's pack is in the status, player 1's lies in that player's bag (the swap's other side).
-P2Bag &AsideBag() {
-    return BagOf(StatusPackPlayer());
-}
-
-ITEM_PACK *PlayerPack(CUserStatus *status, coop::MaybePlayer player) {
-    if (player == coop::PlayerFromWire(StatusPackPlayer())) {
-        return &status->item_pack;
-    }
-    if (player == coop::kHost) {
-        return &AsideBag().pack;
-    }
-    P2Bag *bag = OwnBagOf(player);
-    return bag != nullptr ? &bag->pack : nullptr;
+// The bag a player keeps, where it lies now (BagNow); null for no player.
+ITEM_PACK *PlayerPack(CUserStatus *, coop::MaybePlayer player) {
+    return player.has() ? &BagNow(player).pack : nullptr;
 }
 
 ITEM_PACK *PlayerPack(CUserStatus *status, int player) {

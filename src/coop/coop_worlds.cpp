@@ -900,7 +900,7 @@ void TestSetSlot(int region, int index, int value, const char *who); // coop-six
 void TestDump(std::int64_t tick); // coop-six wave 4 (4g, tests)
 bool Idle();
 void JoinerLanded(int from, std::uint32_t id); // coop-joinparts
-void SwapBags(bool want); // coop-dungeonp2
+void SwapBags(int player, bool own); // coop-dungeonp2
 void BagDump(const char *label); // coop-mergebags
 void Flush();                    // coop-apartstats
 void Settle(int town);
@@ -1021,7 +1021,14 @@ void FollowApart() {
         std::fflush(stderr);
     }
     // (coop-joinparts: and while a join waits for its player to walk: they play on as they were, what they pick up is theirs)
-    slotsync::SwapBags(On() && ((g_state.apart && !g_state.up && !catching) || JoinWaits()) && JoinerSide() && coop::OwnBags() && !g_stay.on);
+    const bool own = On() && ((g_state.apart && !g_state.up && !catching) || JoinWaits()) && JoinerSide() && coop::OwnBags() && !g_stay.on;
+    // coop-leaderbag (Jep): and the leader of a group on a floor without player 1: it is that group's game's player, so the game's step reads
+    // and fills the game's pack for it (its Square drank from player 1's quick slot, its chests, drops and gold went to player 1). Its own
+    // bag goes there on every copy of the group, a catch-up's replay too, as the roles do. DC_WORLDS_MUTATE=leader_plays_his_bag (twin): player
+    // 1's stays, as before.
+    const int leader = On() && coop::OwnBags() && !Mutated("leader_plays_his_bag") ? CoopWorldsGroupResident() : 0;
+
+    slotsync::SwapBags(leader >= 2 ? leader : own ? coop::LinkedAs().n() : 0, leader < 2 && own);
 }
 
 // A merge whose link goes down this soon did not hold (one copy linked, the other did not): apart again.
@@ -3527,10 +3534,7 @@ coop::P2Bag *BagHolding(int player) {
     // sixlint: "player 2's bag" is the worlds layer's joiner-side alias here (S7's): the swapped-in player's own apart; while a later player's own record is applied (g_bag_player) that player's
     const int who = player == 2 ? (g_swapped_player != 0 ? g_swapped_player : g_bag_player) : player;
 
-    if (who == 1) {
-        return g_swapped_player != 0 ? coop::OwnBagOf(g_swapped_player) : nullptr;
-    }
-    return who == g_swapped_player ? nullptr : coop::OwnBagOf(who);
+    return coop::BagRecordNow(who, true);
 }
 
 ITEM_PACK *PackOf(CUserStatus *party, int player) {
@@ -3571,16 +3575,10 @@ void SwapBagsTo(int player, bool own = false, bool silent = false) {
         std::fprintf(stderr, "worlds: bags: this copy (player %d) plays its own bag apart (%d gilda)\n", whose, (int) bag->gilda);
     }
 
-    std::swap(party->item_pack, bag->pack);
-    std::swap(party->money, bag->gilda);
     // coop-bagoverflow: and its overflow flag (retail's overflow_flag, the party status's): her bag past its room apart sets the
     // game's flag on her copy (her menu's throw-away there), which goes back into her bag with it, so at the merge it is hers and
     // never opens player 1's menu.
-    std::swap(party->overflow_flag, bag->overflow);
-
-    for (int i = 0; i < 3; i++) {
-        std::swap(party->active_item_vol[i], bag->active_item_vol[i]);
-    }
+    coop::BagExchange(*party, *bag, true);
 
     g_swapped_player = player;
     if (silent) {
@@ -3612,6 +3610,8 @@ void SwapBagsTo(int player, bool own = false, bool silent = false) {
 // remembered. g_lend_want: whose bag the game's step plays here (0: player 1's, the pack's own).
 int  g_lend_want = 0;
 bool g_lend_home = false; // inside the link's tick: every bag home
+bool g_lend_own = false;  // the lend is this copy's own player's, apart (the log's words)
+COOP_LOCAL(g_lend_own, "a log line's");
 COOP_LOCAL(g_lend_want, "whose bag this copy's game step plays (its own apart)");
 COOP_LOCAL(g_lend_home, "this copy is inside its link's tick, every bag home");
 
@@ -3621,9 +3621,7 @@ COOP_LOCAL(g_lend_said, "a log line's");
 int g_lend_played = 0; // whose bag the game's last step played (the bag dump's "lent", a test's)
 COOP_LOCAL(g_lend_played, "a log line's");
 
-void SwapBags(bool want) {
-    const int player = want ? coop::LinkedAs().n() : 0;
-
+void SwapBags(int player, bool own) {
     if (player != g_lend_want) {
         std::fprintf(stderr, "worlds: bags: the game's step here plays player %d's bag from now\n", player != 0 ? player : 1);
     }
@@ -3637,8 +3635,9 @@ void SwapBags(bool want) {
         g_lend_said = 0;
     }
     g_lend_want = player;
+    g_lend_own = own;
     if (!g_lend_home) {
-        SwapBagsTo(player, true);
+        SwapBagsTo(player, own);
         g_lend_said = player;
     }
 }
@@ -3671,7 +3670,7 @@ void LendIn() {
     const bool say = g_lend_want != g_lend_said;
 
     g_lend_home = false;
-    SwapBagsTo(g_lend_want, true, !say);
+    SwapBagsTo(g_lend_want, g_lend_own, !say);
     g_lend_said = g_lend_want;
     g_lend_played = g_swapped_player;
 }
@@ -5949,7 +5948,7 @@ void TestDump(std::int64_t tick) {
     if (const int len = Read(kP2Gilda, 0, bytes); len > 0) {
         std::memcpy(&gold2, bytes, std::min(len, 4));
     }
-    const int gold3 = coop::OwnBagOf(3)->gilda;
+    const int gold3 = coop::PartnerGilda(3);
 
     at += std::snprintf(line + at, sizeof line - at, "worlds: test: state on this copy (player %d, %s) at tick %lld [link tick %lld]: gold %d %d %d; flag 8100 %d;", g_state.apart ? Self() : coop::LinkedAs().n(),
                         g_state.apart ? "apart" : "linked", (long long) tick, (long long) NetplayLinkTick(), gold1, gold2, gold3,
@@ -16630,15 +16629,7 @@ bool CoopWorldsPartnerSpeaks() {
 // v04 itemsbyid: player's bag and purse where this copy keeps them now (coop_items.cpp's bag lists), by its number alone (not the slot
 // sync's "player 2" alias); null: a joiner's bag not made yet and make false (nothing in it: it is not made to be read)
 static coop::P2Bag *BagRecordOf(int player, bool make) {
-    const int lent = slotsync::g_swapped_player;
-
-    if (player == 1) {
-        return lent != 0 ? coop::OwnBagOf(lent) : nullptr;
-    }
-    if (player == lent) {
-        return nullptr;
-    }
-    return make ? coop::OwnBagOf(player) : coop::MadeBagOf(player);
+    return coop::BagRecordNow(player, make);
 }
 
 ITEM_PACK *CoopWorldsBagPack(int player, bool make) {
@@ -16649,7 +16640,7 @@ ITEM_PACK *CoopWorldsBagPack(int player, bool make) {
     }
     coop::P2Bag *bag = BagRecordOf(player, make);
 
-    return bag != nullptr ? &bag->pack : player == 1 || player == slotsync::g_swapped_player ? &party->item_pack : nullptr;
+    return bag != nullptr ? &bag->pack : player == coop::StatusBagPlayer() ? &party->item_pack : nullptr;
 }
 
 std::uint16_t *CoopWorldsPurse(int player, bool make) {
@@ -16660,7 +16651,7 @@ std::uint16_t *CoopWorldsPurse(int player, bool make) {
     }
     coop::P2Bag *bag = BagRecordOf(player, make);
 
-    return bag != nullptr ? &bag->gilda : player == 1 || player == slotsync::g_swapped_player ? &party->money : nullptr;
+    return bag != nullptr ? &bag->gilda : player == coop::StatusBagPlayer() ? &party->money : nullptr;
 }
 
 bool CoopWorldsBagsSwapped() {
@@ -22958,8 +22949,13 @@ static void GroupResidentTick() {
             // unmarked hand-over on any copy apart; what changes the game's player apart marks it itself: the leave's, the stay's, a take's)
             coop::TransitionHandOver(coop::HandWhy::ResidentApart, "GroupResidentTick (apart)");
         }
+        const bool led = now >= 2;
+
         now = 0;
         coop::g_group_resident_seen = 0;
+        if (led) {
+            CoopWorldsBagsFollow(); // coop-leaderbag
+        }
         return;
     }
 
@@ -23032,6 +23028,8 @@ static void GroupResidentTick() {
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
     std::fflush(stderr);
     now = want;
+    CoopWorldsBagsFollow();     // coop-leaderbag: the new game's player's bag, from this tick on
+    coop::CoopHudIconsAgain();  // (and the HUD's item cells filled from it)
     coop::TransitionHandOver(coop::HandWhy::Resident, "GroupResidentTick");
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: the group's new game's player)
     // v0.3 playtest 1 follow-up test hook (DC_COOP_TEST_RESIDENT_DRY=1): at the swap to a leader, the new game's player's water to 0 on every

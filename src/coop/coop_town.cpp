@@ -18418,7 +18418,7 @@ int CoopTownPlayerEventAt(int index) {
 
 
 // The bag the running event's script reads (its rod check, the bait's Use Item): player index's own (coop_menu's swap with the game's
-// pack), the game's for the game's player. Returns whether it was swapped (swap back with the same call).
+// pack), the game's for the game's player. Returns whether it was swapped (swap back with MenuSwapBagBack).
 // seat3evbag (main's --seat 3 fishing rows): every joiner's own bag; it was player 2's alone (OwnBagPlayer, 2), so player 3's bait menu
 // listed player 1's pack and its Cross on the bait's slot picked another item, the menu never ended and the copies parted (OUT OF SYNC).
 // DC_COOP_MUTATE=eventbag_two (twin): player 2's alone, as before.

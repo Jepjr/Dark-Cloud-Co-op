@@ -639,14 +639,9 @@ void MenuShopBegin() {
 
     // (R3 lane D, Jep 11-28: the shop's buyer is the menu's driver (g_state.driver), outside any scope: its own pack and purse, by its
     // player (coop-onepath S4: was player 2's bag by number))
-    ITEM_PACK    &bag = PartnerPack(g_state.driver);
-    P2Bag        &mine = BagOf(g_state.driver);
-    std::uint16_t money = status->money;
+    P2Bag &mine = BagOf(g_state.driver);
 
-    std::swap(status->item_pack, bag);
-    std::swap(status->active_item_vol, mine.active_item_vol);
-    status->money = mine.gilda;
-    mine.gilda = money;
+    BagExchange(*status, mine, false);
     g_state.shop_swapped = true;
     std::printf("coop-menu: shop opens for P%d: she pays %d gilda from her own bag (%d slots); P1 keeps %d\n", g_state.driver, (int) status->money,
                 (int) status->item_pack.num, (int) mine.gilda);
@@ -672,42 +667,47 @@ bool MenuReloadPlayerWeapon(int chara) {
     return ReloadPlayerWeapon(chara);
 }
 
+// coop-leaderbag: the record that menu swapped with (the player's own, or the one its things lay in).
+static int g_bag_in_pack_record = 0;
+COOP_SHARED(g_bag_in_pack_record);
+
 namespace {
-bool SwapBagIn(P2Bag &bag, ITEM_PACK &pack, int owner) {
+// coop-bagoverflow: her overflow flag with her bag: retail's menu sets and clears the status's own on its throw-away page
+// (BattleMenuInit, Btl_InitItemMode, the throw), which with her bag in is hers; the party's waits beside it.
+bool SwapMenuBag(int owner, int record) {
     CUserStatus *status = Status();
 
-    if (!OwnBags() || status == nullptr) {
+    if (!OwnBags() || status == nullptr || record == 0) {
         return false;
     }
-
-    std::uint16_t money = status->money;
-
-    std::swap(status->item_pack, pack);
-    std::swap(status->active_item_vol, bag.active_item_vol);
-    // coop-bagoverflow: her overflow flag with her bag: retail's menu sets and clears the status's own on its throw-away page
-    // (BattleMenuInit, Btl_InitItemMode, the throw), which with her bag in is hers; the party's waits beside it.
-    std::swap(status->overflow_flag, bag.overflow);
-    status->money = bag.gilda;
-    bag.gilda = money;
+    BagExchange(*status, BagOf(record), true);
     g_p2_bag_in_pack = !g_p2_bag_in_pack;
     g_bag_in_pack_player = g_p2_bag_in_pack ? owner : 0;
+    g_bag_in_pack_record = g_p2_bag_in_pack ? record : 0;
     return true;
 }
 } // namespace
 
 // coop-six5 (M5): player's bag, all of it (players 3-6 their own, player 2's). DC_COOP_MUTATE=bodybag_partner (the twin of BodyBag):
 // player 2's. R3 S11 (Jep 11-29): every caller names the player (MenuSwapP2Bag took the bag of the body in scope, whoever the scope was).
-bool MenuSwapBag(int player) {
-    if (player < 2 || player > kMaxPlayers) {
+// coop-leaderbag: nothing when the status holds that bag already (its player apart, or the leader of a group without player 1; again: the
+// twins that swap it once more, as they did).
+bool MenuSwapBag(int player, bool again) {
+    CUserStatus *status = Status();
+
+    if (player < 2 || player > kMaxPlayers || !OwnBags() || status == nullptr) {
         return false;
     }
-    P2Bag &bag = BagOf(player);
+    if (!again && StatusBagPlayer() == player) {
+        return false;
+    }
+    P2Bag *record = again ? nullptr : BagRecordNow(player, true);
 
-    return SwapBagIn(bag, PartnerPack(player), &bag == &BagOf(2) ? 2 : player);
+    return SwapMenuBag(player, record == nullptr || record == &BagOf(player) ? player : PlayerOfRecord(*record));
 }
 
 bool MenuSwapBagBack() {
-    return MenuSwapBag(g_bag_in_pack_player);
+    return SwapMenuBag(g_bag_in_pack_player, g_bag_in_pack_record);
 }
 
 bool MenuP2BagInPack() {
@@ -726,13 +726,9 @@ void MenuShopEnd() {
     CUserStatus *status = SaveData->GetDngStatus();
 
     if (g_state.shop_swapped && status != nullptr) {
-        P2Bag        &mine = BagOf(g_state.driver); // (the buyer's, as MenuShopBegin swapped it in: the driver changes only below)
-        std::uint16_t money = status->money;
+        P2Bag &mine = BagOf(g_state.driver); // (the buyer's, as MenuShopBegin swapped it in: the driver changes only below)
 
-        std::swap(status->item_pack, mine.pack);
-        std::swap(status->active_item_vol, mine.active_item_vol);
-        status->money = mine.gilda;
-        mine.gilda = money;
+        BagExchange(*status, mine, false);
         g_state.shop_swapped = false;
         std::printf("coop-menu: shop closes: P%d has %d gilda, P1 %d\n", g_state.driver, (int) mine.gilda, (int) status->money);
     }

@@ -3,6 +3,7 @@
 
 #include "coop/game_ns.hpp"
 #include "coop/coop_camera.hpp" // coop-onepath S2: BesidePlayer (a test hook)
+#include "coop/coop_menu.hpp"   // MenuSwapBagBack
 #include "coop/snapshot_state.hpp" // (coop-fishdesync: the fishing window's pointers, the test line)
 #include <cmath>
 #include <cstddef>
@@ -756,7 +757,7 @@ struct SlotIn {
             FishSwap(k, false);
             sound.reset();
             if (bag) {
-                CoopTownEventBagSwap(k);
+                MenuSwapBagBack();
             }
             std::swap(GamePad, g_parked[k].pad);
         }
@@ -1192,7 +1193,7 @@ void FishStep(int k) {
         g_event_player = player_was;
         sound.reset();
         if (bag) {
-            CoopTownEventBagSwap(k);
+            MenuSwapBagBack();
         }
         SysOut(sys);
     }

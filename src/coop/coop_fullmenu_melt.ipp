@@ -438,9 +438,11 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
         // in his pack): a catch-up's sender applies a poke at once (NetplayQueueCommand), inside her menu's step, her bag already in the
         // pack; swapping again put his there and wrote her word over it, on her copy alone (his replay applied it outside any view).
         // DC_COOP_MUTATE=poke_view_swaps_again (twin): swapped whatever is in the pack, as before.
-        if (MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("poke_view_swaps_again")) {
-            bag = MenuSwapBag(player);
-        }
+        bag = MenuSwapBag(player, Mutated("poke_view_swaps_again"));
+    } else if (player >= 2 && player == CoopWorldsGroupResident()) {
+        // coop-leaderbag: the leader of a group without player 1 is the game's player (no view): its menu wrote the status with its own bag
+        // in it, and this tick runs with every bag home: its bag in for the write.
+        bag = MenuSwapBag(player);
     }
 
     // The view's member's equipped weapon before and after: an equip reloads that member's hand on every copy, now.
@@ -458,10 +460,10 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
 
     const int now = equipped();
 
+    if (bag) {
+        MenuSwapBagBack();
+    }
     if (view_swapped) {
-        if (bag) {
-            MenuSwapBagBack();
-        }
         UserStatus->cur_chara = chara;
     }
     // (an equip's pokes come one a frame: the slot can point at a weapon whose own word has not landed yet; its own poke

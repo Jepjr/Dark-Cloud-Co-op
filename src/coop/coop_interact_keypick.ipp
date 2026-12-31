@@ -196,7 +196,7 @@ ITEM_PACK &TownRing(CDngStatusData *status) {
 }
 
 ITEM_PACK &TownOwnPack(CDngStatusData *status, int player) {
-    return player == 1 || CoopWorldsPairApart() ? status->item_pack : PartnerPack(player); // (player 1's bag is the status's own)
+    return player == coop::StatusBagPlayer() ? status->item_pack : PartnerPack(player); // (where the player's bag lies now)
 }
 
 bool OpenTownDoorPickFor(int player) {

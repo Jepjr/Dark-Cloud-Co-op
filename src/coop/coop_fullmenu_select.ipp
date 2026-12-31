@@ -1531,7 +1531,7 @@ void FullMenuInOwnView(int player, void (*act)()) {
         return;
     }
     OwnerViewBegin(player);
-    if (!view || !OwnBags() || g_full.bag_swapped || CoopWorldsBagsSwapped()) {
+    if (!view || !OwnBags() || g_full.bag_swapped || StatusBagPlayer() == player) {
         LocalWrites writes(true);
 
         act();

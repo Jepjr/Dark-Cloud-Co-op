@@ -438,10 +438,10 @@ void ViewBegin(Own &engine, int player) {
     if (player != kHisPlayer) {
         // (v03pt2 item 9: apart on her own copy the split already put her bag in the game's pack (CoopWorldsBagsSwapped): not swapped again,
         // as the floor's menus read it, coop_fullmenu's poke view)
-        engine.bag_swapped = MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("her_menu_ends_alone") ? MenuSwapBag(BagTwo() ? 2 : player) : false; // (the twin: player 2's bag by number)
+        engine.bag_swapped = MenuSwapBag(BagTwo() ? 2 : player, Mutated("her_menu_ends_alone")); // (the twins: player 2's bag by number; swapped once more)
         // (a row's word: whose bag this menu's pack holds, once an open)
         COOP_LOCAL_FN(log) static int said_bag[kMaxPlayers] = {};
-        const int  holds = engine.bag_swapped ? MenuBagInPackPlayer() : CoopWorldsBagsSwapped() ? coop::PlayerToWire(coop::LinkedAs()) : 1; // (the town menus' records are by number)
+        const int  holds = coop::StatusBagPlayer(); // (the town menus' records are by number)
 
         if (player >= 1 && player <= kMaxPlayers && said_bag[player - 1] != holds) {
             said_bag[player - 1] = holds;
@@ -1920,7 +1920,7 @@ void CoopMenuHandsBack() {
     Own view;
 
     ViewBegin(view, player);
-    if (player == kHisPlayer || !coop::OwnBags() || view.bag_swapped || CoopWorldsBagsSwapped()) {
+    if (player == kHisPlayer || !coop::OwnBags() || view.bag_swapped || coop::StatusBagPlayer() == player) {
         FullMenuWritesBegin(true);
         HandBackNow();
         FullMenuWritesEnd();

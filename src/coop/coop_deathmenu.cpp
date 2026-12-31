@@ -179,13 +179,9 @@ void Leave(coop::PlayerNum player, Death &d) {
         Refuse(player, d, kNoNote); // (a scene or another way out under way: asked again once play is back)
         return;
     }
-    const int before = player.host() ? (int) UserStatus->money : PartnerGilda(player);
+    const int before = PartnerGilda(player); // (its own purse, wherever it lies)
     if (deathrules::kLeaveAlwaysHalf) {
-        if (player.host()) {
-            UserStatus->money = (u16) (before >> 1);
-        } else {
-            PartnerSetGilda(player, before >> 1);
-        }
+        PartnerSetGilda(player, before >> 1);
     }
     {
         SoundOwner sound(player);
@@ -279,7 +275,7 @@ void StepOne(coop::PlayerNum player) {
             d.ticks = 0;
             d.cursor = 0;
             std::printf("coop-deathmenu: player %d's death menu opens at link tick %lld (gilda %d, Stand-in Powder %d%s)\n", player.n(),
-                        (long long) NetplayLinkTick(), player.host() ? (int) UserStatus->money : PartnerGilda(player), BagHeld(player, ITEM_STAND_IN_POWDER),
+                        (long long) NetplayLinkTick(), PartnerGilda(player), BagHeld(player, ITEM_STAND_IN_POWDER),
                         StandInBlocked(player) != kNoNote ? ", greyed" : "");
         }
         return;
@@ -591,7 +587,7 @@ bool DeathMenuView(coop::MaybePlayer who, int *cursor, bool *standin_grey, bool 
     *standin_grey = StandInBlocked(player) != kNoNote;
     *request_waits = d.request_wait > 0;
     *note = NoteText(d.note);
-    *gilda = player.host() ? (int) UserStatus->money : PartnerGilda(player);
+    *gilda = PartnerGilda(player);
     *powders = BagHeld(player, ITEM_STAND_IN_POWDER);
     return true;
 }

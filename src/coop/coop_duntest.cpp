@@ -1690,6 +1690,87 @@ static void FrameCacheLine(std::int64_t tick) {
     std::fprintf(stderr, "duntest: frame cache tick %lld body %08x/%d weapon %08x/%d\n", (long long) tick, body, body_valid, weapon, weapon_valid);
 }
 
+static void QuickSlot(int item, int count); // (below)
+
+// coop-v050-bagcheck (Jep): DC_COOP_DUNTEST_LEAD=T:ACT:ITEM[,...] (one per tick): at link tick T, on every copy of a group that plays without player 1, its
+// leader (the game's player) finds something: chest = the nearest closed small chest made to hold ITEM, the leader put by it facing it (its
+// own Cross opens it); drop = a drop at its feet: ITEM, "key" (the floor's gate key) or "gold" (50); by = the leader put beside player ITEM's body (its own
+// Cross asks to revive one who is down). quick = (every copy) two of ITEM in quick slot 1 of the
+// party status's pack, player 1's while nobody is apart (DC_COOP_TEST_QUICK's clock never starts under DC_COOP_MENUPRESS_FROM_LOCKSTEP=link);
+// dump = (every copy, grouped or not) every bag as this copy holds it (DC_WORLDS_TEST_BAGDUMP's line).
+static void LeaderActs() {
+    static const char *const spec = TestEnv("DC_COOP_DUNTEST_LEAD");
+    COOP_LOCAL_FN(test) static std::int64_t done = -1;
+    const std::int64_t       now = NetplayLinkTick();
+
+    if (spec == nullptr || now <= done) {
+        return;
+    }
+    for (const char *at = spec; at != nullptr; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
+        long long t = 0;
+        char      act[8] = {}, what[8] = {};
+
+        if (std::sscanf(at, "%lld:%7[^:]:%7[^,]", &t, act, what) != 3 || t != now) {
+            continue;
+        }
+        done = now;
+        if (std::strcmp(act, "dump") == 0) {
+            CoopWorldsBagDump("lead");
+            continue;
+        }
+        if (std::strcmp(act, "quick") == 0) {
+            QuickSlot(std::atoi(what), 2);
+            continue;
+        }
+        if (CoopWorldsGroupResident() < 2) {
+            continue;
+        }
+        const int leader = CoopWorldsGroupResident();
+
+        if (std::strcmp(act, "by") == 0) {
+            const int of = std::clamp(std::atoi(what), 1, (int) kMaxPlayers);
+            float     spot[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+            if (of == leader) {
+                continue;
+            }
+            {
+                PlayerBodyScope body(of); // (not the leader, left above: a scope opens)
+
+                sceVu0CopyVector(spot, CurBody().pos);
+            }
+            spot[0] += 15.0f;
+            PutAt(leader, spot);
+            std::fprintf(stderr, "duntest: lead: player %d put beside player %d at link tick %lld\n", leader, of, (long long) now);
+        } else if (std::strcmp(act, "chest") == 0) {
+            const int chosen = NearestChest(false);
+
+            if (chosen < 0) {
+                std::fprintf(stderr, "duntest: lead: FAIL no closed small chest\n");
+                continue;
+            }
+            const DUNGEON_EVENT &event = NowDngMap->events[chosen];
+            TREASURE_BOX        &box = NowDngMap->boxes[event.index];
+            float                spot[4];
+
+            box.item_no = std::atoi(what);
+            box.trap_no = 0;
+            ChestSpot(event, true, spot);
+            PutAt(leader, spot);
+            CharaMain.SetRotation(0.0f, std::atan2(event.pos[0] - spot[0], event.pos[2] - spot[2]), 0.0f);
+            std::fprintf(stderr, "duntest: lead: player %d by small chest event %d with item %d at link tick %lld\n", leader, chosen, box.item_no, (long long) now);
+        } else {
+            sceVu0FVECTOR here;
+            const bool    gold = std::strcmp(what, "gold") == 0;
+            const int     item = gold ? -1 : std::strcmp(what, "key") == 0 ? NowDngMap->gate_key_no : std::atoi(what);
+
+            sceVu0CopyVector(here, CharaMain.pos);
+            RandomItem->Set(here, 101, gold ? 50 : -1, item);
+            std::fprintf(stderr, "duntest: lead: player %d finds a drop, item %d%s, at link tick %lld\n", leader, item, gold ? " (50 gold)" : "", (long long) now);
+        }
+    }
+}
+
 void DunTestTick(std::int64_t tick) {
     // (R3 lane D, Jep 11-28: the driver's partner reads below, the swap's and the tick line's, are player 2's body, slot 1, as always read; its user's
     // own steps open its own scope, Place's)
@@ -1714,6 +1795,8 @@ void DunTestTick(std::int64_t tick) {
         PutAt(g_test.who, Steps().on_gate_user);
         PutAt(on_gate, Steps().on_gate_near); // (by its own number, as above)
     }
+
+    LeaderActs(); // (a copy in a town too: its bags' dump)
 
     if (object == nullptr || mode != GAME_MODE_DUNGEON || NowDngMap == nullptr || NowEventMan == nullptr || UserStatus == nullptr ||
         RandomItem == nullptr) {

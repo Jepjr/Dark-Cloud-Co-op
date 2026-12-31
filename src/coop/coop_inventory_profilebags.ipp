@@ -826,8 +826,7 @@ void BagSizeTestTick() {
 
             if (std::sscanf(item.c_str(), "%*[^:]:%d:%d", &p, &id) == 2) {
                 p = TestSeatOf(p); // (the spec's player 2: the run's joiner, the seat swap's)
-                P2Bag     *own = OwnBagOf(p); // (coop-six5 M5: every joiner's own)
-                ITEM_PACK &pack = own != nullptr ? own->pack : status->item_pack;
+                ITEM_PACK &pack = PartnerPack(p); // (coop-six5 M5: every joiner's own)
                 const bool put = Put(pack, id, ItemDataToHaveCopy(id));
 
                 std::fprintf(stderr, "coop-inv: test: item %d into player %d's bag at link tick %lld (%d)\n", id, p, now, (int) put);
@@ -1238,8 +1237,8 @@ void ProfileBagsAfterLoad() {
 void ProfileBagsSay(const char *why) {
     const CUserStatus *status = SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 
-    std::fprintf(stderr, "coop-inv: bags now (%s): P1 %d carried %d gilda, P2 %d carried %d gilda\n", why, status != nullptr ? Carried(status->item_pack) : -1,
-                 status != nullptr ? (int) status->money : -1, Carried(BagOf(TestJoinerPlayer()).pack), (int) BagOf(TestJoinerPlayer()).gilda); // ("P2": the run's joiner)
+    std::fprintf(stderr, "coop-inv: bags now (%s): P1 %d carried %d gilda, P2 %d carried %d gilda\n", why, status != nullptr ? Carried(PartnerPack(1)) : -1,
+                 status != nullptr ? PartnerGilda(1) : -1, Carried(PartnerPack(TestJoinerPlayer())), PartnerGilda(TestJoinerPlayer())); // ("P2": the run's joiner)
 
     // coop-worldkeys test hook DC_COOP_TEST_RING_GET=ITEM (l-lobby -Case keyring): the game gives the party ITEM here, as a
     // floor's pickup does (CDngStatusData::GetItem), once; then where the keys are.
@@ -1279,8 +1278,8 @@ void RingSay(const char *why) {
     if (seed > 0) {
         std::snprintf(finds, sizeof finds, ", the game finds item %d: %s", seed, ((CDngStatusData *) status)->SearchItemIndexNo(seed) >= 0 ? "yes" : "no");
     }
-    std::fprintf(stderr, "coop-inv: keys now (%s): ring %s, P1's bag %d, P2's bag %d%s\n", why, RingOn() ? ring : "off", PackKeys(status->item_pack),
-                 PackKeys(BagOf(TestJoinerPlayer()).pack), finds); // ("P2's": the run's joiner's, the tests' name)
+    std::fprintf(stderr, "coop-inv: keys now (%s): ring %s, P1's bag %d, P2's bag %d%s\n", why, RingOn() ? ring : "off", PackKeys(PartnerPack(1)),
+                 PackKeys(PartnerPack(TestJoinerPlayer())), finds); // ("P2's": the run's joiner's, the tests' name)
 }
 
 // coop-ringguard (cand1112b, after coop-ringfix: save6 changed the files the ring is saved in): around a resync's state take
@@ -1337,7 +1336,7 @@ void RingAfterLoad() {
     if (static const char *rod = TestEnv("DC_COOP_TEST_ROD_SAVE"); rod != nullptr && status != nullptr) {
         for (const char *at = rod; *at != '\0';) {
             const std::string where(at, std::strcspn(at, ","));
-            ITEM_PACK        *pack = where == "p1" ? &status->item_pack : where == "p2" ? &BagOf(TestJoinerPlayer()).pack : nullptr;
+            ITEM_PACK        *pack = where == "p1" ? &PartnerPack(1) : where == "p2" ? &PartnerPack(TestJoinerPlayer()) : nullptr;
 
             if (pack == nullptr && g_kept.count(where) != 0) {
                 pack = &g_kept[where].pack;

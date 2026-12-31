@@ -319,7 +319,7 @@ const ITEM_PACK &ShownRing() {
     if (RingOn()) {
         return SharedRing(); // coop-worldkeys
     }
-    return OwnBags() && StatusPackPlayer() != 1 ? AsideBag().pack : *MenuItemPackPt;
+    return OwnBags() && StatusPackPlayer() != 1 ? PartnerPack(1) : *MenuItemPackPt;
 }
 
 void BagScreenSharedDraw() {
@@ -338,7 +338,7 @@ void BagScreenSharedDraw() {
         return;
     }
 
-    const bool       hers = OwnBags() && MenuP2BagInPack() != CoopWorldsBagsSwapped();
+    const bool       hers = OwnBags() && StatusPackPlayer() != 1;
     const ITEM_PACK &ring = ShownRing();
     std::string      names;
     int              seen[16];
@@ -396,12 +396,12 @@ void InventoryTestSeatSlot(int player) {
     if (item < 0 || (player >= 2 && !NetplayJoinerPlays(coop::PlayerFromWire(player))) || OwnBagOf(player) == nullptr) { // (coop-stayer36c)
         return;
     }
-    P2Bag &bag = *OwnBagOf(player);
+    const BagPlace bag = BagNow(player);
 
     bag.pack.quick_item_slot[0] = (s16) item;
     bag.pack.quick_item_qty[0] = 1;
     bag.active_item_vol[0] = ItemDataToHaveCopy(item);
-    bag.selected = 1;
+    OwnBagOf(player)->selected = 1;
     if (item == ITEM_BREAD) {
         std::fprintf(stderr, "coop-inv: test seat: player %d's quick-use slot 1 holds a Bread\n", player);
     } else {
@@ -509,7 +509,7 @@ void InventoryTestQuick() {
 
 // The quick-use slots her D-pad Left and Right pick between: her own bag's, her pick bag.selected.
 static ITEM_PACK &SlotPack() {
-    return BodyBag().pack; // coop-six (G1)
+    return BodyPlace().pack; // coop-six (G1)
 }
 
 int PartnerSlotItem() {
@@ -530,17 +530,18 @@ bool SpendFromSlot(int item) {
 
     P2Bag &bag = BodyBag();
     int    k = bag.selected - 1;
+    const BagPlace things = BodyPlace();
 
-    if (k < 0 || k > 2 || bag.pack.quick_item_slot[k] != item || bag.pack.quick_item_qty[k] <= 0) {
+    if (k < 0 || k > 2 || things.pack.quick_item_slot[k] != item || things.pack.quick_item_qty[k] <= 0) {
         return false;
     }
 
-    if (--bag.pack.quick_item_qty[k] <= 0) {
-        bag.pack.quick_item_slot[k] = -1;
-        bag.pack.quick_item_qty[k] = 0;
-        bag.active_item_vol[k] = 0;
+    if (--things.pack.quick_item_qty[k] <= 0) {
+        things.pack.quick_item_slot[k] = -1;
+        things.pack.quick_item_qty[k] = 0;
+        things.active_item_vol[k] = 0;
     } else {
-        bag.active_item_vol[k] = ItemDataToHaveCopy(item);
+        things.active_item_vol[k] = ItemDataToHaveCopy(item);
     }
 
     return true;
@@ -555,9 +556,10 @@ int RevivePowders(int player) {
 bool SpendRevivePowder(int player) {
     ITEM_PACK &pack = PartnerPack(player);
     bool       party = &pack == &UserStatus->item_pack;
-    int        left = Take(pack, party ? UserStatus->active_item_vol : BagOf(player).active_item_vol, ITEM_REVIVAL_POWDER, party);
+    int        left = Take(pack, PartnerActiveItemVol(player), ITEM_REVIVAL_POWDER, party);
 
-    const std::string from = party ? std::string("the party's pack") : "P" + std::to_string(player) + "'s bag"; // (any player's own bag alike)
+    // (any player's own bag alike; the party's pack player 1's, or the one bag)
+    const std::string from = party && (player == 1 || !OwnBags()) ? std::string("the party's pack") : "P" + std::to_string(player) + "'s bag";
 
     std::printf("coop-inv: P%d spends a Revive Powder from %s: %s, %d left\n", player, from.c_str(), left >= 0 ? "spent" : "none", Held(pack, ITEM_REVIVAL_POWDER));
     return left >= 0;
@@ -572,17 +574,18 @@ int BagHeld(coop::PlayerNum player, int item) {
 bool SpendBagItem(coop::PlayerNum player, int item) {
     ITEM_PACK &pack = PartnerPack(player);
     const bool party = &pack == &UserStatus->item_pack;
-    const int  left = Take(pack, party ? UserStatus->active_item_vol : BagOf(player).active_item_vol, item, party);
+    const int  left = Take(pack, PartnerActiveItemVol(player), item, party);
 
-    std::printf("coop-inv: P%d spends item %d from %s: %s, %d left\n", player.n(), item, party ? "the party's pack" : "its own bag", left >= 0 ? "spent" : "none",
+    std::printf("coop-inv: P%d spends item %d from %s: %s, %d left\n", player.n(), item,
+                party && (player.host() || !OwnBags()) ? "the party's pack" : "its own bag", left >= 0 ? "spent" : "none",
                 Held(pack, item));
     return left >= 0;
 }
 
 void PartnerSlotAssign(int item) {
-    P2Bag    &bag = BodyBag(); // (the panel's body's own: coop-onepath S4, was player 2's)
-    const int who = BodyBagOwner();
-    int       k = bag.selected - 1;
+    const BagPlace bag = BodyPlace(); // (the panel's body's own: coop-onepath S4, was player 2's)
+    const int      who = BodyBagOwner();
+    int            k = BodyBag().selected - 1;
 
     if (!BagItem(item) || bag.pack.quick_item_slot[k] == item) {
         return;
@@ -629,14 +632,15 @@ void PartnerSlotAssign(int item) {
 }
 
 std::string SlotsLine() {
-    P2Bag      &bag = BodyBag();
-    std::string line;
+    const BagPlace bag = BodyPlace();
+    const int      picked = BodyBag().selected;
+    std::string    line;
 
     for (int k = 0; k < 3; k++) {
         int         item = bag.pack.quick_item_slot[k];
         std::string cell = item >= ITEM_DUNGEON_START ? Name(item) + " x" + std::to_string(bag.pack.quick_item_qty[k]) : std::string("-");
 
-        if (k + 1 == bag.selected) {
+        if (k + 1 == picked) {
             cell = "[" + cell + "]";
         }
 
@@ -672,7 +676,8 @@ bool PlayerTwoView() {
     const coop::MaybePlayer local = coop::LinkPlayer();
     const bool own = local.joiner() && !(coop::PastFirstSeat(local) && (Mutated("quickslots_p2_only") || OwnBagOf(local) == nullptr));
 
-    return OwnBags() && own && !CoopWorldsPairApart();
+    // (coop-leaderbag: the group's leader plays its own bag from the game's pack, so the HUD is the game's own there, as apart)
+    return OwnBags() && own && !CoopWorldsPairApart() && coop::MaybePlayer(StatusPackPlayer()) != local;
 }
 
 // The bag this copy's HUD cells show while PlayerTwoView: its own player's (every joiner alike).
@@ -750,7 +755,7 @@ ITEM_PACK *CoopTopSlots(ITEM_PACK *players, int *selected) {
     }
 
     if (PlayerTwoView()) {
-        pack = &ViewBag().pack;
+        pack = &PartnerPack(coop::LinkPlayer());
         *selected = ViewBag().selected;
 
         static const bool trace = TestEnv("DC_COOP_INVTRACE") != nullptr;
@@ -802,7 +807,7 @@ void CoopQuickSlotTextureCopy() {
     char target[] = "itempack";
 
     for (int k = 0; k < 3; k++) {
-        int item = ViewBag().pack.quick_item_slot[k];
+        int item = PartnerPack(coop::LinkPlayer()).quick_item_slot[k];
 
         g_icons[k] = item;
 
@@ -882,14 +887,10 @@ void DransCheatGive(int index) {
         return;
     }
 
-    // Entry index's bag on this copy now: the game's pack unless the bags are separate and the other player's is swapped in
-    // there (her copy apart, CoopWorldsBagsSwapped; her menu, MenuP2BagInPack), as the bag screen's send reads it.
-    const bool partner_in_game = OwnBags() && MenuP2BagInPack() != CoopWorldsBagsSwapped();
-    auto       in_game = [&](int k) { return !OwnBags() || (k == 1) == partner_in_game; };
-    // (out of the game's pack: player 1's in the swapped-in player's record (AsideBag), the cheat's player 2 (the run's joiner) in its own)
-    auto       record = [&](int k) -> P2Bag & { return k == 0 ? AsideBag() : BagOf(TestJoinerPlayer()); };
-    ITEM_PACK &pack = in_game(index) ? status->item_pack : record(index).pack;
-    std::int32_t *vol = in_game(index) ? status->active_item_vol : record(index).active_item_vol;
+    // Entry index's bag on this copy now (the cheat's player 2 is the run's joiner), where it lies: BagNow.
+    const auto     who = [](int k) { return k == 0 ? 1 : TestJoinerPlayer(); };
+    ITEM_PACK     &pack = PartnerPack(who(index));
+    std::int32_t  *vol = PartnerActiveItemVol(who(index));
     const long long tick = (long long) NetplayLinkTick();
     // coop-p2throw: DC_QA_CHEAT_ITEM=<item> gives that item instead of the feather (a test hook: a thrown item for her Square).
     static const int give = TestEnvInt("DC_QA_CHEAT_ITEM", ITEM_DRAN_S_FEATHER);
@@ -928,8 +929,8 @@ void DransCheatGive(int index) {
 
     g_icons_again = true; // the HUD's cells take the new icon once the sheet is loaded (drawing only)
 
-    const ITEM_PACK &one = in_game(0) ? status->item_pack : record(0).pack;
-    const ITEM_PACK &two = in_game(1) ? status->item_pack : record(1).pack;
+    const ITEM_PACK &one = PartnerPack(who(0));
+    const ITEM_PACK &two = PartnerPack(who(1));
     std::printf("coop-inv: dranscheat P%d at link tick %lld: P1 slot 1 item %d x%d, P2 slot 1 item %d x%d\n", index + 1, tick,
                 one.quick_item_slot[0], one.quick_item_qty[0], two.quick_item_slot[0], two.quick_item_qty[0]);
 }

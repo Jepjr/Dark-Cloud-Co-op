@@ -310,20 +310,6 @@ int SelfPointers(const CCharacter &c) {
     return found;
 }
 
-// coop-six (G1): every entry's pack, quick-use uses and purse are its body's bag's (BodyBag: player 2's for entry 1, g_more for players
-// 3-6), read in that body's scope, so a player's bag has one home whether a swap or the pickup code reaches it.
-ITEM_PACK *Pack(int index) {
-    BodyScope scope(index);
-
-    return &PartnerPack();
-}
-
-std::int32_t *ActiveVol(int index) {
-    BodyScope scope(index);
-
-    return PartnerActiveItemVol();
-}
-
 // The member entry index plays, and where it is kept (player 2's in CurBody(), as an int).
 void ExchangeChara(int index) {
     if (UserStatus == nullptr) {
@@ -342,13 +328,15 @@ void ExchangeChara(int index) {
     kept = resident;
 }
 
-void ExchangePurse(int index) {
-    const int resident = UserStatus->money;
+// coop-six (G1): entry index's bag (its body's player's record) and the party status's change places, and back (each call swaps). Player 1's
+// entry is the status's own: nothing to swap.
+void ExchangeBag(int index) {
+    BodyScope             scope(index);
+    const coop::MaybePlayer player = coop::BodyPlayerNo();
 
-    BodyScope scope(index); // coop-six (G1): the body's own purse (player 2's for entry 1)
-
-    UserStatus->money = (u16) PartnerGilda();
-    PartnerSetGilda(resident);
+    if (player.joiner()) {
+        coop::BagExchange(*UserStatus, coop::BagOf(player), false);
+    }
 }
 
 // The sequences held (every copy alike: taken and released in the lockstep's step), as fixed records so the state set carries
@@ -827,9 +815,7 @@ bool ActorSwapIn(int index, const char *why) {
     }
 
     if (g_swap.bags) {
-        std::swap(UserStatus->item_pack, *Pack(index));
-        std::swap_ranges(UserStatus->active_item_vol, UserStatus->active_item_vol + 3, ActiveVol(index));
-        ExchangePurse(index);
+        ExchangeBag(index);
     }
 
     std::swap(GamePad, g_players[index].pad);
@@ -886,9 +872,7 @@ void ActorSwapOut() {
     std::swap(GamePad, g_players[index].pad);
 
     if (g_swap.bags) {
-        ExchangePurse(index);
-        std::swap_ranges(UserStatus->active_item_vol, UserStatus->active_item_vol + 3, ActiveVol(index));
-        std::swap(UserStatus->item_pack, *Pack(index));
+        ExchangeBag(index);
     }
 
     if (const int chara = g_swap.stand_in; chara >= 0) {
