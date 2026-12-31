@@ -1867,29 +1867,33 @@ bool CatchJoinTick(PeerIx px) {
         RootCatch().c.lag_at_from = -1;
     }
 
-    if (RootCatch().s.applied && RootCatch().c.join_tick < 0 && !RootCatch().c.restart_waiting) {
-        const std::int64_t lag = RootCatch().c.have_to - tick;
+    // (GitHub issue 333: by his replay's own speed and by what a fresh set would cost, never by how much of the sender's play had just come:
+    // catchup_lag.hpp)
+    // (nor again while the one asked for is still coming: the ask ended with its first part, and the next was sent whole after it)
+    const bool set_coming = RootCatch().s.apply_due || RootCatch().s.in_parts < RootCatch().s.in_total;
 
+    if (RootCatch().s.applied && RootCatch().c.join_tick < 0 && !RootCatch().c.restart_waiting && !set_coming) {
         if (RootCatch().c.lag_at_from < 0) {
             RootCatch().c.lag_from = now;
-            RootCatch().c.lag_at_from = lag;
+            RootCatch().c.lag_at_from = tick;
         } else if (now - RootCatch().c.lag_from >= std::chrono::milliseconds(kFallbackWindowMs)) {
-            const double seconds = std::chrono::duration<double>(now - RootCatch().c.lag_from).count();
-            const double gain = (double) (RootCatch().c.lag_at_from - lag) / seconds; // ticks a second
-            const bool   closes = lag <= kFallbackGapTicks || (gain > 0.0 && (double) (lag - kFallbackGapTicks) / gain * 1000.0 <= kFallbackCloseMs);
+            const std::int64_t lag = RootCatch().c.have_to - tick;
+            const double       seconds = std::chrono::duration<double>(now - RootCatch().c.lag_from).count();
+            const std::int64_t replayed = tick - RootCatch().c.lag_at_from;
 
-            if (!closes) {
+            if (ReplayNeedsFreshSet(lag, replayed, seconds, RootCatch().c.set_ms)) {
                 RootCatch().c.restart_waiting = true;
                 RootCatch().c.restarts_asked++;
-                std::fprintf(stderr, "catchup: this copy's replay is not gaining on the sender: %lld ticks behind (%lld %.1f s ago, %.1f a second): asking for a fresh state set (fallback %d) [t %lld]\n",
-                             (long long) lag, (long long) RootCatch().c.lag_at_from, seconds, gain, RootCatch().c.restarts_asked, LogMs());
+                RootCatch().c.set_from = now;
+                std::fprintf(stderr, "catchup: this copy's replay is not gaining on the sender: %lld ticks behind, %.1f replayed a second (the last state set took %.0f ms): asking for a fresh state set (fallback %d) [t %lld]\n",
+                             (long long) lag, (double) replayed / seconds, RootCatch().c.set_ms, RootCatch().c.restarts_asked, LogMs());
                 // (coop-v04-answered: once, on the channel, answered; the sender holds it till it can take a fresh set: RestartAskServe)
                 const Busy ask{kRestartMagic, (std::uint32_t) g_link.player.n(), g_link.session, (std::uint32_t) tick};
 
                 CtlSend(px, &ask, sizeof ask);
             }
             RootCatch().c.lag_from = now;
-            RootCatch().c.lag_at_from = lag;
+            RootCatch().c.lag_at_from = tick;
         }
     }
 
