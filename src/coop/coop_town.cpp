@@ -152,6 +152,7 @@ constexpr float kTownSpawn = 14.0f;
 // under it, before it is rescued (it roams freely otherwise).
 constexpr float kTownFall = 300.0f;
 constexpr int   kTownAirborneTicks = 120;
+constexpr int   kTownRescueAgain = 300; // ticks after a rescue in which the next one goes beside Toan (a fall takes about 77)
 
 struct Town {
     CCharacter    *body = nullptr;
@@ -168,6 +169,7 @@ struct Town {
     float          shadow_light_y = 0.0f; // the light's [1][0] it was drawn under
     float          scene_light_y = 0.0f;  // and the scene's, before EdLimitShadowLight
     int            airborne = 0;     // ticks without a floor under it
+    int            rescued = 0;      // ticks left in which another rescue goes beside Toan, not to its last ground (kTownRescueAgain)
     bool           has_ground = false;
     sceVu0FVECTOR  ground = {0.0f, 0.0f, 0.0f, 1.0f}; // the last ground it stood on
     bool           high_camera = false; // standing on a high-camera floor (EdMoveChara's shallow)
@@ -4629,13 +4631,18 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
     // them does nothing for it. Only when it is off the walkable ground (fallen through, or two seconds
     // without a floor under it) is it rescued: back on the last ground it stood on, or beside Toan if
     // it never stood on any.
+    CurTown().rescued = std::max(CurTown().rescued - 1, 0);
     if (CurTown().airborne > kTownAirborneTicks || (CurTown().has_ground && CurTown().pos[1] < CurTown().ground[1] - kTownFall)) {
-        if (CurTown().has_ground) {
+        // (issue 333: a Georama part put down at its last ground pushed the body off it into a hole, and it was put back there and fell for good:
+        // a second fall soon after a rescue goes beside Toan)
+        if (CurTown().has_ground && CurTown().rescued == 0) {
             sceVu0CopyVector(CurTown().pos, CurTown().ground);
             CurTown().velocity[0] = CurTown().velocity[1] = CurTown().velocity[2] = 0.0f;
         } else {
-            PlaceBesideToan("rescue: off the ground, never stood on any");
+            PlaceBesideToan(CurTown().has_ground ? "rescue: fell again from its last ground" : "rescue: off the ground, never stood on any");
+            CurTown().has_ground = false;
         }
+        CurTown().rescued = kTownRescueAgain;
 
         std::fprintf(stderr, "coop: town partner rescued to (%.0f %.0f %.0f) (%s)\n", CurTown().pos[0], CurTown().pos[1], CurTown().pos[2],
                     CurTown().airborne > kTownAirborneTicks ? "airborne too long" : "fell below its last ground");
@@ -16362,6 +16369,7 @@ struct TownSync {
         std::int32_t  marker_hold;
         std::int32_t  motion;
         std::int32_t  airborne; // its fall (Town::airborne), the last ground it stood on, whether that was a high-camera floor
+        std::int32_t  rescued;  // its last rescue's ticks left (Town::rescued)
         std::int32_t  has_ground;
         std::int32_t  high_camera;
         std::int32_t  ground_kind; // its exits (Town::ground_kind, ground_event) and its stand that waits for a town event's end
@@ -16432,6 +16440,7 @@ static void SeatTake(const TownWalker &seat, TownSync::Seat &out) {
     out.marker = seat.marker;
     out.marker_hold = seat.marker_hold;
     out.airborne = seat.airborne;
+    out.rescued = seat.rescued;
     out.has_ground = seat.has_ground ? 1 : 0;
     out.high_camera = seat.high_camera ? 1 : 0;
     out.ground_kind = seat.ground_kind;
@@ -16468,6 +16477,7 @@ static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
     seat.marker_hold = in.marker_hold;
     if (partner || !NetplayMutated("seat_record_short")) {
         seat.airborne = in.airborne;
+        seat.rescued = in.rescued;
         seat.has_ground = in.has_ground != 0;
         seat.high_camera = in.high_camera != 0;
         seat.ground_kind = in.ground_kind;
