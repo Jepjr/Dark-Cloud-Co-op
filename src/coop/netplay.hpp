@@ -261,6 +261,9 @@ bool NetplayCatchWaitsToWalk();
 bool NetplayMenuPad(coop::MaybePlayer player, InputPadState &out); // coop-stage4 4c
 // coop-menushut: no link up, this copy's own player's controller (its own local menu's pad alone; false for any other player or linked)
 bool NetplayAloneMenuPad(coop::MaybePlayer player, InputPadState &out);
+// Issue #333 (Jep, 12-31): player's own controller where this copy is that player's and plays on alone: its link down, or up while it waits to land
+// (CatchJoinTick's walk_wait). False in the lockstep and in a recording's or replay's ticks, whose pads are theirs.
+bool NetplayAloneEventPad(coop::MaybePlayer player, InputPadState &out);
 bool NetplayCameraPad(int port, InputPadState &out); // coop-wave3 part 2: a camera's own controller (netplay.cpp)
 // coop-mousecam: the mouse's share of the own camera of port this tick, in stick units of a reader turning rate radians a tick
 bool NetplayCameraMouse(int port, float rate, float &x, float &y, bool take_x = true, bool take_y = true);

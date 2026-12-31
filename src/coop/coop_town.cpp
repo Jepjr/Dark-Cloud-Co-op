@@ -5656,6 +5656,13 @@ void FeedRoomEventPad() {
     bool away = false, group = false; // (group: the lockstep has players; two who meet have none in it till its first tick)
 
     for (const coop::PlayerNum p : coop::Players()) {
+        // Issue #333 (Jep, 12-31): on that player's own copy, apart and as it waits to land, the event is read by their own controller: the pad stood as
+        // the link left it, then the Circle below, held (the link's tick stands), so they were kept in the event and never came back.
+        // DC_COOP_MUTATE=apart_event_padless (twin): as before.
+        if (p.slot() + 1 == g_room_event.player && !Mutated("apart_event_padless") && NetplayAloneEventPad(p, now)) {
+            PadUpdateFrom(g_room_event.pad, now);
+            return;
+        }
         group = group || NetplayInCopySet(p);
         away = away || (p.slot() + 1 == g_room_event.player && !NetplayInCopySet(p));
     }
@@ -5664,7 +5671,12 @@ void FeedRoomEventPad() {
         now.buttons = NetplayLinkTick() % 30 < 4 ? kInputCircle : 0;
         // coop-parkedjoin: a room event's got-item message (the mayor's closet) closes by its Cross alone, and while it is open nobody comes into the
         // room (CoopTownOwnRoomEventOpen): in a room its Cross too (its event, never a talk: no buying). DC_COOP_MUTATE=gone_room_circle (twin): Circle alone, as before.
-        if (const long long at = NetplayLinkTick() % 30; EdInteriorFlag != 0 && !g_talks[TalkSlotOf()].on && at >= 15 && at < 19 && !Mutated("gone_room_circle")) {
+        // Issue #333 (Jep, 12-31): so too the game's got-item event anywhere (a villager's gift outdoors, kEventItemGet: a message, never a choice): the player left
+        // stood in it for good (town mode 14) and the other's way back waited on it. DC_COOP_MUTATE=gone_gift_circle (twin): Circle alone outdoors, as before.
+        const bool got_item = g_room_event.event == dc::game::kEventItemGet && !Mutated("gone_gift_circle");
+
+        if (const long long at = NetplayLinkTick() % 30;
+            (got_item || (EdInteriorFlag != 0 && !g_talks[TalkSlotOf()].on && !Mutated("gone_room_circle"))) && at >= 15 && at < 19) {
             now.buttons = kInputCross;
         }
         PadUpdateFrom(g_room_event.pad, now);

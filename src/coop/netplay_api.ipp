@@ -665,14 +665,26 @@ bool NetplaySeatEnters(coop::MaybePlayer player) {
     return (CopiesAt(g_link.tick) & CopyBit(player.get())) != 0 && (CopiesAt(g_link.tick - 1) & CopyBit(player.get())) == 0;
 }
 
-// coop-menushut: netplay.hpp. Its controller as read now (OwnInput), not the recording's routed pad: a catch-up recording alone
-// (the leave checkpoint's) records the world's ticks, and under a held world's menu its routed pad is not this tick's.
-bool NetplayAloneMenuPad(coop::MaybePlayer player, InputPadState &out) {
-    if (g_link.up || player.none() || player != g_link.player) {
+namespace {
+bool OwnControllerOf(coop::MaybePlayer player, InputPadState &out) {
+    if (player.none() || player != g_link.player) {
         return false;
     }
     out = OwnInput(RootCatch(), player.n());
     return true;
+}
+} // namespace
+
+// coop-menushut: netplay.hpp. Its controller as read now (OwnInput), not the recording's routed pad: a catch-up recording alone
+// (the leave checkpoint's) records the world's ticks, and under a held world's menu its routed pad is not this tick's.
+bool NetplayAloneMenuPad(coop::MaybePlayer player, InputPadState &out) {
+    return !g_link.up && OwnControllerOf(player, out);
+}
+
+bool NetplayAloneEventPad(coop::MaybePlayer player, InputPadState &out) {
+    const bool waits = g_link.up && RootCatch().c.active && RootCatch().c.walk_wait;
+
+    return (g_link.up ? waits : !RootCatch().so.on) && OwnControllerOf(player, out);
 }
 
 void NetplayTakeAnswerPress(coop::MaybePlayer player, std::uint16_t buttons) {
